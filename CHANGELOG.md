@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Touchpad flings on Linux Wayland froze for about 40 ms after the fingers lifted.** The Wayland host ignored the `axis_source` and `axis_stop` events, so the scroll views could only infer the end of a touchpad scroll from a gap in events. The host now assembles each `wl_pointer.frame` into one scroll event with a `ScrollPhase` (finger scrolls become `began` / `update` / `ended`, as on macOS), so the fling starts as soon as the fingers lift. Mouse wheels, and seats older than version 5, behave as before.
+
 ## [0.20.0] - 2026-11-28
 
 ### Fixed
