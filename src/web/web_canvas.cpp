@@ -333,6 +333,10 @@ namespace systems::leal::campello_widgets
             e.kind           = PointerEventKind::scroll;
             e.scroll_delta_x = static_cast<float>(ev->deltaX) * scale;
             e.scroll_delta_y = static_cast<float>(ev->deltaY) * scale;
+            // The browser's wheel stream already carries the platform's
+            // inertia (macOS momentum arrives as more wheel events), so no
+            // framework momentum on top of it — see ScrollPhase::direct.
+            e.scroll_phase   = ScrollPhase::direct;
             deliver(c, e);
             return EM_TRUE;  // don't scroll the page
         }
