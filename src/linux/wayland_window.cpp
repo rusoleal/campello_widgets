@@ -15,6 +15,7 @@
 
 #include "ibus_ime.hpp"
 #include "wayland_clipboard.hpp"
+#include "wayland_scroll_frame.hpp"
 
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -166,6 +167,8 @@ namespace
         wl_shm*           shm        = nullptr;
         wl_seat*          seat       = nullptr;
         wl_pointer*       pointer    = nullptr;
+        /// Scroll part of the wl_pointer.frame being assembled (seat v5+).
+        Widgets::detail::WaylandScrollFrame scroll_frame;
         wl_keyboard*      keyboard   = nullptr;
         xdg_wm_base*      wm_base    = nullptr;  ///< ours, for popups (libdecor binds its own)
         xdg_wm_dialog_v1* wm_dialog  = nullptr;  ///< modal dialogs, if the compositor has it
@@ -349,6 +352,10 @@ namespace
     void pointer_leave(void*, wl_pointer*, uint32_t, wl_surface*)
     {
         WaylandWindow* window = g->pointer_window;
+        // End a finger scroll still in progress on the window being left.
+        g->scroll_frame.cancel([window](float dx, float dy, Widgets::ScrollPhase phase) {
+            if (window) window->pointerScroll(dx, dy, phase);
+        });
         g->pointer_window = nullptr;
         if (window) window->pointerLeave();
     }
@@ -365,15 +372,44 @@ namespace
         if (pressed) g->last_input_serial = serial;
         g->pointer_window->pointerButton(button, pressed);
     }
-    void pointer_axis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value)
+    // Since wl_pointer v5 axis events arrive grouped in frames, with their
+    // source and an axis_stop when a finger scroll ends: assembled by
+    // WaylandScrollFrame into phased scroll events (see its doc). Older
+    // seats have no frames: each axis event is dispatched as it comes.
+    bool pointer_has_frames(wl_pointer* pointer)
     {
-        if (g->pointer_window)
-            g->pointer_window->pointerAxis(axis == WL_POINTER_AXIS_VERTICAL_SCROLL,
-                                           static_cast<float>(wl_fixed_to_double(value)));
+        return wl_pointer_get_version(pointer) >= WL_POINTER_FRAME_SINCE_VERSION;
     }
-    void pointer_frame(void*, wl_pointer*) {}
-    void pointer_axis_source(void*, wl_pointer*, uint32_t) {}
-    void pointer_axis_stop(void*, wl_pointer*, uint32_t, uint32_t) {}
+    void pointer_axis(void*, wl_pointer* pointer, uint32_t, uint32_t axis, wl_fixed_t value)
+    {
+        const bool  vertical = axis == WL_POINTER_AXIS_VERTICAL_SCROLL;
+        const float delta    = static_cast<float>(wl_fixed_to_double(value));
+        if (pointer_has_frames(pointer))
+            g->scroll_frame.axis(vertical, delta);
+        else if (g->pointer_window)
+            g->pointer_window->pointerScroll(vertical ? 0.0f : delta, vertical ? delta : 0.0f,
+                                             Widgets::ScrollPhase::none);
+    }
+    void pointer_frame(void*, wl_pointer*)
+    {
+        g->scroll_frame.endFrame([](float dx, float dy, Widgets::ScrollPhase phase) {
+            if (g->pointer_window) g->pointer_window->pointerScroll(dx, dy, phase);
+        });
+    }
+    void pointer_axis_source(void*, wl_pointer*, uint32_t source)
+    {
+        using Source = Widgets::detail::WaylandScrollFrame::Source;
+        switch (source) {
+            case WL_POINTER_AXIS_SOURCE_WHEEL:      g->scroll_frame.source(Source::wheel);      break;
+            case WL_POINTER_AXIS_SOURCE_FINGER:     g->scroll_frame.source(Source::finger);     break;
+            case WL_POINTER_AXIS_SOURCE_CONTINUOUS: g->scroll_frame.source(Source::continuous); break;
+            default:                                g->scroll_frame.source(Source::wheel_tilt); break;
+        }
+    }
+    void pointer_axis_stop(void*, wl_pointer*, uint32_t, uint32_t)
+    {
+        g->scroll_frame.stop();
+    }
     void pointer_axis_discrete(void*, wl_pointer*, uint32_t, int32_t) {}
     void pointer_axis_value120(void*, wl_pointer*, uint32_t, int32_t) {}
     void pointer_axis_relative_direction(void*, wl_pointer*, uint32_t, uint32_t) {}
@@ -1119,7 +1155,7 @@ namespace systems::leal::campello_widgets::wayland
         if (pressed && isLive(this)) updateImeCursorPosition();
     }
 
-    void WaylandWindow::pointerAxis(bool vertical, float delta)
+    void WaylandWindow::pointerScroll(float dx, float dy, ScrollPhase phase)
     {
         View::Scope scope(&view());
         PointerEvent e;
@@ -1128,8 +1164,9 @@ namespace systems::leal::campello_widgets::wayland
         e.position    = { pointer_x_, pointer_y_ };
         e.pressure    = 0.0f;
         e.device_kind = PointerDeviceKind::mouse;
-        if (vertical) e.scroll_delta_y = delta;
-        else          e.scroll_delta_x = delta;
+        e.scroll_delta_x = dx;
+        e.scroll_delta_y = dy;
+        e.scroll_phase   = phase;
         view().pointerDispatcher().handlePointerEvent(e);
     }
 

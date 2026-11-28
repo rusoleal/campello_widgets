@@ -12,6 +12,7 @@
 #include <campello_widgets/ui/platform_windowing.hpp>
 #include <campello_widgets/ui/system_mouse_cursor.hpp>
 #include <campello_widgets/ui/offset.hpp>
+#include <campello_widgets/ui/pointer_event.hpp>
 #include <campello_widgets/ui/size.hpp>
 
 #include <functional>
@@ -122,7 +123,7 @@ namespace systems::leal::campello_widgets
             void pointerLeave();
             void pointerMotion(float x, float y);
             void pointerButton(uint32_t button, bool pressed);
-            void pointerAxis(bool vertical, float delta);
+            void pointerScroll(float dx, float dy, ScrollPhase phase);
             void keyboardEnter();
             void keyboardLeave();
             void key(uint32_t keycode, bool pressed);
