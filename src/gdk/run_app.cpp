@@ -383,7 +383,9 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                 e.position = { static_cast<float>(x) / dpr, static_cast<float>(y) / dpr };
                 e.pressure = 0.0f;
                 e.scroll_delta_x = 0.0f;
-                e.scroll_delta_y = delta * 40.0f;
+                // Wheel away from the user (positive) scrolls up: the
+                // offset (which positive deltas add to) decreases.
+                e.scroll_delta_y = -delta * 40.0f;
                 state->dispatcher->handlePointerEvent(e);
             }
             return 0;
