@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-29
+
 ### Fixed
 - **Trackpad and Magic Mouse flings in a browser on a Mac sped up again partway through the glide.** Browsers pass macOS's momentum through as ordinary `wheel` events. Once those got small, the scroll views also started their own momentum on top of them, and the speed nearly doubled (464 to 891 px/s in a simulated stream). The web host now tags wheel events `ScrollPhase::direct`: the deltas are applied as they come, with no framework momentum added, as in Flutter web. This also means a mouse wheel on the web no longer glides after the last notch.
 - **Touchpad flings on Linux Wayland froze for about 40 ms after the fingers lifted.** The Wayland host ignored the `axis_source` and `axis_stop` events, so the scroll views could only infer the end of a touchpad scroll from a gap in events. The host now assembles each `wl_pointer.frame` into one scroll event with a `ScrollPhase` (finger scrolls become `began` / `update` / `ended`, as on macOS), so the fling starts as soon as the fingers lift. Mouse wheels, and seats older than version 5, behave as before.
