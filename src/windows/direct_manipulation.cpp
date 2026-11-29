@@ -76,7 +76,7 @@ namespace systems::leal::campello_widgets::win32
             }
             const bool reset = phases_.statusChanged(static_cast<Phases::Status>(current),
                                                      static_cast<Phases::Status>(previous),
-                                                     x, y, emitter());
+                                                     x, y, [this](float dx, float dy, ScrollPhase p) { emitScroll(dx, dy, p); });
             if (reset)
             {
                 // Back to the identity transform, ready for the next gesture.
@@ -96,18 +96,16 @@ namespace systems::leal::campello_widgets::win32
                                       IDirectManipulationContent* content) override
         {
             float x = 0.0f, y = 0.0f;
-            if (readTranslation(content, x, y)) phases_.contentUpdated(x, y, emitter());
+            if (readTranslation(content, x, y)) phases_.contentUpdated(x, y, [this](float dx, float dy, ScrollPhase p) { emitScroll(dx, dy, p); });
             return S_OK;
         }
 
     private:
         ~DirectManipulationHandler() = default;
 
-        auto emitter()
+        void emitScroll(float dx, float dy, ScrollPhase phase)
         {
-            return [this](float dx, float dy, ScrollPhase phase) {
-                if (owner_ && owner_->emit_) owner_->emit_(dx, dy, phase);
-            };
+            if (owner_ && owner_->emit_) owner_->emit_(dx, dy, phase);
         }
 
         DirectManipulationScroll* owner_;
