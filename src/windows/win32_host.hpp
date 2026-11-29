@@ -11,6 +11,8 @@
 #include <campello_widgets/ui/color.hpp>
 #include <campello_widgets/ui/size.hpp>
 
+#include "direct_manipulation.hpp"
+
 #include <windows.h>
 
 #include <functional>
@@ -134,6 +136,7 @@ namespace systems::leal::campello_widgets
             bool  scopedInputAllowed(UINT msg);
             void  dispatchPointer(UINT msg, WPARAM wparam, LPARAM lparam);
             void  dispatchKey(UINT msg, WPARAM wparam, LPARAM lparam);
+            void  dispatchTouchpadScroll(float dx, float dy, ScrollPhase phase);
             float refreshHz() const;
             void  updateRefreshRate();
 
@@ -149,6 +152,7 @@ namespace systems::leal::campello_widgets
             bool                                  mouse_inside_ = false;
             bool                                  in_frame_     = false;
             HCURSOR                               cursor_       = nullptr;
+            DirectManipulationScroll              touchpad_;     ///< precision-touchpad gestures
         };
 
     } // namespace win32

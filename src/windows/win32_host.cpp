@@ -424,6 +424,12 @@ namespace systems::leal::campello_widgets::win32
             std::fprintf(stderr, "[campello_widgets] could not create a GPU surface for a window\n");
 
         view_.setFrameRequestCallback([this] { requestFrame(); });
+
+        // Precision-touchpad gestures with phases (falls back to
+        // WM_MOUSEWHEEL if DirectManipulation is unavailable).
+        touchpad_.init(hwnd_, [this](float dx, float dy, ScrollPhase phase) {
+            dispatchTouchpadScroll(dx, dy, phase);
+        });
     }
 
     Win32Window::~Win32Window()
@@ -432,6 +438,7 @@ namespace systems::leal::campello_widgets::win32
         if (view_.renderer() == renderer_.get()) view_.setRenderer(nullptr);
         auto& r = registry();
         r.erase(std::remove(r.begin(), r.end(), this), r.end());  // late messages: no-ops
+        touchpad_.destroy();
         renderer_.reset();
         surface_.reset();
         if (hwnd_)
@@ -648,14 +655,36 @@ namespace systems::leal::campello_widgets::win32
             ScreenToClient(hwnd_, &p);
             e.kind     = PointerEventKind::scroll;
             e.position = { static_cast<float>(p.x) / dpr, static_cast<float>(p.y) / dpr };
+            // Positive deltas add to the scroll offset. WM_MOUSEWHEEL is
+            // positive for the wheel rotated away from the user (scroll up:
+            // the offset decreases), WM_MOUSEHWHEEL for a tilt to the right
+            // (scroll right: it increases).
             const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / WHEEL_DELTA;
-            if (msg == WM_MOUSEWHEEL) e.scroll_delta_y = notches * 40.0f;
-            else                      e.scroll_delta_x = -notches * 40.0f;
+            if (msg == WM_MOUSEWHEEL) e.scroll_delta_y = -notches * 40.0f;
+            else                      e.scroll_delta_x = notches * 40.0f;
             break;
         }
         default:
             return;
         }
+        view_.pointerDispatcher().handlePointerEvent(e);
+    }
+
+    void Win32Window::dispatchTouchpadScroll(float dx, float dy, ScrollPhase phase)
+    {
+        if (!scopedInputAllowed(WM_MOUSEWHEEL)) return;
+        const float dpr = devicePixelRatio();
+        POINT p = {};
+        GetCursorPos(&p);
+        ScreenToClient(hwnd_, &p);
+        PointerEvent e;
+        e.kind           = PointerEventKind::scroll;
+        e.pointer_id     = 0;
+        e.device_kind    = PointerDeviceKind::mouse;
+        e.position       = { static_cast<float>(p.x) / dpr, static_cast<float>(p.y) / dpr };
+        e.scroll_delta_x = dx / dpr;
+        e.scroll_delta_y = dy / dpr;
+        e.scroll_phase   = phase;
         view_.pointerDispatcher().handlePointerEvent(e);
     }
 
@@ -728,6 +757,7 @@ namespace systems::leal::campello_widgets::win32
         case WM_SIZE:
             if (wparam != SIZE_MINIMIZED)
             {
+                touchpad_.resize(LOWORD(lparam), HIWORD(lparam));
                 if (renderer_) renderer_->setDevicePixelRatio(devicePixelRatio());
                 if (on_metrics_changed) { auto cb = on_metrics_changed; cb(); }
                 if (!isLive(this)) return 0;
@@ -811,6 +841,20 @@ namespace systems::leal::campello_widgets::win32
 
         case WM_CAPTURECHANGED:
             return 0;
+
+        case DM_POINTERHITTEST:
+            // A touchpad contact: DirectManipulation takes the gesture (it
+            // then arrives through touchpad_, not as WM_MOUSEWHEEL).
+            touchpad_.setContact(GET_POINTERID_WPARAM(wparam));
+            return DefWindowProcW(hwnd_, msg, wparam, lparam);
+
+        case WM_TIMER:
+            if (wparam == DirectManipulationScroll::timerId())
+            {
+                touchpad_.update();
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, msg, wparam, lparam);
 
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
             if (msg == WM_SYSKEYDOWN && wparam == VK_F4)
