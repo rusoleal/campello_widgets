@@ -43,6 +43,14 @@ namespace systems::leal::campello_widgets
      *  update   — fingers moving; apply the delta.
      *  ended    — fingers lifted (or the gesture was cancelled): start the fling.
      *  momentum — OS-generated inertia after `ended`; ignored.
+     *  direct   — no phase information, but the platform already supplies
+     *             any inertia in the delta stream itself (browsers: a DOM
+     *             `wheel` event stream includes macOS trackpad / Magic
+     *             Mouse momentum). Applied as is; scrollables add no
+     *             momentum of their own — the gap-based handoff `none`
+     *             uses would start a second fling on top of the
+     *             platform's (speed nearly doubling partway through the
+     *             glide). Same as Flutter web.
      */
     enum class ScrollPhase : uint8_t
     {
@@ -51,6 +59,7 @@ namespace systems::leal::campello_widgets
         update,
         ended,
         momentum,
+        direct,
     };
 
     /**

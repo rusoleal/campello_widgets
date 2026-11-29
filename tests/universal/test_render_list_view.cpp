@@ -892,3 +892,28 @@ TEST(RenderListView, PhasedScrollRestBeforeLiftDoesNotFling)
     f.t += 16; f.dispatcher.tick(f.t);
     EXPECT_FLOAT_EQ(f.offset(), at_release);
 }
+
+TEST(RenderListView, DirectScrollFollowsPlatformInertiaWithoutAddingMomentum)
+{
+    // Web: the browser's wheel stream already contains macOS momentum as a
+    // decaying tail of deltas. With ScrollPhase::direct the list must move
+    // exactly by each delta — no handoff to framework momentum once the
+    // deltas get small (that nearly doubled the speed mid-glide) — and stop
+    // when the stream stops.
+    PhasedScrollFixture f;
+    float v = 2500.0f;
+    for (int frame = 0; frame < 150; ++frame)
+    {
+        const float d = v / 60.0f;
+        if (d < 0.5f) break;
+        f.t += 16;
+        const float before = f.offset();
+        f.scroll(cw::ScrollPhase::direct, d);
+        f.dispatcher.tick(f.t);
+        EXPECT_NEAR(f.offset() - before, d, 0.01f) << "frame " << frame;
+        v *= 0.967f; // ~0.135 per second at 60Hz
+    }
+    const float at_end = f.offset();
+    for (int i = 0; i < 30; ++i) { f.t += 16; f.dispatcher.tick(f.t); }
+    EXPECT_FLOAT_EQ(f.offset(), at_end) << "framework momentum added after the platform's";
+}
