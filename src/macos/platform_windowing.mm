@@ -256,6 +256,7 @@ namespace
     {
     public:
         explicit MacPlatformWindowing(std::shared_ptr<GPU::Device> device) : device_(std::move(device)) {}
+        std::shared_ptr<GPU::Device> device() const override { return device_; }
 
         std::unique_ptr<Widgets::PlatformWindow> createWindow(const Widgets::WindowOptions& options) override
         {

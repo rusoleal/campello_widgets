@@ -129,6 +129,7 @@ namespace systems::leal::campello_widgets::win32
         class WinPlatformWindowing final : public PlatformWindowing
         {
         public:
+            std::shared_ptr<campello_gpu::Device> device() const override { return win32::device(); }
             std::unique_ptr<PlatformWindow> createWindow(const WindowOptions& options) override
             {
                 if (!device() || options.kind == WindowKind::external_display) return nullptr;

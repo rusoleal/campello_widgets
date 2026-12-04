@@ -223,6 +223,42 @@ Tests: platform test that renders a `ColoredBox` and a `Text` into an
 `OffscreenWindow`, reads back (item 4) and checks pixels; universal test of
 the frame policies with a fake device if possible.
 
+### Implemented (campello_widgets branch `feat/offscreen-window`)
+
+`inc/campello_widgets/ui/offscreen_window.hpp`, `src/ui/offscreen_window.cpp`,
+as proposed above, with these answers to the open details:
+
+- **Window from the controller:** `OffscreenWindow::of(controller)` (the
+  controller already had `platformWindow()`).
+- **Which device:** new `PlatformWindowing::device()`, implemented by every
+  platform (macOS, iOS, Android, web, X11, Wayland, Windows). The app's device
+  is known before the first frame, e.g. in `initState()`, when the main
+  window's renderer does not exist yet. Fallbacks: the primary View's
+  renderer's device, then a new default device.
+- **When frames are drawn:** not in a posted task. A frame request queues a
+  `PostFrameCallbacks` callback and asks the primary View for a frame, so the
+  offscreen frame is drawn at the end of the app's next frame, inside the
+  platform's frame callback. On the web this is required: the first frame of
+  a backend waits for its pipelines (`emscripten_sleep`), and a `setTimeout`
+  task that yields while the browser's animation frame also yields aborts
+  under ASYNCIFY. Replaced renderers are released on a posted task for the
+  same reason. Without an app (headless), frames wait for `renderFrame()`.
+- **Draw backend:** `createDrawBackend()` now builds Vulkan (Linux, Android,
+  web) and Direct3D (Windows) too, not only Metal.
+- **Preview:** the existing `RawImage` widget already shows a frame's texture
+  in another window; no new widget was needed.
+- **Headless setup** (no `runApp()`): `manual` frames work with only a device,
+  as the tests show. A CLI render command will confirm whether anything else
+  is needed (the `TickerScheduler` for animations).
+
+Verified: `tests/platform/test_offscreen_window.cpp` (7 tests: pixels, 2×
+size, ring, resize, the `Window` widget path, on-demand frames) on Metal and
+on Vulkan (Android, Adreno 618). A scratch app (an `every_tick` window whose
+texture the main window previews with `RawImage`) ran at a steady ~60 fps,
+without errors, in Chrome (WebGPU) and natively on macOS. The Linux, Windows
+and iOS changes are one-line `device()` getters; iOS was syntax-checked
+against the simulator SDK, Linux and Windows are not compiled here.
+
 ---
 
 ## 4. Non-blocking frame readback

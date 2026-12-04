@@ -108,6 +108,7 @@ namespace systems::leal::campello_widgets::x11
         class X11PlatformWindowing final : public PlatformWindowing
         {
         public:
+            std::shared_ptr<campello_gpu::Device> device() const override { return linux_host::device(); }
             std::unique_ptr<PlatformWindow> createWindow(const WindowOptions& options) override
             {
                 if (!display() || !linux_host::device() || options.kind == WindowKind::external_display)

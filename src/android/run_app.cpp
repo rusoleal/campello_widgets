@@ -1160,6 +1160,7 @@ bool isLiveWindow(AndroidPlatformWindow* window)
 class AndroidPlatformWindowing final : public Widgets::PlatformWindowing
 {
 public:
+    std::shared_ptr<GPU::Device> device() const override { return gApp ? gApp->device : nullptr; }
     std::unique_ptr<Widgets::PlatformWindow> createWindow(const Widgets::WindowOptions& options) override
     {
         // No borderless popup windows (an activity is a whole window):

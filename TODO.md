@@ -1939,6 +1939,13 @@ and Android.**
       one-line `quad_scale` change as Metal and Vulkan but was not compiled
       or run: build and check on a Windows machine.
 
+- [ ] **`OffscreenWindow` on Windows and Linux** (`feat/offscreen-window`,
+      proposal item 3). Verified on Metal, Android Vulkan and the web. Not
+      compiled here: `createDrawBackend()`'s D3D branch and the one-line
+      `PlatformWindowing::device()` getters in `src/windows/` and
+      `src/linux/`. Build, and run `OffscreenWindow.*` from the
+      integration tests, on both.
+
 - Accessibility (semantic tree, screen reader support)
 - Internationalisation (text direction, locale)
 - [x] Rich text / inline spans
