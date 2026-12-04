@@ -17,8 +17,19 @@ namespace cw = systems::leal::campello_widgets;
 // carry an empty draw_list and a null target; only frame_id is used, purely
 // to identify which package a given raster_fn_ invocation received.
 
+
+// Web builds without pthreads cannot start threads (RasterThread) and run
+// image loads inline on the caller (ImageLoader), so these tests, which need
+// a second thread, skip there.
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+#define SKIP_WITHOUT_THREADS() GTEST_SKIP() << "needs threads; this web build has none"
+#else
+#define SKIP_WITHOUT_THREADS() (void)0
+#endif
+
 TEST(RasterThread, PickupUnblocksProducerNotCompletion)
 {
+    SKIP_WITHOUT_THREADS();
     std::mutex log_mutex;
     std::vector<std::string> events;
     auto logEvent = [&](const char* s)
@@ -100,6 +111,7 @@ TEST(RasterThread, PickupUnblocksProducerNotCompletion)
 
 TEST(RasterThread, OrderingPreserved)
 {
+    SKIP_WITHOUT_THREADS();
     std::mutex log_mutex;
     std::vector<uint64_t> observed;
 
@@ -128,6 +140,7 @@ TEST(RasterThread, OrderingPreserved)
 
 TEST(RasterThread, StopWaitsForInFlightWork)
 {
+    SKIP_WITHOUT_THREADS();
     std::atomic<bool> finished{false};
 
     cw::RasterThread rt([&](const cw::FramePackage&)
@@ -148,6 +161,7 @@ TEST(RasterThread, StopWaitsForInFlightWork)
 
 TEST(RasterThread, StopWithNothingPendingReturnsPromptly)
 {
+    SKIP_WITHOUT_THREADS();
     cw::RasterThread rt([](const cw::FramePackage&) {});
     rt.start();
     rt.stop(); // must not hang

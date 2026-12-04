@@ -439,12 +439,12 @@ Small library additions it needed:
 
 Verified: macOS (963 universal tests including 5 for the tester, 30
 integration tests including 3 GPU ones), Android/Vulkan (963 and 14), web
-(the tester's universal tests under Node).
+(the universal suite under Node; the integration tests, `renderToImage()`
+included, in headless Chrome with WebGPU: 14 pass).
 
 Not done: migrating the existing ad hoc harnesses (`test_modal_popup.cpp`
-and others) to the tester; golden-file helpers; `renderToImage()` on the web
-(the fence wait sleeps, which needs ASYNCIFY and a frame callback). One
-tester at a time, on one thread.
+and others) to the tester; golden-file helpers. One tester at a time, on one
+thread.
 
 ---
 

@@ -31,6 +31,20 @@ inline std::string getCppOutputPath(const std::string& name)
     return (std::filesystem::path(getCppOutputDirectory()) / name).string();
 }
 
+// Helper: captureDrawListToPng(), falling back to the CPU VisualRenderer
+// when there is no GPU device (as captureToPng() does), so GPU-less runs
+// (headless machines, the web under node) still produce an image.
+inline bool captureDrawListOrSoftware(const DrawList& commands, float width, float height,
+                                      const Color& clearColor, const std::string& outputPath)
+{
+    if (captureDrawListToPng(commands, width, height, clearColor, outputPath))
+        return true;
+    VisualRenderer renderer(static_cast<int>(width), static_cast<int>(height));
+    renderer.clear(clearColor);
+    renderer.renderDrawList(commands);
+    return renderer.saveToPng(outputPath);
+}
+
 // Helper: Check if golden file exists (for fidelity tests using getGoldensDirectory)
 inline bool goldenFileExists(const std::string& name)
 {

@@ -8,10 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The universal test suite now completes on the web (Node).** The test binary gets a growable heap and a 1 MB stack (the fidelity tests ran out of memory); the `VisualFidelity.Canvas*` tests fall back to the CPU rasterizer without a GPU, like the other fidelity tests, through a shared `captureDrawListOrSoftware()`; and the tests that need a second thread (`RasterThread.*`, `ImageLoader.ConcurrentLoadsForSameKeyShareOneDecode`) skip on web builds without threads instead of aborting or hanging.
 - **Text ignored the canvas scale.** `Canvas::scale()`, a `Transform` with a scale, or any zoomed parent scaled shapes and images but left text at its unscaled size, because the text quad only followed the transform's position and rotation. Text is now rasterized at the scale it is drawn at, exactly, so it stays sharp and the right size; mirrored and rotated text keep working. Above a 1024 px font size the texture is capped and stretched. An app that scaled `TextStyle::font_size` itself to work around this must stop doing so, or its text will be scaled twice.
 
 ### Added
 - **`WidgetTester` (`inc/campello_widgets/testing/widget_tester.hpp`): drive a widget tree in tests without a window.** `pumpWidget()`, `pump(elapsed)` and `pumpAndSettle()` run frames on a fake clock; `tap()`, `longPress()`, `drag()`, `hover()`, `scroll()`, `sendKey()` and `enterText()` send input; `findText()`, `findByKey()`, `findWidget<W>()` and `findWhere()` find elements, and `rectOf()` says where one was painted (through transforms and scrolling). Build, layout, gestures, focus and state need no GPU; `renderToImage()` draws the frame with the platform's GPU backend and reads it back. Compiled in only with the new CMake option `CAMPELLO_WIDGETS_TESTER` (on with `BUILD_TESTS`), which defines `CAMPELLO_WIDGETS_HAS_TESTER`.
+- **Integration tests on WebGPU.** On a web build with `BUILD_INTEGRATION_TESTS`, `campello_widgets_integration_tests` is a page that runs in a browser with real WebGPU, through campello_gpu's `tests/webgpu/run_in_browser.mjs` (registered with CTest when Node is found).
 - `setMonotonicClockForTesting()`: replaces the clock behind `currentMonotonicMs()`, which is now defined in the library rather than inline.
 - `detail::setPaintObserver()`: reports each painted render object with its on-screen bounds (used by `WidgetTester::rectOf()`).
 - `TickerScheduler::hasListeners()` and `Element::hasDirtyElements()`.

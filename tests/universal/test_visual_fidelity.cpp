@@ -421,7 +421,7 @@ TEST(VisualFidelity, CanvasBasicShapes)
 
     // Render to PNG
     std::string outputPath = getCppOutputPath("canvas_basic_shapes.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_basic_shapes.png")) {
@@ -475,7 +475,7 @@ TEST(VisualFidelity, CanvasRoundedRects)
     canvas.drawRRect(rrect3, redStroke);
 
     std::string outputPath = getCppOutputPath("canvas_rounded_rects.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_rounded_rects.png")) {
@@ -525,7 +525,7 @@ TEST(VisualFidelity, CanvasLines)
     }
 
     std::string outputPath = getCppOutputPath("canvas_lines.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_lines.png")) {
@@ -598,7 +598,7 @@ TEST(VisualFidelity, CanvasComplexScene)
     canvas.drawRRect(cardRRect, borderPaint);
 
     std::string outputPath = getCppOutputPath("canvas_complex_scene.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_complex_scene.png")) {
@@ -681,7 +681,7 @@ TEST(VisualFidelity, CanvasTextBasic)
     }
 
     std::string outputPath = getCppOutputPath("canvas_text_basic.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), kFidelityWidth, kFidelityHeight, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_text_basic.png")) {
@@ -792,7 +792,7 @@ TEST(VisualFidelity, CanvasTransforms)
     canvas.restore();
 
     std::string outputPath = getCppOutputPath("canvas_transforms.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), W, H, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), W, H, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_transforms.png")) {
@@ -872,7 +872,7 @@ TEST(VisualFidelity, CanvasRotate)
     canvas.restore();
 
     std::string outputPath = getCppOutputPath("canvas_rotate.png");
-    bool success = cwt::captureDrawListToPng(canvas.commands(), W, H, cw::Color::white(), outputPath);
+    bool success = cwt::captureDrawListOrSoftware(canvas.commands(), W, H, cw::Color::white(), outputPath);
     EXPECT_TRUE(success);
 
     if (flutterGoldenExists("canvas_rotate.png")) {

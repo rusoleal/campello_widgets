@@ -68,8 +68,19 @@ namespace
     };
 } // namespace
 
+
+// Web builds without pthreads cannot start threads (RasterThread) and run
+// image loads inline on the caller (ImageLoader), so these tests, which need
+// a second thread, skip there.
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+#define SKIP_WITHOUT_THREADS() GTEST_SKIP() << "needs threads; this web build has none"
+#else
+#define SKIP_WITHOUT_THREADS() (void)0
+#endif
+
 TEST(ImageLoader, ConcurrentLoadsForSameKeyShareOneDecode)
 {
+    SKIP_WITHOUT_THREADS();  // its provider blocks until this thread releases it
     std::atomic<int> load_count{0};
     std::mutex mtx;
     std::condition_variable cv;

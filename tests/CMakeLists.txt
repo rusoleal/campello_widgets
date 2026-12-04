@@ -45,6 +45,14 @@ if(UNIVERSAL_TEST_SOURCES)
         GTest::gtest_main
     )
 
+    # Web (run with node): the default 16 MB heap and 64 KB stack are too
+    # small for the fidelity tests' framebuffers. Same as the gallery.
+    if(EMSCRIPTEN)
+        target_link_options(campello_widgets_tests PRIVATE
+            -sALLOW_MEMORY_GROWTH=1
+            -sSTACK_SIZE=1MB)
+    endif()
+
     # Standalone thematic fidelity harness — renders DesignSystem components to PNG.
     add_executable(campello_widgets_thematic_fidelity
         "${CMAKE_CURRENT_SOURCE_DIR}/visual_fidelity/themed_component_harness.cpp"
@@ -117,10 +125,10 @@ if(BUILD_INTEGRATION_TESTS)
 
     if(PLATFORM_TEST_SOURCES)
         add_executable(campello_widgets_integration_tests ${PLATFORM_TEST_SOURCES})
-        target_link_libraries(campello_widgets_integration_tests PRIVATE
-            campello_widgets
-            GTest::gtest_main
-        )
+        target_link_libraries(campello_widgets_integration_tests PRIVATE campello_widgets)
+        if(NOT EMSCRIPTEN)  # the web build gets the browser main below
+            target_link_libraries(campello_widgets_integration_tests PRIVATE GTest::gtest_main)
+        endif()
         # .mm files must be compiled as Objective-C++ and cannot participate in unity build
         if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
             set_target_properties(campello_widgets_integration_tests PROPERTIES UNITY_BUILD OFF)
@@ -132,7 +140,36 @@ if(BUILD_INTEGRATION_TESTS)
             target_link_libraries(campello_widgets_integration_tests PRIVATE
                 "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
         endif()
-        include(GoogleTest)
-        gtest_discover_tests(campello_widgets_integration_tests)
+        if(EMSCRIPTEN)
+            # A page run in a browser with real WebGPU, with campello_gpu's
+            # runner (headless Chrome through DevTools; see its
+            # tests/webgpu/run_in_browser.mjs for CHROME_PATH/CHROME_FLAGS):
+            #   node <campello_gpu>/tests/webgpu/run_in_browser.mjs \
+            #        tests/campello_widgets_integration_tests.html --timeout=300
+            # Blocking GPU waits yield to the browser through ASYNCIFY.
+            set(CW_GPU_WEBGPU_TESTS "${campello_gpu_SOURCE_DIR}/tests/webgpu")
+            if(NOT EXISTS "${CW_GPU_WEBGPU_TESTS}/gtest_browser_main.cpp")
+                message(FATAL_ERROR "Web integration tests need campello_gpu's sources "
+                                    "(tests/webgpu/); not found in '${campello_gpu_SOURCE_DIR}'")
+            endif()
+            target_sources(campello_widgets_integration_tests PRIVATE
+                "${CW_GPU_WEBGPU_TESTS}/gtest_browser_main.cpp")
+            target_link_libraries(campello_widgets_integration_tests PRIVATE GTest::gtest)
+            set_target_properties(campello_widgets_integration_tests PROPERTIES SUFFIX ".html")
+            target_link_options(campello_widgets_integration_tests PRIVATE
+                -sALLOW_MEMORY_GROWTH=1
+                -sSTACK_SIZE=1MB
+                -sASYNCIFY_STACK_SIZE=65536
+                --shell-file "${CW_GPU_WEBGPU_TESTS}/shell.html")
+            find_program(CW_NODE_EXECUTABLE NAMES node nodejs)
+            if(CW_NODE_EXECUTABLE)
+                add_test(NAME campello_widgets_integration_tests
+                    COMMAND ${CW_NODE_EXECUTABLE} "${CW_GPU_WEBGPU_TESTS}/run_in_browser.mjs"
+                            $<TARGET_FILE:campello_widgets_integration_tests> --timeout=300)
+            endif()
+        else()
+            include(GoogleTest)
+            gtest_discover_tests(campello_widgets_integration_tests)
+        endif()
     endif()
 endif()
