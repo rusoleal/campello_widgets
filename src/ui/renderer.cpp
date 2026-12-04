@@ -2194,7 +2194,12 @@ namespace systems::leal::campello_widgets
                 quad_scale = size / max_raster_font_size;
                 size = max_raster_font_size;
             }
+            // Spacing scales with the glyphs.
+            const float ratio = cmd.span.style.font_size > 0.0f ? size / cmd.span.style.font_size : canvas_scale;
             scaled.style.font_size = size;
+            scaled.style.letter_spacing *= ratio;
+            scaled.style.word_spacing *= ratio;
+            scaled.raster_scale = cmd.span.raster_scale * ratio;
             span = &scaled;
         }
 

@@ -27,6 +27,8 @@
 #import <campello_gpu/constants/index_format.hpp>
 
 #import <CoreText/CoreText.h>
+#import "apple/core_text.hpp"
+#include <campello_widgets/ui/text_system.hpp>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
@@ -49,48 +51,6 @@ using namespace systems::leal::campello_widgets;
 // (RenderPipelineDescriptor::sampleCount's doc comment), used here for both
 // the pipelines and the color+stencil textures/resolve target.
 static constexpr uint32_t kPathFillMsaaSamples = 4;
-
-// ---------------------------------------------------------------------------
-// Font resolution
-// ---------------------------------------------------------------------------
-
-namespace
-{
-    // CTFontCreateWithName always returns the family's regular face — bold
-    // and italic must be requested explicitly via symbolic traits, or every
-    // TextStyle renders identically regardless of font_weight/italic.
-    //
-    // `family == nil` means "no explicit font_family was requested" and
-    // resolves to the OS UI system font (San Francisco on macOS/iOS) via
-    // CTFontCreateUIFontForLanguage — matching what UIFont.systemFont(...)
-    // resolves to on the iOS side, rather than hardcoding a fixed family
-    // name (which wouldn't track San Francisco across OS releases and
-    // doesn't match the reference screenshots' actual glyph shapes/metrics).
-    CTFontRef CreateStyledCTFont(NSString* family, CGFloat size, FontWeight weight, bool italic)
-    {
-        CTFontRef base = family
-            ? CTFontCreateWithName((__bridge CFStringRef)family, size, nullptr)
-            : CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, nullptr);
-        if (!base) return nullptr;
-
-        CTFontSymbolicTraits traits = 0;
-        if (weight == FontWeight::bold) traits |= kCTFontBoldTrait;
-        if (italic)                     traits |= kCTFontItalicTrait;
-
-        if (traits == 0)
-            return base;
-
-        CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(base, size, nullptr, traits, traits);
-        if (styled)
-        {
-            CFRelease(base);
-            return styled;
-        }
-        // Family has no matching bold/italic face — fall back to the
-        // regular font rather than returning null.
-        return base;
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Uniform buffer layouts (must match the Metal structs in widgets.metal)
@@ -1732,46 +1692,12 @@ void MetalDrawBackend::saveLayerComposite(
 
 systems::leal::campello_widgets::Size MetalDrawBackend::measureText(const TextSpan& span) const
 {
+    // The text system (CoreText, src/apple/core_text.mm) measures; this
+    // stays for widgets that ask the backend.
     if (span.text.empty())
         return Size::zero();
-
-    @autoreleasepool {
-        NSString *nsText = [NSString stringWithUTF8String:span.text.c_str()];
-        if (!nsText || nsText.length == 0)
-            return Size::zero();
-
-        const float fontSize = span.style.font_size > 0.0f ? span.style.font_size : 14.0f;
-
-        NSString *family = span.style.font_family.empty()
-                           ? nil // CreateStyledCTFont resolves nil to the OS system font
-                           : [NSString stringWithUTF8String:span.style.font_family.c_str()];
-
-        CTFontRef ctFont = CreateStyledCTFont(
-            family, (CGFloat)fontSize, span.style.font_weight, span.style.italic);
-        if (!ctFont)
-            return Size::zero();
-
-        NSDictionary *attrs = @{ (__bridge NSString*)kCTFontAttributeName: (__bridge id)ctFont };
-        CFRelease(ctFont);
-
-        NSAttributedString *attrStr =
-            [[NSAttributedString alloc] initWithString:nsText attributes:attrs];
-
-        // Use CTLine instead of CTFramesetter to get proper width including trailing whitespace.
-        // CTFramesetterSuggestFrameSizeWithConstraints excludes trailing whitespace,
-        // which causes cursor positioning issues when typing spaces.
-        CTLineRef line = CTLineCreateWithAttributedString(
-            (__bridge CFAttributedStringRef)attrStr);
-        
-        CGFloat ascent, descent, leading;
-        double width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
-        CFRelease(line);
-
-        // Height is ascent + descent + leading (line gap)
-        CGFloat height = ascent + descent + leading;
-
-        return Size{ (float)width, (float)height };
-    }
+    const TextMetrics m = TextSystem::instance().measure(span);
+    return Size{m.width, m.height()};
 }
 
 // ---------------------------------------------------------------------------
@@ -1798,26 +1724,9 @@ systems::leal::campello_widgets::Rect MetalDrawBackend::measureTextInkBounds(con
         return Rect{0.0f, 0.0f, 0.0f, 0.0f};
 
     @autoreleasepool {
-        NSString *nsText = [NSString stringWithUTF8String:span.text.c_str()];
-        if (!nsText || nsText.length == 0)
+        NSAttributedString *attrStr = detail::coreTextString(span, false);
+        if (!attrStr)
             return Rect{0.0f, 0.0f, 0.0f, 0.0f};
-
-        const float fontSize = span.style.font_size > 0.0f ? span.style.font_size : 14.0f;
-
-        NSString *family = span.style.font_family.empty()
-                           ? nil // CreateStyledCTFont resolves nil to the OS system font
-                           : [NSString stringWithUTF8String:span.style.font_family.c_str()];
-
-        CTFontRef ctFont = CreateStyledCTFont(
-            family, (CGFloat)fontSize, span.style.font_weight, span.style.italic);
-        if (!ctFont)
-            return Rect{0.0f, 0.0f, 0.0f, 0.0f};
-
-        NSDictionary *attrs = @{ (__bridge NSString*)kCTFontAttributeName: (__bridge id)ctFont };
-        CFRelease(ctFont);
-
-        NSAttributedString *attrStr =
-            [[NSAttributedString alloc] initWithString:nsText attributes:attrs];
 
         CTLineRef line = CTLineCreateWithAttributedString(
             (__bridge CFAttributedStringRef)attrStr);
@@ -1860,44 +1769,12 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
     uint32_t& out_width, uint32_t& out_height)
 {
     @autoreleasepool {
-        NSString *nsText = [NSString stringWithUTF8String:span.text.c_str()];
-        if (!nsText || nsText.length == 0) return nullptr;
-
-        // The font_size in the span is already in physical pixels: the
-        // Renderer multiplies the logical size by the draw transform's scale
-        // (device pixel ratio and canvas scale) before rasterizing.
-        // We use it directly so the CoreText bitmap is in physical pixels.
-        const float physicalFontSize = span.style.font_size > 0.0f
-                                       ? span.style.font_size : 14.0f;
-
-        // Build font
-        NSString *family = span.style.font_family.empty()
-                           ? nil // CreateStyledCTFont resolves nil to the OS system font
-                           : [NSString stringWithUTF8String:span.style.font_family.c_str()];
-
-        CTFontRef ctFont = CreateStyledCTFont(
-            family, (CGFloat)physicalFontSize, span.style.font_weight, span.style.italic);
-        if (!ctFont) return nullptr;
-
-        // Text color
-        const Color& tc = span.style.color;
-        CGFloat comps[] = { (CGFloat)tc.r, (CGFloat)tc.g, (CGFloat)tc.b, (CGFloat)tc.a };
-        CGColorSpaceRef rgbCS = CGColorSpaceCreateDeviceRGB();
-        CGColorRef cgTextColor = CGColorCreate(rgbCS, comps);
-        CGColorSpaceRelease(rgbCS);
-
-        // Attributed string
-        NSDictionary *attrs = @{
-            (__bridge NSString*)kCTFontAttributeName:
-                (__bridge id)ctFont,
-            (__bridge NSString*)kCTForegroundColorAttributeName:
-                (__bridge id)cgTextColor,
-        };
-        CFRelease(cgTextColor);
-        CFRelease(ctFont);
-
-        NSAttributedString *attrStr =
-            [[NSAttributedString alloc] initWithString:nsText attributes:attrs];
+        // The font_size (and letter/word spacing) in the span is already in
+        // physical pixels: the Renderer multiplies the logical size by the
+        // draw transform's scale (device pixel ratio and canvas scale)
+        // before rasterizing, so the CoreText bitmap is in physical pixels.
+        NSAttributedString *attrStr = detail::coreTextString(span, true);
+        if (!attrStr) return nullptr;
 
         // Measure using CTLine to match measureText() and include trailing whitespace.
         // CTFramesetterSuggestFrameSizeWithConstraints excludes trailing whitespace

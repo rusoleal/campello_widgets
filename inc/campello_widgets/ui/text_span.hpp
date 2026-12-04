@@ -17,6 +17,13 @@ namespace systems::leal::campello_widgets
     {
         std::string text;
         TextStyle   style;
+        /**
+         * @brief Set by the renderer: the style's sizes (font, spacing) are
+         * already `raster_scale` times the logical ones. Fonts with optical
+         * sizes (San Francisco) then keep the cut of the logical size,
+         * scaled, so the text draws as wide as it was measured.
+         */
+        float       raster_scale = 1.0f;
 
         bool operator==(const TextSpan&) const noexcept = default;
     };

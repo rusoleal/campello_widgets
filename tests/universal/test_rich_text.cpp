@@ -4,6 +4,7 @@
 #include <campello_widgets/ui/box_constraints.hpp>
 #include <campello_widgets/ui/text_style.hpp>
 #include <campello_widgets/ui/color.hpp>
+#include <campello_widgets/ui/text_system.hpp>
 
 namespace cw = systems::leal::campello_widgets;
 
@@ -84,18 +85,28 @@ TEST(InlineSpan, StyleBuilderMethods)
 // RenderParagraph layout tests
 // ---------------------------------------------------------------------------
 
-TEST(RenderParagraph, EmptyTextHasZeroSize)
+// Laid out with a deterministic text system: 0.5 em per code point,
+// ascent 0.9 em + descent 0.3 em = 1.2 em lines.
+class RenderParagraphTest : public ::testing::Test
+{
+protected:
+    void SetUp() override { cw::TextSystem::setForTesting(std::make_shared<cw::FixedTextSystem>()); }
+    void TearDown() override { cw::TextSystem::setForTesting(nullptr); }
+};
+
+TEST_F(RenderParagraphTest, EmptyTextIsOneLineTall)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     paragraph->setText(std::make_shared<cw::InlineTextSpan>(""));
     
     paragraph->layout(cw::BoxConstraints::loose(400.0f, 600.0f));
     
+    // As in Flutter: no width, one line of the default style (14 px).
     EXPECT_FLOAT_EQ(paragraph->size().width, 0.0f);
-    EXPECT_FLOAT_EQ(paragraph->size().height, 0.0f);
+    EXPECT_FLOAT_EQ(paragraph->size().height, 14.0f * 1.2f);
 }
 
-TEST(RenderParagraph, SingleLineLayout)
+TEST_F(RenderParagraphTest, SingleLineLayout)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto span = std::make_shared<cw::InlineTextSpan>(
@@ -112,7 +123,7 @@ TEST(RenderParagraph, SingleLineLayout)
     EXPECT_GT(paragraph->size().width, 0.0f);
 }
 
-TEST(RenderParagraph, MultiSpanSingleLine)
+TEST_F(RenderParagraphTest, MultiSpanSingleLine)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto composite = std::make_shared<cw::CompositeInlineSpan>();
@@ -130,7 +141,7 @@ TEST(RenderParagraph, MultiSpanSingleLine)
     EXPECT_GT(paragraph->size().width, 0.0f);
 }
 
-TEST(RenderParagraph, WordWrapping)
+TEST_F(RenderParagraphTest, WordWrapping)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     // Long text that should wrap
@@ -150,7 +161,7 @@ TEST(RenderParagraph, WordWrapping)
     EXPECT_LE(paragraph->size().width, 150.0f);
 }
 
-TEST(RenderParagraph, NoWrappingWhenDisabled)
+TEST_F(RenderParagraphTest, NoWrappingWhenDisabled)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto span = std::make_shared<cw::InlineTextSpan>(
@@ -167,7 +178,7 @@ TEST(RenderParagraph, NoWrappingWhenDisabled)
     EXPECT_GE(paragraph->size().width, 0.0f);
 }
 
-TEST(RenderParagraph, MaxLinesTruncation)
+TEST_F(RenderParagraphTest, MaxLinesTruncation)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto span = std::make_shared<cw::InlineTextSpan>(
@@ -185,7 +196,7 @@ TEST(RenderParagraph, MaxLinesTruncation)
     EXPECT_LE(paragraph->size().height, line_height * 2.5f);
 }
 
-TEST(RenderParagraph, TextAlignmentCenter)
+TEST_F(RenderParagraphTest, TextAlignmentCenter)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto span = std::make_shared<cw::InlineTextSpan>(
@@ -199,7 +210,7 @@ TEST(RenderParagraph, TextAlignmentCenter)
     EXPECT_FLOAT_EQ(paragraph->size().width, 400.0f);
 }
 
-TEST(RenderParagraph, TextAlignmentRight)
+TEST_F(RenderParagraphTest, TextAlignmentRight)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto span = std::make_shared<cw::InlineTextSpan>(
@@ -213,7 +224,7 @@ TEST(RenderParagraph, TextAlignmentRight)
     EXPECT_FLOAT_EQ(paragraph->size().width, 400.0f);
 }
 
-TEST(RenderParagraph, DifferentFontSizesInSpans)
+TEST_F(RenderParagraphTest, DifferentFontSizesInSpans)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto composite = std::make_shared<cw::CompositeInlineSpan>();
@@ -230,7 +241,7 @@ TEST(RenderParagraph, DifferentFontSizesInSpans)
     EXPECT_FLOAT_EQ(paragraph->size().height, 30.0f * 1.2f);
 }
 
-TEST(RenderParagraph, SetTextTriggersRelayout)
+TEST_F(RenderParagraphTest, SetTextTriggersRelayout)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     auto span1 = std::make_shared<cw::InlineTextSpan>(
@@ -255,18 +266,19 @@ TEST(RenderParagraph, SetTextTriggersRelayout)
     EXPECT_GT(width2, width1);
 }
 
-TEST(RenderParagraph, NullTextHandled)
+TEST_F(RenderParagraphTest, NullTextHandled)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     paragraph->setText(nullptr);
     
     paragraph->layout(cw::BoxConstraints::loose(400.0f, 600.0f));
     
+    // Like empty text: one line of the default style.
     EXPECT_FLOAT_EQ(paragraph->size().width, 0.0f);
-    EXPECT_FLOAT_EQ(paragraph->size().height, 0.0f);
+    EXPECT_FLOAT_EQ(paragraph->size().height, 14.0f * 1.2f);
 }
 
-TEST(RenderParagraph, VeryLongWordWrapping)
+TEST_F(RenderParagraphTest, VeryLongWordWrapping)
 {
     auto paragraph = std::make_shared<cw::RenderParagraph>();
     // One very long word

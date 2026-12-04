@@ -15,6 +15,14 @@ namespace systems::leal::campello_widgets
         mix(std::hash<float>{}(s.style.color.a));
         mix(std::hash<int>{}(static_cast<int>(s.style.font_weight)));
         mix(std::hash<bool>{}(s.style.italic));
+        mix(std::hash<float>{}(s.style.letter_spacing));
+        mix(std::hash<float>{}(s.raster_scale));
+        mix(std::hash<float>{}(s.style.word_spacing));
+        for (const auto& f : s.style.font_features)
+        {
+            mix(std::hash<std::string>{}(f.tag));
+            mix(std::hash<int>{}(f.value));
+        }
         return h;
     }
 

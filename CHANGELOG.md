@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`Paragraph`: text laid out, measured and drawn on any canvas, without widgets** (`inc/campello_widgets/ui/paragraph.hpp`; Flutter's `dart:ui` `Paragraph`). `ParagraphBuilder` takes styled text (`pushStyle()` / `addText()` / `pop()`); `Paragraph::layout(width)` breaks lines at spaces and newlines (a word wider than the line breaks between code points) and applies `ParagraphStyle`: `text_align` (left, right, centre, justify, start/end with `text_direction`), `max_lines`, `ellipsis`, line `height`. It then reports `width()`, `height()`, `longestLine()`, `min/maxIntrinsicWidth()`, `alphabeticBaseline()`, `didExceedMaxLines()`, `computeLineMetrics()`, `getBoxesForRange()` (highlights, hit areas) and `getPositionForOffset()` (caret). `Canvas::drawParagraph(paragraph, origin)` draws it. See `TEXT_AND_PATHS_PROPOSAL.md` item 1.
+- **`TextSystem`: text measured without a renderer** (`inc/campello_widgets/ui/text_system.hpp`). `TextSystem::instance().measure(span)` gives a run's width, ascent, descent and leading as `drawText()` draws it, from startup, in tests and in headless tools. CoreText on macOS and iOS; on other platforms, for now, the active draw backend while a renderer lays out and an estimate otherwise. `setForTesting()` and `FixedTextSystem` (fixed advances) make text layout deterministic in tests. The Metal backend's `measureText()` now forwards to it.
+- **`TextStyle`: `letter_spacing`, `word_spacing`, `height`** (line height multiple, used by `Paragraph`), **`font_features`** (`FontFeature::tabularFigures()` and any OpenType tag), **`decoration`** (underline, overline, line-through; `decoration_color`, `decoration_thickness`; drawn by `Paragraph`). Spacing and features are drawn on Metal (CoreText); the other backends ignore them for now.
+- `RichText::ellipsis` and `RenderParagraph::setEllipsis()`; `RenderParagraph::paragraph()`.
+
+### Changed
+- **`RenderParagraph` (`RichText`) lays out with `Paragraph`**, as Flutter's does with a `TextPainter`: real font metrics instead of a 1.2 × font size line height, justified text, words wider than the line broken, and alignment relative to the box it takes (it is as wide as its text within the constraints). As in Flutter, empty text is one line tall, and text dropped by `max_lines` is no longer followed by "..." unless `ellipsis` is set.
+
+### Fixed
+- **Text drew narrower than it measured on high-resolution screens** (macOS, iOS). Text is measured at its logical size and rasterized at its physical size; San Francisco switches to its narrower display cut from 20 pt, so 14 px text on a 2× screen was drawn up to 8% narrower than laid out (wider gaps between runs, centred text off centre). The rasterizer now uses the font of the logical size, scaled (new `TextSpan::raster_scale`, set by the renderer), so text draws exactly as wide as it measures.
+
 ## [0.23.0] - 2026-12-04
 
 ### Added

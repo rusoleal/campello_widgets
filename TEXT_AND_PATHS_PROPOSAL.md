@@ -9,6 +9,16 @@ Status: **accepted** (2026-12-04), in progress. Decisions from review:
 3. **`RenderParagraph` moves onto `Paragraph` in this work.**
 4. **Order 1, 2, 3**, macOS first, each released when done.
 
+**Implemented: item 1 on macOS and iOS** (`feat/paragraph`).
+`Paragraph`, `ParagraphBuilder`, `Canvas::drawParagraph`, `TextSystem`
+(CoreText), the new `TextStyle` fields (decorations drawn by `Paragraph`;
+letter and word spacing and font features rasterized by CoreText), and
+`RenderParagraph` on `Paragraph`. Also fixed on the way: text was drawn with
+the font of its physical size (San Francisco's narrower display cut on 2×
+screens) though measured at its logical size; `TextSpan::raster_scale` now
+keeps the logical size's font, scaled. Other platforms: `TODO.md`.
+Shadows wait for item 3. `RenderText` still measures on its own.
+
 Requested by campello_fui (fantasy user interfaces for film and TV), whose
 screens are drawn with `Canvas` alone, not widgets: a headless core turns
 each frame into a display list that the preview, the set outputs, Syphon

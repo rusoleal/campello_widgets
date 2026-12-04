@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/canvas.hpp>
+#include <campello_widgets/ui/paragraph.hpp>
 #include <campello_gpu/texture.hpp>
 #include <vector_math/vector4.hpp>
 
@@ -176,6 +177,11 @@ namespace systems::leal::campello_widgets
         Paint p = paint;
         resolvePaint(p, current_opacity_);
         commands_.push_back(DrawRectCmd{rect, p});
+    }
+
+    void Canvas::drawParagraph(const Paragraph& paragraph, const Offset& origin)
+    {
+        paragraph.paint(*this, origin);
     }
 
     void Canvas::drawText(const TextSpan& span, const Offset& origin)

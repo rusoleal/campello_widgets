@@ -15,18 +15,21 @@ namespace systems::leal::campello_widgets
         TextAlign text_align;
         size_t max_lines;
         bool soft_wrap;
+        std::string ellipsis;
 
         RichTextRenderObjectWidget(
             std::shared_ptr<InlineSpan> t,
             TextStyle style,
             TextAlign align,
             size_t lines,
-            bool wrap)
+            bool wrap,
+            std::string dots)
             : text(std::move(t))
             , default_style(std::move(style))
             , text_align(align)
             , max_lines(lines)
             , soft_wrap(wrap)
+            , ellipsis(std::move(dots))
         {}
 
         std::shared_ptr<RenderObject> createRenderObject() const override
@@ -37,6 +40,7 @@ namespace systems::leal::campello_widgets
             render_object->setTextAlign(text_align);
             render_object->setMaxLines(max_lines);
             render_object->setSoftWrap(soft_wrap);
+            render_object->setEllipsis(ellipsis);
             return render_object;
         }
 
@@ -48,6 +52,7 @@ namespace systems::leal::campello_widgets
             paragraph.setTextAlign(text_align);
             paragraph.setMaxLines(max_lines);
             paragraph.setSoftWrap(soft_wrap);
+            paragraph.setEllipsis(ellipsis);
         }
     };
 
@@ -68,7 +73,8 @@ namespace systems::leal::campello_widgets
             default_style,
             text_align,
             max_lines,
-            soft_wrap);
+            soft_wrap,
+            ellipsis);
     }
 
 } // namespace systems::leal::campello_widgets

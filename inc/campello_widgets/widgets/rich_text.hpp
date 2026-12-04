@@ -48,6 +48,8 @@ namespace systems::leal::campello_widgets
 
         /** @brief Whether to soft-wrap text at the edge. */
         bool soft_wrap = true;
+        /** @brief Put at the end of the last line when max_lines drops text, e.g. "…". */
+        std::string ellipsis;
 
         RichText() = default;
 

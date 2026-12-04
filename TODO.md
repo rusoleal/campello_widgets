@@ -1934,6 +1934,34 @@ and Android.**
 
 ## Backlog / Future
 
+- [ ] **Text system and paragraph styling on Windows, Linux, Android and
+      the web** (`TEXT_AND_PATHS_PROPOSAL.md` item 1; macOS/iOS done in
+      `feat/paragraph`). Each platform: a `detail::platformTextSystem()`
+      (today `BackendTextSystem` in `src/ui/text_system.cpp`: the active
+      backend's `measureText()` while a renderer lays out, an estimate
+      otherwise) that measures without a renderer — GDI
+      `GetTextExtentExPointW`, HarfBuzz (`LinuxTextRasterizer`), Android
+      `Paint`, Canvas2D `measureText` — with real ascent/descent; and the
+      new `TextStyle` fields in each rasterizer: letter spacing (GDI
+      `SetTextCharacterExtra`, HarfBuzz advances, `Paint.setLetterSpacing`,
+      Canvas2D `letterSpacing`), word spacing, font features (HarfBuzz
+      features, `Paint.setFontFeatureSettings`, CSS `font-feature-settings`;
+      none on GDI). Port `tests/platform/test_paragraph_platform.cpp`'s
+      real-font checks (they skip off Apple today).
+
+- [ ] **`RenderText` and `RenderTextField` on `Paragraph`.** `RenderParagraph`
+      moved; `RenderText` (with `tight_vertical_bounds`) and the text
+      field still break lines and measure on their own.
+
+- [ ] **Paragraph, later:** grapheme clusters (offsets and breaks are on
+      code points today), UAX #14 line breaking, bidirectional text,
+      registering font files (`FontLoader`), inline placeholders.
+
+- [ ] **Path metrics** (`TEXT_AND_PATHS_PROPOSAL.md` item 2).
+
+- [ ] **Blur on every draw and text shadows** (`TEXT_AND_PATHS_PROPOSAL.md`
+      item 3).
+
 - [ ] **Displays and full-screen windows on Windows and Linux**
       (`FULLSCREEN_DISPLAYS_PROPOSAL.md`; macOS done in `feat/displays`).
       Each platform: `detail::platformDisplays()` / `platformWatchDisplays()`

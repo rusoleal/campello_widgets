@@ -111,7 +111,7 @@ namespace systems::leal::campello_widgets
             TextStyle scaled_style = span_.style;
             scaled_style.font_size *= dpr;
             const Rect ink_px = backend
-                ? backend->measureTextInkBounds(TextSpan{lines_[0], scaled_style})
+                ? backend->measureTextInkBounds(TextSpan{lines_[0], scaled_style, dpr})
                 : Rect{0.0f, 0.0f, max_line_width * dpr, line_height_ * dpr};
             tight_bounds_top_offset_ = ink_px.y / dpr;
             size_ = constraints_.constrain(Size{max_line_width, ink_px.height / dpr});

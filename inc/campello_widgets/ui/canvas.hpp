@@ -18,6 +18,8 @@ namespace systems::leal::campello_gpu { class Texture; }
 
 namespace systems::leal::campello_widgets
 {
+    class Paragraph;
+
 
     /**
      * @brief Recording canvas passed to RenderObject::performPaint().
@@ -130,6 +132,12 @@ namespace systems::leal::campello_widgets
          * @param origin Top-left corner in local coordinates.
          */
         void drawText(const TextSpan& span, const Offset& origin);
+
+        /**
+         * @brief Draws a laid-out Paragraph with its top-left at `origin`
+         * (Flutter's `Canvas.drawParagraph`). Call `paragraph.layout()` first.
+         */
+        void drawParagraph(const Paragraph& paragraph, const Offset& origin);
 
         /**
          * @brief Draws a GPU texture into a destination rectangle.
