@@ -215,3 +215,25 @@ TEST(PathTransform, TranslatesAndRotatesClockwise)
     EXPECT_NEAR(q.commands()[0].p1.x, 0.0f, 1e-5f);
     EXPECT_NEAR(q.commands()[0].p1.y, 10.0f, 1e-5f);
 }
+
+TEST(PathMetrics, RoundedRectHasRoundCorners)
+{
+    cw::Path p;
+    p.addRRect(cw::RRect::fromRectAndRadius(cw::Rect::fromLTWH(0, 0, 100, 60), 10.0f));
+    ASSERT_TRUE(p.simpleRRectShape().has_value());
+    EXPECT_FLOAT_EQ(p.simpleRRectShape()->radius_x, 10.0f);
+    const auto metrics = cw::computeMetrics(p);
+    ASSERT_EQ(metrics.size(), 1u);
+    EXPECT_TRUE(metrics[0].isClosed());
+    // Straight sides of 80 and 40, and a full circle of radius 10.
+    EXPECT_NEAR(metrics[0].length(), 2 * 80.0f + 2 * 40.0f + 2.0f * kPi * 10.0f, 0.01f);
+    // It starts at the top edge, after the top-left corner, going right.
+    const auto start = metrics[0].getTangentForOffset(0);
+    EXPECT_NEAR(start->position.x, 10.0f, 1e-4f);
+    EXPECT_NEAR(start->position.y, 0.0f, 1e-4f);
+    EXPECT_NEAR(start->vector.x, 1.0f, 1e-4f);
+    // Halfway round the top-right corner: on the circle, 45 degrees.
+    const auto corner = metrics[0].getTangentForOffset(80.0f + kPi * 10.0f / 4.0f);
+    EXPECT_NEAR(corner->position.x, 90.0f + 10.0f * std::cos(kPi / 4.0f), 1e-3f);
+    EXPECT_NEAR(corner->position.y, 10.0f - 10.0f * std::sin(kPi / 4.0f), 1e-3f);
+}

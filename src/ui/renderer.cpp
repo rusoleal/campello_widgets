@@ -1591,12 +1591,11 @@ namespace systems::leal::campello_widgets
             }
         }
 
-        // Path doesn't trace rounded corners itself yet (see
-        // Path::addRRect()'s doc comment) — simpleRRectShape() is the only
-        // reliable source of the corner radius for the common case (this is
-        // the sole DrawShadowCmd producer). Falling back to the path's
-        // bounding box with a square corner still draws a reasonable shadow
-        // rather than none for any future non-simple-shape caller.
+        // The shadow is drawn analytically for a rounded rect:
+        // simpleRRectShape() gives it for the common case (this is the sole
+        // DrawShadowCmd producer). Falling back to the path's bounding box
+        // with a square corner still draws a reasonable shadow rather than
+        // none for any future non-simple-shape caller.
         RRect rr;
         if (auto simple = cmd.path.simpleRRectShape())
             rr = *simple;

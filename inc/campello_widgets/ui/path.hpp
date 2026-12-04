@@ -116,7 +116,7 @@ namespace systems::leal::campello_widgets
         /** @brief Adds an oval to the path. */
         void addOval(const Rect& rect);
 
-        /** @brief Adds a rounded rectangle to the path. */
+        /** @brief Adds a rounded rectangle: clockwise from the top edge, corners as arcs. */
         void addRRect(const RRect& rrect);
 
         /** @brief Adds an arc as a new subpath. */

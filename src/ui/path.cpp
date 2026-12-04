@@ -154,7 +154,6 @@ namespace systems::leal::campello_widgets
     {
         const bool was_empty = commands_.empty();
 
-        // Simplified: draw as regular rect if radius is small
         float rx, ry;
         rrect.getSafeRadii(rx, ry);
 
@@ -163,14 +162,21 @@ namespace systems::leal::campello_widgets
             return;
         }
 
-        // For now, just draw the rect without rounded corners
-        // Full implementation would use arcs at corners
-        addRect(rrect.rect);
-        // addRect() already set simple_rrect_shape_ to a zero-radius RRect;
-        // override with the real radius so consumers that only need the
-        // shape (not the exact segment geometry) — e.g. box-shadow
-        // rendering — still get proper rounded corners despite this path
-        // not tracing them itself yet.
+        // Clockwise from the top edge's start, as Flutter: each corner a
+        // quarter of the oval with radii (rx, ry).
+        constexpr float kHalfPi = 1.5707963267948966f;
+        const Rect& r = rrect.rect;
+        const float l = r.left(), t = r.top(), rt = r.right(), b = r.bottom();
+        moveTo(l + rx, t);
+        lineTo(rt - rx, t);
+        arcTo(Rect{rt - 2 * rx, t, 2 * rx, 2 * ry}, -kHalfPi, kHalfPi, false);
+        lineTo(rt, b - ry);
+        arcTo(Rect{rt - 2 * rx, b - 2 * ry, 2 * rx, 2 * ry}, 0.0f, kHalfPi, false);
+        lineTo(l + rx, b);
+        arcTo(Rect{l, b - 2 * ry, 2 * rx, 2 * ry}, kHalfPi, kHalfPi, false);
+        lineTo(l, t + ry);
+        arcTo(Rect{l, t, 2 * rx, 2 * ry}, 2 * kHalfPi, kHalfPi, false);
+        close();
         if (was_empty) simple_rrect_shape_ = rrect;
     }
 

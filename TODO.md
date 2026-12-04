@@ -1959,7 +1959,7 @@ and Android.**
 
 - [x] **Path metrics** (`TEXT_AND_PATHS_PROPOSAL.md` item 2), v0.25.0.
 
-- [ ] **Path, later:** `Path::transform()` of an arc under rotation or skew (it keeps an axis-aligned oval; should become cubics), `arcToPoint()` (draws a line), `addRRect()` corners (drawn square). Found while doing path metrics.
+- [ ] **Path, later:** `Path::transform()` of an arc under rotation or skew (it keeps an axis-aligned oval; should become cubics), `arcToPoint()` (draws a line). Found while doing path metrics.
 
 - [ ] **Blur on every draw and text shadows** (`TEXT_AND_PATHS_PROPOSAL.md`
       item 3).

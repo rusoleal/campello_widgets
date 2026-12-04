@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-04
+
+### Fixed
+- **`Path::addRRect()` drew square corners**; it now traces them as arcs, clockwise from the top edge as Flutter, so rounded rectangles drawn, clipped or measured as paths are round. Box shadows, which take the radius from `simpleRRectShape()`, are unchanged.
+
 ## [0.25.0] - 2026-12-04
 
 ### Added

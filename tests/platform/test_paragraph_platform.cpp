@@ -195,3 +195,19 @@ TEST(ClipPathPlatform, ClipFollowsTheWidgetOffset)
     EXPECT_EQ(ink.right, 99);
     EXPECT_EQ(ink.bottom, 69);
 }
+
+TEST(PathPlatform, RoundedRectPathDrawsRoundCorners)
+{
+    cwt::WidgetTester tester({120.0f, 120.0f});
+    tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([](cw::Canvas& canvas, cw::Size) {
+        cw::Path p;
+        p.addRRect(cw::RRect::fromRectAndRadius(cw::Rect::fromLTWH(10, 10, 100, 100), 30.0f));
+        canvas.drawPath(p, cw::Paint::filled(cw::Color::white()));
+    })));
+    auto image = tester.renderToImage(cw::Color::black());
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_LT(image->at(12, 12)[0], 64);    // the corner is cut away
+    EXPECT_GT(image->at(60, 12)[0], 192);   // the top edge is filled
+    EXPECT_GT(image->at(25, 25)[0], 192);   // inside the corner's arc
+    EXPECT_LT(image->at(107, 107)[0], 64);
+}
