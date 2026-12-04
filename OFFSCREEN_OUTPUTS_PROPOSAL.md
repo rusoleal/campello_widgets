@@ -325,7 +325,7 @@ Different from the proposal in three places:
   `bytesPerRow` and packed rows tightly, so rows padded to WebGPU's 256-byte
   alignment came out skewed on Vulkan only (test
   `Readback.CopyTextureToBufferHonoursBytesPerRow`, which fails without the
-  fix on Android). Released in campello_gpu v0.40.0, which campello_widgets
+  fix on Android). Released in campello_gpu v0.40.0 (v0.40.1 on Windows), which campello_widgets
   now pins.
 - **Which frame is dropped:** the newest frame's pixels, not the oldest
   pending ones. A staging buffer still in use by the GPU can't be reused

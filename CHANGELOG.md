@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `createDrawBackend()` now builds the Vulkan backend on Linux, Android and the web, and the Direct3D one on Windows. It used to return nullptr everywhere but Apple platforms.
 
 ### Changed
-- campello_gpu v0.40.0 (native handles; Vulkan `copyTextureToBuffer()` honours `bytesPerRow`, which `OffscreenWindow` readback relies on).
+- campello_gpu v0.40.1 (native handles; Vulkan `copyTextureToBuffer()` honours `bytesPerRow`, which `OffscreenWindow` readback relies on; the pixel format helpers link on Windows).
 - Frame ticks (`Renderer::buildFrame()`), text-edit undo coalescing, the text field's cursor blink and the scroll views' wheel gating read `currentMonotonicMs()` instead of `steady_clock` directly, so they share one timeline (and a test's fake clock).
 - **Breaking: `Canvas::drawText` takes the font size in logical pixels,** like every other canvas coordinate. It used to expect physical pixels (the size already multiplied by the device pixel ratio), which only the built-in text render objects knew to do: text drawn from a `CustomPainter` came out at half size on a 2× display. `RenderText`, `RenderParagraph` and `RenderTextField` no longer pre-multiply. Code that multiplied by `RenderObject::activeDevicePixelRatio()` before calling `drawText` must stop doing so. The text texture cache is now keyed by the physical size, so a device pixel ratio change no longer reuses textures rasterized for the old one.
 
