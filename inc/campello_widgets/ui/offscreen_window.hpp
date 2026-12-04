@@ -5,13 +5,16 @@
 #include <campello_gpu/constants/pixel_format.hpp>
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <vector>
 
 namespace systems::leal::campello_gpu
 {
+    class Buffer;
     class Device;
+    class Fence;
     class Texture;
     class TextureView;
 }
@@ -65,6 +68,19 @@ namespace systems::leal::campello_widgets
         uint32_t height = 0;
     };
 
+    /// One frame's pixels, read back to the CPU (OffscreenWindow::on_pixels).
+    struct OffscreenPixels
+    {
+        /// Row `y` starts at `data + y * bytes_per_row`. Valid only during
+        /// the callback: copy what you keep.
+        const uint8_t* data = nullptr;
+        uint32_t width         = 0;  ///< Physical pixels.
+        uint32_t height        = 0;
+        uint32_t bytes_per_row = 0;  ///< At least width × bytes per pixel (rows are padded).
+        campello_gpu::PixelFormat format = campello_gpu::PixelFormat::bgra8unorm;
+        uint64_t index = 0;          ///< The frame's OffscreenFrame::index.
+    };
+
     /**
      * @brief A window whose surface is a GPU texture instead of a native
      *        window: video outputs, renders, previews, tests.
@@ -114,6 +130,33 @@ namespace systems::leal::campello_widgets
         std::function<void(const OffscreenFrame&)> on_frame;
 
         /**
+         * @brief Set to read every frame back to the CPU (NDI, video files,
+         *        image sequences, streaming, golden tests).
+         *
+         * Called on the UI thread, in frame order, once the GPU has finished
+         * the frame, usually a frame or two after on_frame. Reading back
+         * never waits: the copy is recorded in the frame's own command
+         * buffer and picked up when its fence signals. If `ring_size`
+         * frames are still waiting for the GPU or for this callback, the
+         * next frame's pixels are skipped and counted in droppedFrames():
+         * a video output prefers a missing frame to a late one.
+         */
+        std::function<void(const OffscreenPixels&)> on_pixels;
+
+        /// Frames whose pixels were not read back (see on_pixels).
+        uint64_t droppedFrames() const noexcept { return dropped_frames_; }
+
+        /**
+         * @brief Delivers the pixels of the frames the GPU has finished.
+         *
+         * Runs by itself in an app (each frame, and at the end of the app's
+         * frames while readbacks are pending). A headless process calls it,
+         * or passes `wait` to block until every frame drawn so far has been
+         * delivered (e.g. after the last frame of a render).
+         */
+        void pollPixels(bool wait = false);
+
+        /**
          * @brief Builds and draws a frame now, on the calling (UI) thread.
          *
          * The way to draw in Frames::manual mode, and usable in any mode.
@@ -146,6 +189,9 @@ namespace systems::leal::campello_widgets
         void retireRenderer();
         void queueFrame();
         void ensureTargets(uint32_t width, uint32_t height);
+        struct Readback;
+        std::shared_ptr<Readback> freeReadback(uint32_t width, uint32_t height);
+        void schedulePoll();
         uint32_t physicalWidth() const noexcept;
         uint32_t physicalHeight() const noexcept;
 
@@ -169,6 +215,11 @@ namespace systems::leal::campello_widgets
         bool                                   frame_pending_ = false;
         bool                                   rendering_     = false;
         uint64_t                               ticker_id_     = 0;
+        /// on_pixels: staging buffers, and those waiting for the GPU in frame order.
+        std::vector<std::shared_ptr<Readback>> readbacks_;
+        std::deque<std::shared_ptr<Readback>>  in_flight_;
+        uint64_t                               dropped_frames_ = 0;
+        bool                                   poll_scheduled_ = false;
         /// Shared with posted tasks, which may outlive this window.
         std::shared_ptr<bool>                  alive_;
     };

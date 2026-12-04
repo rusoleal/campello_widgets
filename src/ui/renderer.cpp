@@ -506,6 +506,8 @@ namespace systems::leal::campello_widgets
         main_rpe->end();
         markSubPhase("main end");
 
+        for (const auto& record : package.after_draw) record(*encoder);
+
         frame_encoder_ = nullptr;
         frame_target_.reset();
 
@@ -539,7 +541,7 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<GPU::CommandBuffer> cmd_buffer_for_timing =
             measure_gpu_time ? cmd_buffer : nullptr;
 
-        submitWithRetirement(std::move(cmd_buffer));
+        submitWithRetirement(std::move(cmd_buffer), capture_pass_ ? nullptr : package.fence);
         markSubPhase("submit");
 
         if (cmd_buffer_for_timing) {
@@ -629,6 +631,8 @@ namespace systems::leal::campello_widgets
         copy.target = view;
         copy.retained_drawable.reset();
         copy.capture_path.clear();
+        copy.after_draw.clear();  // already recorded with the frame
+        copy.fence.reset();
         copy.clear_target = true;
         capture_pass_ = true;
         const bool drawn = rasterFrame(copy);
@@ -2049,11 +2053,13 @@ namespace systems::leal::campello_widgets
             pending_retire_bind_groups_.push_back(std::move(bind_group));
     }
 
-    void Renderer::submitWithRetirement(std::shared_ptr<campello_gpu::CommandBuffer> cmd_buffer)
+    void Renderer::submitWithRetirement(std::shared_ptr<campello_gpu::CommandBuffer> cmd_buffer,
+                                        std::shared_ptr<campello_gpu::Fence> fence)
     {
         if (pending_retire_textures_.empty() && pending_retire_bind_groups_.empty())
         {
-            device_->submit(std::move(cmd_buffer));
+            if (fence) device_->submit(std::move(cmd_buffer), std::move(fence));
+            else       device_->submit(std::move(cmd_buffer));
         }
         else
         {
@@ -2061,7 +2067,9 @@ namespace systems::leal::campello_widgets
             // see retireTexture()'s/pending_retire_textures_'s doc comment
             // for why this frame's evicted resources can't be freed until
             // this specific submission's Fence confirms the GPU is done.
-            auto fence = device_->createFence();
+            // The caller's fence (FramePackage::fence) tracks the same
+            // submission, so it serves both.
+            if (!fence) fence = device_->createFence();
             device_->submit(std::move(cmd_buffer), fence);
 
             RetiredGpuBatch batch;
