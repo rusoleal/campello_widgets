@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-04
+
+### Fixed
+- **`Canvas::saveLayer()` under a scale cut the layer**: its local bounds were intersected with the clip in device pixels. The clip is now brought into local space (for scales and translations; other transforms keep the bounds).
+- **Layers were rasterized at the pixel ratio only**: a layer drawn scaled up came out blurry, and one drawn small cost a full-size texture. They now follow their scale on screen (capped at 8192 pixels).
+
 ## [0.27.0] - 2026-12-04
 
 ### Added

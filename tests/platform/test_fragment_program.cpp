@@ -223,3 +223,42 @@ TEST(FragmentProgram, ImageFilteredFiltersItsChild)
     EXPECT_LT(px[0], 4);
     EXPECT_GT(px[1], 251);
 }
+
+TEST(FragmentProgram, LayerBoundsAreLocalUnderAScale)
+{
+    REQUIRE_PROGRAMS();
+    auto p = program(test_invert_program::desc());
+    ASSERT_NE(p, nullptr);
+    // A 400x200 layer drawn at half size fills the 200x100 view: its
+    // bounds are local, the clip is in view pixels.
+    auto image = paint({200.0f, 100.0f}, [s = p->fragmentShader()](cw::Canvas& canvas, cw::Size) {
+        canvas.scale(0.5f, 0.5f);
+        cw::Paint layer;
+        layer.image_filter = cw::ImageFilter::shader(s);
+        canvas.saveLayer(cw::Rect::fromLTWH(0, 0, 400, 200), layer);
+        canvas.drawRect(cw::Rect::fromLTWH(0, 0, 400, 200), cw::Paint::filled(cw::Color{1, 0, 0, 1}));
+        canvas.restore();
+    });
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    for (const uint32_t x : {20u, 100u, 180u})
+    {
+        const auto px = image->at(x, 80);
+        EXPECT_LT(px[0], 4) << "x " << x;
+        EXPECT_GT(px[1], 251) << "x " << x;
+    }
+}
+
+TEST(FragmentProgram, ScaledUpLayersStaySharp)
+{
+    // No filter: just a layer, drawn at 4x. Its texture follows the scale,
+    // so the edge at local x = 25 (view x = 100) is not smeared.
+    auto image = paint({200.0f, 100.0f}, [](cw::Canvas& canvas, cw::Size) {
+        canvas.scale(4.0f, 4.0f);
+        canvas.saveLayer(cw::Rect::fromLTWH(0, 0, 50, 25), cw::Paint{});
+        canvas.drawRect(cw::Rect::fromLTWH(0, 0, 25, 25), cw::Paint::filled(cw::Color{1, 0, 0, 1}));
+        canvas.restore();
+    });
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_GT(image->at(98, 50)[0], 251);
+    EXPECT_LT(image->at(101, 50)[0], 4);
+}

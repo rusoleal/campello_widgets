@@ -2091,6 +2091,24 @@ namespace systems::leal::campello_widgets
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
 
+        // The layer is rasterized at its scale on screen (`transform`
+        // includes the pixel ratio), not just the pixel ratio: a screen
+        // previewed small doesn't render full size, and one scaled up stays
+        // sharp. Capped so a huge scale can't ask for a huge texture.
+        {
+            const auto& m = transform.data;
+            const float sx = std::hypot(m[0], m[4]);
+            const float sy = std::hypot(m[1], m[5]);
+            float scale = std::max(sx, sy);
+            if (std::isfinite(scale) && scale > 0.0f)
+            {
+                const float longest = std::max(cmd.bounds.width, cmd.bounds.height);
+                if (longest > 0.0f)
+                    scale = std::min(scale, 8192.0f / longest);
+                dpr = scale;
+            }
+        }
+
         const std::tuple<const void*, uint64_t, size_t> cache_key{
             replay_region_id, replay_incarnation_id, replay_bracket_index};
         if (replay_region_id != nullptr)

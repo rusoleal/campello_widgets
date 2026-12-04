@@ -8,6 +8,7 @@
 #include "ui/vertices_geometry.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -456,8 +457,26 @@ namespace systems::leal::campello_widgets
             save_stack_.back().is_layer = true;
         }
 
-        // Use the provided bounds or current clip
-        Rect layer_bounds = bounds.isEmpty() ? current_clip_ : bounds.intersection(current_clip_);
+        // The bounds are local; the clip is in device pixels. Bring the clip
+        // into local space when the transform is a scale and a translation
+        // (row-major: translation in [3]/[7]); otherwise keep the bounds.
+        const auto& m = current_transform_.data;
+        const bool axis_aligned = m[1] == 0.0f && m[4] == 0.0f && m[0] != 0.0f && m[5] != 0.0f &&
+                                  m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f && m[15] == 1.0f;
+        std::optional<Rect> local_clip;
+        if (axis_aligned)
+        {
+            const float x0 = (current_clip_.left()  - m[3]) / m[0];
+            const float x1 = (current_clip_.right() - m[3]) / m[0];
+            const float y0 = (current_clip_.top()    - m[7]) / m[5];
+            const float y1 = (current_clip_.bottom() - m[7]) / m[5];
+            local_clip = Rect::fromLTRB(std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1));
+        }
+        Rect layer_bounds = bounds;
+        if (local_clip)
+            layer_bounds = bounds.isEmpty() ? *local_clip : bounds.intersection(*local_clip);
+        else if (bounds.isEmpty())
+            layer_bounds = current_clip_;
 
         commands_.push_back(SaveLayerCmd{layer_bounds, paint});
     }
