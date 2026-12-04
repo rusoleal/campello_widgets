@@ -147,6 +147,9 @@ namespace systems::leal::campello_widgets
          *         passed straight through, or a freshly built one. Callers
          *         that want to skip rebuilding next time should store this
          *         and pass it back in as `cached_bind_group`.
+         *
+         * `quad_scale` stretches the quad (1 normally): the Renderer passes
+         * more than 1 only when it capped the raster size of scaled text.
          */
         virtual std::shared_ptr<campello_gpu::BindGroup> drawTextTexture(
             std::shared_ptr<campello_gpu::Texture>   /*texture*/,
@@ -155,7 +158,8 @@ namespace systems::leal::campello_widgets
             const Offset&                     /*origin*/,
             const Matrix4&                    /*transform*/,
             const Rect&                       /*clip*/,
-            campello_gpu::RenderPassEncoder&  /*encoder*/) { return nullptr; }
+            campello_gpu::RenderPassEncoder&  /*encoder*/,
+            float                             /*quad_scale*/ = 1.0f) { return nullptr; }
 
         /**
          * @brief Draw a GPU texture into a destination rectangle.

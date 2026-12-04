@@ -2488,7 +2488,8 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTextTexture(
     const Offset&            origin,
     const Matrix4&           transform,
     const Rect&              clip,
-    GPU::RenderPassEncoder&  encoder)
+    GPU::RenderPassEncoder&  encoder,
+    float                    quad_scale)
 {
     if (!quad_pipeline_ || !quad_tex_bgl_ || !quad_sampler_) return nullptr;
     if (!texture) return nullptr;
@@ -2497,7 +2498,7 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTextTexture(
     // Physical-pixel quad at the transformed origin, following any rotation
     // in `transform` (see textQuadCorners); 1 px padding baked into the texture.
     const auto c = textQuadCorners(transform, origin.x, origin.y,
-                                   static_cast<float>(width), static_cast<float>(height), 1.0f);
+                                   static_cast<float>(width), static_cast<float>(height), 1.0f, quad_scale);
 
     return drawTexturedQuad(
         texture,

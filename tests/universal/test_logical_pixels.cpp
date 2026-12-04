@@ -209,3 +209,39 @@ int main(int argc, char** argv)
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+
+// ---------------------------------------------------------------------------
+// Test: text is drawn with its logical font size. Canvas::drawText takes
+// logical sizes like every other canvas coordinate; the Renderer applies the
+// device pixel ratio (and any canvas scale) when it rasterizes.
+// ---------------------------------------------------------------------------
+
+TEST(LogicalPixels, RenderTextDrawsLogicalFontSize)
+{
+    const float original = cw::RenderObject::activeDevicePixelRatio();
+    cw::RenderObject::setActiveDevicePixelRatio(2.0f);
+
+    auto text = std::make_shared<cw::RenderText>();
+    cw::TextSpan span;
+    span.text = "Hello";
+    span.style.font_size = 20.0f;
+    text->setTextSpan(span);
+    text->layout(cw::BoxConstraints::loose(400.0f, 200.0f));
+
+    cw::PaintContext ctx(400.0f, 200.0f);
+    text->paint(ctx, cw::Offset{0.0f, 0.0f});
+
+    int texts = 0;
+    for (const auto& cmd : ctx.canvas().commands())
+    {
+        if (const auto* t = std::get_if<cw::DrawTextCmd>(&cmd))
+        {
+            ++texts;
+            EXPECT_FLOAT_EQ(t->span.style.font_size, 20.0f)
+                << "drawText must not be pre-scaled by the device pixel ratio";
+        }
+    }
+    EXPECT_EQ(texts, 1);
+
+    cw::RenderObject::setActiveDevicePixelRatio(original);
+}

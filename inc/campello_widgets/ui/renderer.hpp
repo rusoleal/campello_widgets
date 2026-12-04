@@ -1005,11 +1005,9 @@ namespace systems::leal::campello_widgets
         // is only ever {texture@0, sampler@1} with a fixed, never-varying
         // sampler — no other per-draw uniform is mixed in.
         //
-        // DPR is intentionally not part of the key: neither this cache nor
-        // the per-backend ones it replaces invalidate on a mid-session DPR
-        // change (e.g. dragging the window to a different-DPI monitor) —
-        // preserving that existing (rare-in-practice) gap rather than
-        // introducing new key-matching complexity to close it.
+        // The key's font_size is the physical size the span was rasterized
+        // at (logical size × the draw transform's scale), so a DPR change or
+        // a canvas scale gets its own entry.
         struct TextTextureCacheEntry
         {
             std::shared_ptr<campello_gpu::Texture>   texture;

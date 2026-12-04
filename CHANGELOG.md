@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Text ignored the canvas scale.** `Canvas::scale()`, a `Transform` with a scale, or any zoomed parent scaled shapes and images but left text at its unscaled size, because the text quad only followed the transform's position and rotation. Text is now rasterized at the scale it is drawn at, exactly, so it stays sharp and the right size; mirrored and rotated text keep working. Above a 1024 px font size the texture is capped and stretched. An app that scaled `TextStyle::font_size` itself to work around this must stop doing so, or its text will be scaled twice.
+
+### Changed
+- **Breaking: `Canvas::drawText` takes the font size in logical pixels,** like every other canvas coordinate. It used to expect physical pixels (the size already multiplied by the device pixel ratio), which only the built-in text render objects knew to do: text drawn from a `CustomPainter` came out at half size on a 2× display. `RenderText`, `RenderParagraph` and `RenderTextField` no longer pre-multiply. Code that multiplied by `RenderObject::activeDevicePixelRatio()` before calling `drawText` must stop doing so. The text texture cache is now keyed by the physical size, so a device pixel ratio change no longer reuses textures rasterized for the old one.
+
 ## [0.21.0] - 2026-11-29
 
 ### Fixed

@@ -2370,7 +2370,8 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTextTexture(
     const Offset&            origin,
     const Matrix4&           transform,
     const Rect&              clip,
-    GPU::RenderPassEncoder&  encoder)
+    GPU::RenderPassEncoder&  encoder,
+    float                    quad_scale)
 {
     if (!texture) return nullptr;
 
@@ -2378,7 +2379,7 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTextTexture(
     // perspective foreshortening on rasterized glyphs), matching Metal.
     // The quad follows any rotation in `transform` (see textQuadCorners).
     const auto c = textQuadCorners(transform, origin.x, origin.y,
-                                   static_cast<float>(width), static_cast<float>(height), 0.0f);
+                                   static_cast<float>(width), static_cast<float>(height), 0.0f, quad_scale);
 
     return drawTexturedQuad(
         texture,

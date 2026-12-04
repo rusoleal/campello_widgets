@@ -174,19 +174,17 @@ namespace systems::leal::campello_widgets
         float line_h = lineHeight();
         if (line_h <= 0.0f) line_h = 1.0f; // prevent division by zero
 
-        // Scale font to physical pixels for rendering, matching what RenderParagraph does.
-        // measureText/measurePrefix use the logical style for cursor/selection positioning,
-        // so the drawn text and the cursor stay aligned regardless of DPR.
-        const float dpr = activeDevicePixelRatio();
-        TextStyle scaled_style = style;
-        scaled_style.font_size *= dpr;
+        // Logical font size, the same style measureText/measurePrefix use for
+        // the cursor and selection: the renderer applies the dpr and any
+        // canvas scale when it rasterizes.
+        const TextStyle& text_style = style;
 
         if (isMultiline())
         {
             // Multi-line rendering
             if (empty && !placeholder.empty())
             {
-                TextStyle ph_style = scaled_style;
+                TextStyle ph_style = text_style;
                 ph_style.color = placeholder_color;
                 canvas.drawText(TextSpan{placeholder, ph_style}, {ix, iy});
             }
@@ -264,7 +262,7 @@ namespace systems::leal::campello_widgets
                     // Draw line text
                     if (!line.empty())
                     {
-                        canvas.drawText(TextSpan{line, scaled_style}, {ix, line_y});
+                        canvas.drawText(TextSpan{line, text_style}, {ix, line_y});
                     }
 
                     // Draw composing underline for text on this line
@@ -320,7 +318,7 @@ namespace systems::leal::campello_widgets
 
             if (empty && !placeholder.empty())
             {
-                TextStyle ph_style = scaled_style;
+                TextStyle ph_style = text_style;
                 ph_style.color = placeholder_color;
                 canvas.drawText(TextSpan{placeholder, ph_style}, {ix, ty});
             }
@@ -342,7 +340,7 @@ namespace systems::leal::campello_widgets
                 }
 
                 // Text
-                canvas.drawText(TextSpan{disp, scaled_style}, {ix, ty});
+                canvas.drawText(TextSpan{disp, text_style}, {ix, ty});
 
                 // Composing text underline (IME composition visual feedback)
                 if (controller && controller->isComposing())
