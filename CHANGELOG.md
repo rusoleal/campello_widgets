@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-04
+
 ### Added
 - **`Displays`: the connected displays, with ids that survive reconnects** (`inc/campello_widgets/ui/displays.hpp`). `Displays::all()` lists each display's id, name, bounds and work area (in desktop coordinates, top-left of the primary display, y down), device pixel ratio, pixel size, refresh rate, and whether it is the primary or built-in one; `find(id)`; `subscribe()` runs a callback once per burst of display changes (connect, disconnect, mode, arrangement); `setForTesting()` replaces the list in tests. Ids come from the display's vendor, model and serial number, so a stored id finds the same display again on any port; identical displays without a serial number are told apart by unit number. macOS only for now; other platforms return an empty list (see `FULLSCREEN_DISPLAYS_PROPOSAL.md`).
 - **Windows on a chosen display, full screen** (macOS). `WindowOptions::display` opens a window on a display (centred in its work area, or at `position` from its top-left); `WindowOptions::full_screen` and `PlatformWindow::setFullScreen(on, display)` (also on `WindowController`) make it a borderless window covering the display, above the menu bar and the Dock, on every Space, still taking keys. It is not macOS's full-screen mode: no separate Space and no animation, so nothing else ever shows on that display. Leaving full screen restores the window as it was. If its display goes away the window stays full screen on the one macOS moves it to, and `on_display_changed` runs (`PlatformWindow` and `WindowController`); `isFullScreen()` and `displayId()` report where it is.
