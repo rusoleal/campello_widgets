@@ -1,0 +1,300 @@
+// Integration tests for OffscreenWindow: a window whose surface is a texture.
+// Needs a real GPU (BUILD_INTEGRATION_TESTS).
+
+#include <gtest/gtest.h>
+#include <campello_widgets/campello_widgets.hpp>
+#include <campello_widgets/ui/offscreen_window.hpp>
+#include <campello_widgets/ui/view.hpp>
+#include <campello_widgets/ui/post_frame_callbacks.hpp>
+#include <campello_widgets/ui/render_box.hpp>
+#include <campello_widgets/ui/paint_context.hpp>
+#include <campello_widgets/ui/paint.hpp>
+#include <campello_widgets/widgets/window.hpp>
+
+#include <campello_gpu/device.hpp>
+#include <campello_gpu/texture.hpp>
+
+#include <vector>
+
+namespace cw  = systems::leal::campello_widgets;
+namespace gpu = systems::leal::campello_gpu;
+
+namespace
+{
+    // Fills its size red in the top-left quarter and white in the top-right
+    // quarter; the bottom half is left undrawn (the clear colour shows).
+    class TopHalfBox : public cw::RenderBox
+    {
+    public:
+        void performLayout() override { size_ = cw::Size{constraints_.max_width, constraints_.max_height}; }
+
+        void performPaint(cw::PaintContext& context, const cw::Offset& offset) override
+        {
+            const float w = size_.width, h = size_.height;
+            context.canvas().drawRect(cw::Rect::fromLTWH(offset.x, offset.y, w / 2, h / 2),
+                                      cw::Paint::filled(cw::Color::red()));
+            context.canvas().drawRect(cw::Rect::fromLTWH(offset.x + w / 2, offset.y, w / 2, h / 2),
+                                      cw::Paint::filled(cw::Color::white()));
+        }
+    };
+
+    struct Pixel { uint8_t r, g, b, a; };
+
+    // Reads a bgra8unorm texture back.
+    std::vector<Pixel> readBack(const cw::OffscreenFrame& frame)
+    {
+        std::vector<uint8_t> bytes(static_cast<size_t>(frame.width) * frame.height * 4);
+        if (!frame.texture->download(0, 0, bytes.data(), bytes.size())) return {};
+        std::vector<Pixel> pixels(static_cast<size_t>(frame.width) * frame.height);
+        for (size_t i = 0; i < pixels.size(); ++i)
+            pixels[i] = {bytes[i * 4 + 2], bytes[i * 4 + 1], bytes[i * 4 + 0], bytes[i * 4 + 3]};
+        return pixels;
+    }
+
+    Pixel at(const std::vector<Pixel>& pixels, const cw::OffscreenFrame& frame, uint32_t x, uint32_t y)
+    {
+        return pixels[static_cast<size_t>(y) * frame.width + x];
+    }
+
+    std::shared_ptr<cw::WindowController> makeWindow(std::shared_ptr<gpu::Device> device, float dpr = 1.0f)
+    {
+        cw::OffscreenWindowOptions options;
+        options.size               = {64.0f, 32.0f};
+        options.device_pixel_ratio = dpr;
+        options.frames             = cw::OffscreenWindowOptions::Frames::manual;
+        return cw::OffscreenWindow::create(options, std::move(device));
+    }
+} // namespace
+
+TEST(OffscreenWindow, DrawsItsRenderTreeIntoATexture)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device);
+    ASSERT_NE(controller, nullptr);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    EXPECT_FLOAT_EQ(controller->metrics().logical_size.width, 64.0f);
+
+    int frames = 0;
+    window->on_frame = [&](const cw::OffscreenFrame&) { ++frames; };
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+    ASSERT_TRUE(window->renderFrame());
+    EXPECT_EQ(frames, 1);
+
+    const cw::OffscreenFrame* frame = window->lastFrame();
+    ASSERT_NE(frame, nullptr);
+    EXPECT_EQ(frame->width, 64u);
+    EXPECT_EQ(frame->height, 32u);
+    EXPECT_EQ(frame->index, 0u);
+
+    const auto pixels = readBack(*frame);
+    ASSERT_FALSE(pixels.empty());
+    const Pixel red = at(pixels, *frame, 8, 8);
+    EXPECT_GT(red.r, 240); EXPECT_LT(red.g, 15); EXPECT_LT(red.b, 15); EXPECT_GT(red.a, 240);
+    const Pixel white = at(pixels, *frame, 56, 8);
+    EXPECT_GT(white.r, 240); EXPECT_GT(white.g, 240); EXPECT_GT(white.b, 240);
+    // Undrawn: the default clear colour, transparent.
+    EXPECT_LT(at(pixels, *frame, 32, 28).a, 15);
+}
+
+TEST(OffscreenWindow, TextureIsSizeTimesPixelRatio)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device, 2.0f);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+    ASSERT_TRUE(window->renderFrame());
+    const cw::OffscreenFrame* frame = window->lastFrame();
+    ASSERT_NE(frame, nullptr);
+    EXPECT_EQ(frame->width, 128u);
+    EXPECT_EQ(frame->height, 64u);
+    // Layout is still in logical pixels: the red quarter covers 64x32 physical pixels.
+    const auto pixels = readBack(*frame);
+    ASSERT_FALSE(pixels.empty());
+    EXPECT_GT(at(pixels, *frame, 60, 28).r, 240);
+    EXPECT_LT(at(pixels, *frame, 60, 28).g, 15);
+    EXPECT_GT(at(pixels, *frame, 68, 28).g, 240);  // white quarter
+}
+
+TEST(OffscreenWindow, CyclesThroughTheRing)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+
+    std::vector<std::shared_ptr<gpu::Texture>> textures;
+    window->on_frame = [&](const cw::OffscreenFrame& f) { textures.push_back(f.texture); };
+    for (int i = 0; i < 4; ++i) ASSERT_TRUE(window->renderFrame());
+    ASSERT_EQ(textures.size(), 4u);
+    EXPECT_NE(textures[0], textures[1]);
+    EXPECT_NE(textures[1], textures[2]);
+    EXPECT_EQ(textures[3], textures[0]);  // ring_size 3: the fourth reuses the first
+    EXPECT_EQ(window->frameCount(), 4u);
+    EXPECT_EQ(window->lastFrame()->index, 3u);
+}
+
+TEST(OffscreenWindow, ResizeChangesTheTexture)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+    bool metrics_changed = false;
+    controller->addListener([&](cw::WindowController::Event e) {
+        if (e == cw::WindowController::Event::metrics_changed) metrics_changed = true;
+    });
+    controller->setSize({100.0f, 50.0f});
+    EXPECT_TRUE(metrics_changed);
+    ASSERT_TRUE(window->renderFrame());
+    EXPECT_EQ(window->lastFrame()->width, 100u);
+    EXPECT_EQ(window->lastFrame()->height, 50u);
+}
+
+TEST(OffscreenWindow, OfReturnsNullForOtherWindows)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device);
+    ASSERT_NE(cw::OffscreenWindow::of(*controller), nullptr);
+    controller->destroy();  // no PlatformWindowing here: immediate
+    EXPECT_FALSE(controller->isOpen());
+    EXPECT_EQ(cw::OffscreenWindow::of(*controller), nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// Through the Window widget, as apps use it
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // A run loop for postTask(), drained by hand.
+    class QueueWindowing : public cw::PlatformWindowing
+    {
+    public:
+        std::unique_ptr<cw::PlatformWindow> createWindow(const cw::WindowOptions&) override { return nullptr; }
+        void postTask(std::function<void()> task) override { tasks.push_back(std::move(task)); }
+        void runTasks()
+        {
+            for (int round = 0; round < 4 && !tasks.empty(); ++round)
+            {
+                auto pending = std::move(tasks);
+                tasks.clear();
+                for (auto& t : pending) t();
+            }
+        }
+        std::vector<std::function<void()>> tasks;
+    };
+
+    // The main window's tree: a Window widget hosting `content` in `controller`.
+    std::shared_ptr<cw::Element> mountHost(cw::View& view, std::shared_ptr<cw::WindowController> controller,
+                                           cw::WidgetRef content)
+    {
+        cw::View::Scope scope(&view);
+        auto host = std::make_shared<cw::Window>(std::move(controller), std::move(content));
+        auto root = std::make_shared<cw::MediaQuery>(cw::MediaQueryData{}, host)->createElement();
+        root->mount(nullptr);
+        cw::Element::buildScope();
+        return root;
+    }
+
+    std::shared_ptr<cw::Container> filled(cw::Color color)
+    {
+        auto box = std::make_shared<cw::Container>();
+        box->color = color;
+        return box;
+    }
+
+    bool isColor(const Pixel& p, uint8_t r, uint8_t g, uint8_t b)
+    {
+        auto near = [](uint8_t a, uint8_t e) { return a + 12 >= e && a <= e + 12; };
+        return near(p.r, r) && near(p.g, g) && near(p.b, b) && p.a > 240;
+    }
+} // namespace
+
+TEST(OffscreenWindow, HostsAWindowWidgetSubtree)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    cw::View main_view;
+    main_view.makePrimary();
+
+    auto controller = makeWindow(device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    auto root = mountHost(main_view, controller, filled(cw::Color::fromRGB(0.0f, 0.0f, 1.0f)));
+
+    ASSERT_TRUE(window->renderFrame());
+    const auto pixels = readBack(*window->lastFrame());
+    ASSERT_FALSE(pixels.empty());
+    EXPECT_TRUE(isColor(at(pixels, *window->lastFrame(), 5, 5), 0, 0, 255));
+    EXPECT_TRUE(isColor(at(pixels, *window->lastFrame(), 60, 30), 0, 0, 255));
+
+    {
+        cw::View::Scope scope(&main_view);
+        root->unmount();
+    }
+}
+
+TEST(OffscreenWindow, OnDemandFramesFollowRebuilds)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    QueueWindowing windowing;
+    cw::PlatformWindowing::setInstance(&windowing);
+    cw::View main_view;
+    main_view.makePrimary();
+
+    cw::OffscreenWindowOptions options;
+    options.size   = {32.0f, 32.0f};
+    options.frames = cw::OffscreenWindowOptions::Frames::on_demand;
+    auto controller = cw::OffscreenWindow::create(options, device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    std::vector<Pixel> seen;
+    window->on_frame = [&](const cw::OffscreenFrame& f) {
+        const auto pixels = readBack(f);
+        if (!pixels.empty()) seen.push_back(at(pixels, f, 16, 16));
+    };
+
+    // The app's frame: what the main window's Renderer::buildFrame() ends with.
+    auto appFrame = [&] { cw::PostFrameCallbacks::runPending(); windowing.runTasks(); };
+
+    // Mounting hands the subtree to the window, which asks for a frame; it
+    // is drawn at the end of the app's next frame, not during the build.
+    auto root = mountHost(main_view, controller, filled(cw::Color::red()));
+    EXPECT_TRUE(seen.empty());
+    appFrame();
+    ASSERT_EQ(seen.size(), 1u);
+    EXPECT_TRUE(isColor(seen[0], 255, 0, 0));
+
+    // Nothing changed: no new frame.
+    appFrame();
+    EXPECT_EQ(seen.size(), 1u);
+
+    // A rebuild with new content: one new frame, in the new colour.
+    {
+        cw::View::Scope scope(&main_view);
+        root->update(std::make_shared<cw::MediaQuery>(
+            cw::MediaQueryData{}, std::make_shared<cw::Window>(controller, filled(cw::Color::fromRGB(0.0f, 1.0f, 0.0f)))));
+        cw::Element::buildScope();
+    }
+    appFrame();
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_TRUE(isColor(seen[1], 0, 255, 0));
+
+    {
+        cw::View::Scope scope(&main_view);
+        root->unmount();
+    }
+    controller->destroy();
+    windowing.runTasks();
+    cw::PlatformWindowing::setInstance(nullptr);
+}

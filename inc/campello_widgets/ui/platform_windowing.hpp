@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+namespace systems::leal::campello_gpu { class Device; }
+
 namespace systems::leal::campello_widgets
 {
     class View;
@@ -143,6 +145,14 @@ namespace systems::leal::campello_widgets
          * immediately, for platforms (and tests) without a run loop to post to.
          */
         virtual void postTask(std::function<void()> task) { if (task) task(); }
+
+        /**
+         * The GPU device the app's windows draw with, or nullptr if this
+         * platform doesn't say. Available as soon as the platform has set up,
+         * before the first frame (e.g. in a State's initState()), so other
+         * GPU work (OffscreenWindow) can share textures with the windows.
+         */
+        virtual std::shared_ptr<campello_gpu::Device> device() const { return nullptr; }
 
         static PlatformWindowing* instance() noexcept;
         /// Installs the platform implementation (not owned). Pass nullptr to remove it.

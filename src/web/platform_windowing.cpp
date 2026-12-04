@@ -191,6 +191,7 @@ namespace systems::leal::campello_widgets
         {
         public:
             explicit WebPlatformWindowing(std::shared_ptr<GPU::Device> device) : device_(std::move(device)) {}
+            std::shared_ptr<GPU::Device> device() const override { return device_; }
 
             std::unique_ptr<PlatformWindow> createWindow(const WindowOptions& options) override
             {

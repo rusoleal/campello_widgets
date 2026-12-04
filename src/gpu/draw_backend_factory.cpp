@@ -2,6 +2,12 @@
 
 #if defined(__APPLE__)
 #include "gpu/metal/metal_draw_backend.hpp"
+#elif defined(_WIN32)
+#include "windows/d3d_draw_backend.hpp"
+#else
+// Linux, Android and the web (campello_gpu's WebGPU device) all draw with
+// the campello_gpu-based Vulkan backend.
+#include "gpu/vulkan/vulkan_draw_backend.hpp"
 #endif
 
 namespace systems::leal::campello_widgets
@@ -14,9 +20,10 @@ std::unique_ptr<IDrawBackend> createDrawBackend(
 {
 #if defined(__APPLE__)
     return std::make_unique<MetalDrawBackend>(std::move(device), bg_color, pixel_format);
+#elif defined(_WIN32)
+    return std::make_unique<D3DDrawBackend>(std::move(device), bg_color, pixel_format);
 #else
-    (void)device; (void)bg_color; (void)pixel_format;
-    return nullptr;
+    return std::make_unique<VulkanDrawBackend>(std::move(device), bg_color, pixel_format);
 #endif
 }
 
