@@ -131,7 +131,8 @@ public:
         const Offset&                     origin,
         const Matrix4&                    transform,
         const Rect&                       clip,
-        campello_gpu::RenderPassEncoder&  encoder) override;
+        campello_gpu::RenderPassEncoder&  encoder,
+        float                             quad_scale = 1.0f) override;
 
     void drawImage(
         const DrawImageCmd&              cmd,

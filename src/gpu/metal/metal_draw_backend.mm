@@ -1863,9 +1863,9 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
         NSString *nsText = [NSString stringWithUTF8String:span.text.c_str()];
         if (!nsText || nsText.length == 0) return nullptr;
 
-        // The font_size stored in the span has already been scaled to physical
-        // pixels by RenderText/RenderParagraph (they multiply by
-        // activeDevicePixelRatio() before emitting the DrawTextCmd).
+        // The font_size in the span is already in physical pixels: the
+        // Renderer multiplies the logical size by the draw transform's scale
+        // (device pixel ratio and canvas scale) before rasterizing.
         // We use it directly so the CoreText bitmap is in physical pixels.
         const float physicalFontSize = span.style.font_size > 0.0f
                                        ? span.style.font_size : 14.0f;
@@ -1967,17 +1967,19 @@ std::shared_ptr<GPU::BindGroup> MetalDrawBackend::drawTextTexture(
     const Offset&            origin,
     const Matrix4&           transform,
     const Rect&              clip,
-    GPU::RenderPassEncoder&  encoder)
+    GPU::RenderPassEncoder&  encoder,
+    float                    quad_scale)
 {
     if (!quad_pipeline_ || !quad_bgl_ || !quad_sampler_) return nullptr;
     if (!texture) return nullptr;
     if (!applyScissor(clip, encoder)) return nullptr;
 
     // Physical-pixel quad at the transformed origin, following any rotation
-    // in `transform` (glyphs are already rasterized at physical size, so the
-    // quad isn't scaled). 1 px padding is baked into the rasterized texture.
+    // in `transform` (glyphs are already rasterized at their on-screen
+    // size, so the quad is only scaled by `quad_scale` when the Renderer
+    // capped that size). 1 px padding is baked into the rasterized texture.
     const auto c = textQuadCorners(transform, origin.x, origin.y,
-                                   static_cast<float>(width), static_cast<float>(height), 1.0f);
+                                   static_cast<float>(width), static_cast<float>(height), 1.0f, quad_scale);
 
     return drawTexturedQuad(
         texture,

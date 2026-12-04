@@ -13,6 +13,7 @@
 #include <campello_widgets/ui/text_style.hpp>
 #include <campello_widgets/ui/thread_checker.hpp>
 #include "gpu/path_tessellation.hpp"
+#include "gpu/text_quad.hpp"
 #include "diagnostics/frame_capture.hpp"
 #include <vector_math/vector3.hpp>
 
@@ -755,7 +756,6 @@ namespace systems::leal::campello_widgets
                 Paint::filled(Color::fromRGBA(0.85f, 0.08f, 0.08f, 0.90f)));
 
             TextStyle debug_style{Color::white(), 11.0f, {}};
-            debug_style.font_size *= device_pixel_ratio_;
             ctx.canvas().drawText(
                 TextSpan{"DEBUG", debug_style},
                 Offset{bx + 18.0f, 6.0f});
@@ -2159,23 +2159,52 @@ namespace systems::leal::campello_widgets
     {
         if (!draw_backend_) return;
 
-        auto it = text_texture_cache_.find(cmd.span);
+        // `cmd.span`'s font_size is in logical pixels, like every other
+        // canvas coordinate. The transform carries the device pixel ratio
+        // and any canvas scale on top (Canvas::scale, a Transform, a zoomed
+        // preview), so the glyphs are rasterized at exactly the size they
+        // appear on screen, the way shapes scale. The cache is keyed by that
+        // physical size; the quad itself never scales (textQuadCorners)
+        // unless the size was capped.
+        (void)dpr;
+        const float canvas_scale = textTransformScale(transform);
+        if (!(canvas_scale > 1e-4f)) return;  // collapsed to nothing (or NaN)
+        const TextSpan* span = &cmd.span;
+        TextSpan scaled;
+        float quad_scale = 1.0f;
+        if (std::fabs(canvas_scale - 1.0f) > 1e-4f)
+        {
+            scaled = cmd.span;
+            float size = scaled.style.font_size * canvas_scale;
+            // Bounded texture memory: past this, rasterize at the cap and
+            // stretch the quad (soft, but the right size).
+            constexpr float max_raster_font_size = 1024.0f;
+            if (size > max_raster_font_size)
+            {
+                quad_scale = size / max_raster_font_size;
+                size = max_raster_font_size;
+            }
+            scaled.style.font_size = size;
+            span = &scaled;
+        }
+
+        auto it = text_texture_cache_.find(*span);
         if (it != text_texture_cache_.end())
         {
             auto& entry = it->second;
             entry.last_used_frame = frame_counter_;
             entry.bind_group = draw_backend_->drawTextTexture(
                 entry.texture, entry.bind_group, entry.width, entry.height,
-                cmd.origin, transform, clip, *rpe);
+                cmd.origin, transform, clip, *rpe, quad_scale);
             return;
         }
 
         uint32_t w = 0, h = 0;
-        auto texture = draw_backend_->rasterizeText(cmd.span, dpr, w, h);
+        auto texture = draw_backend_->rasterizeText(*span, dpr, w, h);
         if (!texture) return;
 
         auto bind_group = draw_backend_->drawTextTexture(
-            texture, nullptr, w, h, cmd.origin, transform, clip, *rpe);
+            texture, nullptr, w, h, cmd.origin, transform, clip, *rpe, quad_scale);
 
         TextTextureCacheEntry entry;
         entry.texture         = std::move(texture);
@@ -2183,7 +2212,7 @@ namespace systems::leal::campello_widgets
         entry.width           = w;
         entry.height          = h;
         entry.last_used_frame = frame_counter_;
-        text_texture_cache_[cmd.span] = std::move(entry);
+        text_texture_cache_[*span] = std::move(entry);
     }
 
     std::shared_ptr<campello_gpu::RenderPassEncoder> Renderer::restartRenderPass(
@@ -2339,13 +2368,7 @@ namespace systems::leal::campello_widgets
             char buf[112];
             std::snprintf(buf, sizeof(buf), "UI: %.1f ms   RASTER: %.1f ms   FPS: %s",
                           ui_avg, raster_avg, fps_buf);
-            // font_size is in physical pixels, like every other drawText()
-            // call site (RenderText/RenderParagraph/RenderTextField all
-            // multiply by dpr before drawing) — without this the glyph
-            // rasterizes at 1/dpr the intended size on any Retina/high-DPI
-            // display.
             TextStyle style{Color::white(), 11.0f, {}};
-            style.font_size *= device_pixel_ratio_;
             ctx.canvas().drawText(
                 TextSpan{buf, style},
                 Offset{6.0f, chart_top + 4.0f});

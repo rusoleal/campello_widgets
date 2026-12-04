@@ -50,3 +50,38 @@ TEST(TextQuad, RotationTurnsTheQuad)
     EXPECT_NEAR(std::fabs(q[1].y - q[0].y), 30.0f, 1e-4f);
     EXPECT_NEAR(q[1].x - q[0].x, 0.0f, 1e-4f);
 }
+
+// -----------------------------------------------------------------------
+// Text follows the canvas scale: the Renderer rasterizes at
+// textTransformScale() / dpr, and only stretches the quad when it capped
+// the raster size.
+// -----------------------------------------------------------------------
+
+TEST(TextQuad, TransformScaleOfUniformScale)
+{
+    EXPECT_FLOAT_EQ(cw::textTransformScale(M::identity()), 1.0f);
+    EXPECT_FLOAT_EQ(cw::textTransformScale(M::scale(vm::Vector3<float>(3.0f, 3.0f, 1.0f))), 3.0f);
+}
+
+TEST(TextQuad, TransformScaleIgnoresRotationAndTranslation)
+{
+    const M m = M::translate(vm::Vector3<float>(40.0f, -7.0f, 0.0f)) * M::rotateZ(0.7f) *
+                M::scale(vm::Vector3<float>(2.0f, 2.0f, 1.0f));
+    EXPECT_NEAR(cw::textTransformScale(m), 2.0f, 1e-5f);
+}
+
+TEST(TextQuad, TransformScaleOfMirroredAndNonUniformScale)
+{
+    // Mirroring keeps the size; a non-uniform scale gives the geometric mean.
+    EXPECT_FLOAT_EQ(cw::textTransformScale(M::scale(vm::Vector3<float>(-2.0f, 2.0f, 1.0f))), 2.0f);
+    EXPECT_FLOAT_EQ(cw::textTransformScale(M::scale(vm::Vector3<float>(4.0f, 1.0f, 1.0f))), 2.0f);
+}
+
+TEST(TextQuad, QuadScaleStretchesSizeAndPadding)
+{
+    const auto q = cw::textQuadCorners(M::identity(), 10.0f, 20.0f, 30.0f, 8.0f, 1.0f, 2.0f);
+    EXPECT_FLOAT_EQ(q[0].x, 8.0f);  // padding stretched too: 1 px × 2
+    EXPECT_FLOAT_EQ(q[0].y, 18.0f);
+    EXPECT_FLOAT_EQ(q[3].x - q[0].x, 60.0f);
+    EXPECT_FLOAT_EQ(q[3].y - q[0].y, 16.0f);
+}

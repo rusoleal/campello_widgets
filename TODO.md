@@ -1934,6 +1934,11 @@ and Android.**
 
 ## Backlog / Future
 
+- [ ] **Direct3D 12: verify scaled text** (`feat/text-canvas-scale`, see
+      `OFFSCREEN_OUTPUTS_PROPOSAL.md` item 1). The D3D backend got the same
+      one-line `quad_scale` change as Metal and Vulkan but was not compiled
+      or run: build and check on a Windows machine.
+
 - Accessibility (semantic tree, screen reader support)
 - Internationalisation (text direction, locale)
 - [x] Rich text / inline spans

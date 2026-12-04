@@ -121,6 +121,11 @@ namespace systems::leal::campello_widgets
         /**
          * @brief Draws a text span with its top-left corner at `origin`.
          *
+         * Like every canvas coordinate, `span.style.font_size` is in logical
+         * pixels. The text is rasterized at the size it ends up on screen:
+         * the device pixel ratio and any scale in the current transform
+         * (Canvas::scale, a Transform widget) are applied, so it stays sharp.
+         *
          * @param span   Text content and style.
          * @param origin Top-left corner in local coordinates.
          */

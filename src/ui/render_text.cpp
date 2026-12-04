@@ -124,11 +124,9 @@ namespace systems::leal::campello_widgets
 
     void RenderText::performPaint(PaintContext& context, const Offset& offset)
     {
-        // Scale font size by DPR for physical pixel rasterization.
-        // Layout is done in logical pixels; only the final paint scales text.
-        const float dpr = activeDevicePixelRatio();
-        TextStyle scaled_style = span_.style;
-        scaled_style.font_size *= dpr;
+        // Logical font size: the renderer rasterizes at the canvas
+        // transform's scale (device pixel ratio included).
+        const TextStyle& text_style = span_.style;
 
         if (tight_bounds_active_)
         {
@@ -138,13 +136,13 @@ namespace systems::leal::campello_widgets
             // own reported size_ now tightly wraps just the ink; see
             // performLayout()).
             const Offset line_offset{offset.x, offset.y - tight_bounds_top_offset_};
-            context.canvas().drawText(TextSpan{lines_[0], scaled_style}, line_offset);
+            context.canvas().drawText(TextSpan{lines_[0], text_style}, line_offset);
             return;
         }
 
         for (std::size_t i = 0; i < lines_.size(); ++i) {
             const Offset line_offset{offset.x, offset.y + line_height_ * static_cast<float>(i)};
-            context.canvas().drawText(TextSpan{lines_[i], scaled_style}, line_offset);
+            context.canvas().drawText(TextSpan{lines_[i], text_style}, line_offset);
         }
     }
 
