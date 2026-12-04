@@ -106,6 +106,10 @@ namespace systems::leal::campello_widgets
                 s.begin.x += dx; s.begin.y += dy;
                 s.end.x   += dx; s.end.y   += dy;
             }
+            else if constexpr (std::is_same_v<S, std::shared_ptr<FragmentShader>>)
+            {
+                // Positions are relative to the area drawn; nothing to move.
+            }
             else // RadialGradient, SweepGradient -- both have `center`.
             {
                 s.center.x += dx; s.center.y += dy;

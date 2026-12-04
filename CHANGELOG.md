@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-04
+
+### Added
+- **App fragment programs** (Flutter's `FragmentProgram` / `FragmentShader`; `inc/campello_widgets/ui/fragment_program.hpp`). Apps write a fragment function in Slang against `campello_widgets/shaders/fragment.slang` (`CAMPELLO_UNIFORMS`, `CAMPELLO_SAMPLER`, `CampelloFragment` with the position in logical pixels and uv, premultiplied colours); the engine owns the vertex stage. `FragmentShader::setFloat()` by index (declaration order, a float2 counts two) or by name and component, `setImageSampler()`. See `USER_SHADERS_PROPOSAL.md`.
+- **`cmake/CampelloWidgetsShaders.cmake`**: `campello_widgets_add_fragment_program(TARGET NAME SLANG [OUTPUT_DIR])` compiles a program at build time with slangc to Metal (metallibs for macOS, iOS and the iOS simulator), SPIR-V and WGSL, and generates `<NAME>_program.h` (`<NAME>_program::desc()`) with the binaries and, from slangc's reflection, each uniform's offset per backend and every binding. slangc is found on PATH or downloaded once at a pinned version (2026.23.1, SHA-256 checked; `CAMPELLO_SLANG_DOWNLOAD=OFF` to forbid). With `OUTPUT_DIR` in the source tree the headers can be committed and built without slangc.
+- **`ImageFilter::shader(fragment_shader)` and `ImageFilter::compose(outer, inner)`**, and **`Paint::image_filter`**, honoured by `Canvas::saveLayer()`: the layer is the program's input 0. A blur filter works on layers too.
+- **`ImageFiltered`** widget (`RenderImageFiltered`): filters its child.
+- **`Paint::shader` takes a FragmentShader** (the `Shader` variant gains `std::shared_ptr<FragmentShader>`): it fills the shape, cut to its coverage. In `ShaderMask` it acts as `srcIn`.
+- `IDrawBackend::supportsFragmentProgram()` / `runFragmentProgram()`, implemented by Metal. Elsewhere a fragment program is skipped (drawn unfiltered) and logged once.
+
+### Changed
+- `ImageFilter::blur()` and `liquidGlass()` are no longer `constexpr` (the filter holds shared pointers now).
+
 ## [0.26.0] - 2026-12-04
 
 ### Added

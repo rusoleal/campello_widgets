@@ -1970,6 +1970,23 @@ and Android.**
       scale they are softer than needed (fine for blur, but wasteful when
       the scale shrinks).
 
+- [x] **App fragment programs on Metal** (`USER_SHADERS_PROPOSAL.md`
+      step 1), v0.27.0: `FragmentProgram` / `FragmentShader`, the Slang
+      contract, `campello_widgets_add_fragment_program()`,
+      `ImageFilter::shader()` / `compose()`, `Paint::image_filter` on
+      `saveLayer()`, `ImageFiltered`, `Paint::shader` with a FragmentShader.
+
+- [ ] **Fragment programs, next** (`USER_SHADERS_PROPOSAL.md` steps 3-4):
+      `ImageFilter::bloom()`; Vulkan and WebGPU `runFragmentProgram()`
+      (the SPIR-V and WGSL are already generated: bindings and offsets
+      are in the headers); DXIL through dxc and D3D12 on the Windows
+      machine; shader and compose kinds on `BackdropFilter` (blur and
+      glass only today); a FragmentShader in `ShaderMask` is `srcIn`
+      whatever the blend mode; a layer's filter output is the layer's
+      size (a blur is cut at its edges, Flutter grows the bounds); a
+      performance check of Slang output on the UHD 630 against
+      hand-written Metal (campello_renderer's PBR finding).
+
 - [ ] **Displays and full-screen windows on Windows and Linux**
       (`FULLSCREEN_DISPLAYS_PROPOSAL.md`; macOS done in `feat/displays`).
       Each platform: `detail::platformDisplays()` / `platformWatchDisplays()`

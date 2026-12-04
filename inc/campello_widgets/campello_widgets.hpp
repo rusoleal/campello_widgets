@@ -308,11 +308,14 @@
 #include <campello_widgets/widgets/tooltip.hpp>
 
 // Decoration widgets
+#include <campello_widgets/ui/fragment_program.hpp>
 #include <campello_widgets/ui/image_filter.hpp>
 #include <campello_widgets/ui/shader.hpp>
 #include <campello_widgets/ui/render_backdrop_filter.hpp>
+#include <campello_widgets/ui/render_image_filtered.hpp>
 #include <campello_widgets/ui/render_shader_mask.hpp>
 #include <campello_widgets/widgets/backdrop_filter.hpp>
+#include <campello_widgets/widgets/image_filtered.hpp>
 #include <campello_widgets/widgets/shader_mask.hpp>
 #include <campello_widgets/ui/debug_flags.hpp>
 

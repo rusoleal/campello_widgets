@@ -1,6 +1,7 @@
 #pragma once
 
 #include <campello_widgets/ui/color.hpp>
+#include <campello_widgets/ui/image_filter.hpp>
 #include <campello_widgets/ui/shader.hpp>
 #include <optional>
 
@@ -142,9 +143,12 @@ namespace systems::leal::campello_widgets
         FilterQuality filter_quality = FilterQuality::high;
 
         /**
-         * @brief Gradient shader to paint the shape with, overriding `color`.
+         * @brief Gradient or fragment shader to paint the shape with,
+         * overriding `color`.
          *
-         * Mirrors (a subset of) Flutter's `Paint.shader`. Supported by
+         * Mirrors (a subset of) Flutter's `Paint.shader`. A FragmentShader
+         * fills the shape's bounding box (`f.position` from its top-left,
+         * stroke outset included) and is cut to the shape. Supported by
          * `Canvas::drawRect()`/`drawCircle()`/`drawOval()`/`drawRRect()`/
          * `drawPath()`/`drawArc()`/`drawLine()`; NOT yet supported by
          * `drawDRRect()` or `drawPoints()` (both ignore it and fall back to
@@ -220,6 +224,23 @@ namespace systems::leal::campello_widgets
          * capture-and-blur pass per blurred draw call.
          */
         std::optional<float> mask_blur_sigma;
+
+        /**
+         * @brief Filters a layer before it is composited (Flutter's
+         * `Paint.imageFilter`). Honoured by `Canvas::saveLayer()`: what is
+         * drawn until `restore()` is rendered into an offscreen texture of
+         * the layer's bounds, the filter runs over it, and the result is
+         * drawn at the bounds with this paint's alpha. Ignored by shapes.
+         *
+         * @code
+         * Paint layer;
+         * layer.image_filter = ImageFilter::shader(scanlines);
+         * canvas.saveLayer(bounds, layer);
+         * // ...draw...
+         * canvas.restore();
+         * @endcode
+         */
+        std::optional<ImageFilter> image_filter;
 
         // ------------------------------------------------------------------
         // Named constructors

@@ -18,6 +18,7 @@ namespace systems::leal::campello_gpu
     class BindGroupLayout;
     class BindGroup;
     class Sampler;
+    class ShaderModule;
     class Texture;
     class Buffer;
     class CommandEncoder;
@@ -205,6 +206,16 @@ public:
         std::shared_ptr<campello_gpu::Texture> source,
         float sigma_x, float sigma_y,
         campello_gpu::CommandEncoder& encoder) override;
+
+    bool supportsFragmentProgram(const FragmentProgram& program) const override;
+
+    bool runFragmentProgram(
+        const FragmentShader&                                       shader,
+        std::shared_ptr<campello_gpu::Texture>                      target,
+        const std::vector<std::shared_ptr<campello_gpu::Texture>>&  inputs,
+        std::shared_ptr<campello_gpu::Texture>                      mask,
+        const FragmentBuiltins&                                     builtins,
+        campello_gpu::CommandEncoder&                               encoder) override;
 
     void drawBackdropFilter(
         const DrawBackdropFilterBeginCmd&      cmd,
@@ -620,6 +631,18 @@ private:
 
     // Blur pipeline (reuses quad_bgl_ for texture+sampler binding).
     std::shared_ptr<campello_gpu::RenderPipeline>  blur_pipeline_;
+    // Apps' fragment programs (FragmentProgram), by program id: the
+    // module and its pipeline for pixel_format_, built on first use.
+    struct FragmentPipeline
+    {
+        std::shared_ptr<campello_gpu::ShaderModule>   module;
+        std::shared_ptr<campello_gpu::RenderPipeline> pipeline;
+    };
+    std::unordered_map<uint64_t, FragmentPipeline> fragment_pipelines_;
+    // Bound to inputs nobody set: 1x1, transparent.
+    std::shared_ptr<campello_gpu::Texture>         fragment_blank_tex_;
+    const FragmentPipeline* fragmentPipeline(const FragmentProgram& program);
+
 
     // Liquid Glass pipeline (also reuses quad_bgl_/quad_sampler_ — same
     // texture@0 + sampler@1 binding shape, just a different fragment

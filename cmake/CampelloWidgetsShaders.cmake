@@ -1,0 +1,182 @@
+# campello_widgets_add_fragment_program(): compiles an app's fragment
+# program (Slang, see inc/campello_widgets/shaders/fragment.slang) for every
+# backend this host can compile for, and generates headers with the
+# binaries and their reflection (USER_SHADERS_PROPOSAL.md).
+#
+#   include(<campello_widgets>/cmake/CampelloWidgetsShaders.cmake)
+#   campello_widgets_add_fragment_program(
+#       TARGET     my_app                        # gets the dependency and include dir
+#       NAME       scanlines                     # a C++ identifier
+#       SLANG      shaders/scanlines.slang       # defines shade()
+#       OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders/generated)  # optional
+#
+#   #include "scanlines_program.h"
+#   auto program = cw::FragmentProgram::fromDesc(scanlines_program::desc());
+#
+# Generates <OUTPUT_DIR>/<NAME>_program.h, and per backend <NAME>_metal.h
+# (macOS, iOS, iOS simulator; on Apple hosts), <NAME>_spirv.h (Vulkan) and
+# <NAME>_wgsl.h (WebGPU). With OUTPUT_DIR in the source tree the headers
+# can be committed: a host that can't compile a backend (no slangc, no
+# Metal compiler) keeps the committed one. Default OUTPUT_DIR: the build
+# tree.
+
+include("${CMAKE_CURRENT_LIST_DIR}/CampelloSlang.cmake")
+set(CAMPELLO_WIDGETS_SHADER_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE INTERNAL "")
+set(CAMPELLO_WIDGETS_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../inc" CACHE INTERNAL "")
+set(CAMPELLO_WIDGETS_IOS_SHADER_TARGET "16.0" CACHE STRING "iOS deployment target for app fragment programs")
+
+function(campello_widgets_add_fragment_program)
+    cmake_parse_arguments(ARG "" "TARGET;NAME;SLANG;OUTPUT_DIR" "" ${ARGN})
+    if(NOT ARG_TARGET OR NOT ARG_NAME OR NOT ARG_SLANG)
+        message(FATAL_ERROR "campello_widgets_add_fragment_program: TARGET, NAME and SLANG are required")
+    endif()
+    if(NOT ARG_NAME MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+        message(FATAL_ERROR "campello_widgets_add_fragment_program: NAME must be a C++ identifier")
+    endif()
+    get_filename_component(source "${ARG_SLANG}" ABSOLUTE)
+    if(NOT ARG_OUTPUT_DIR)
+        set(ARG_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/campello_fragment_programs")
+    endif()
+    set(out "${ARG_OUTPUT_DIR}")
+    set(work "${CMAKE_CURRENT_BINARY_DIR}/campello_fragment_programs/${ARG_NAME}")
+    file(MAKE_DIRECTORY "${out}" "${work}")
+
+    set(inc "${CAMPELLO_WIDGETS_SHADER_INCLUDE_DIR}")
+    set(embed "${CAMPELLO_WIDGETS_SHADER_CMAKE_DIR}/campello_fragment_embed.cmake")
+    file(GLOB contract "${inc}/campello_widgets/shaders/*.slang")
+
+    # The app's shade() wrapped in the engine's entry points.
+    set(entry "${work}/${ARG_NAME}_entry.slang")
+    file(CONFIGURE OUTPUT "${entry}" CONTENT
+        "#include \"${source}\"\n#include \"campello_widgets/shaders/fragment_entry.slang\"\n")
+    set(slang_args "${entry}" -I "${inc}" -entry vertexMain -stage vertex -entry fragmentMain -stage fragment)
+    set(deps "${source}" ${contract} "${embed}")
+
+    campello_find_slangc(slangc)
+    set(outputs "")
+    if(slangc)
+        # Vulkan: clip-space Y points down; invert so uv (0,0) is top-left as elsewhere.
+        add_custom_command(
+            OUTPUT "${out}/${ARG_NAME}_spirv.h"
+            COMMAND "${slangc}" ${slang_args} -target spirv -fvk-invert-y
+                    -o "${work}/${ARG_NAME}.spv" -reflection-json "${work}/${ARG_NAME}_spirv.json"
+            COMMAND "${CMAKE_COMMAND}" -DNAME=${ARG_NAME} -DKIND=spirv
+                    "-DREFLECTION=${work}/${ARG_NAME}_spirv.json"
+                    "-DBINARIES=spirv=${work}/${ARG_NAME}.spv"
+                    "-DOUT=${out}/${ARG_NAME}_spirv.h" -P "${embed}"
+            DEPENDS ${deps}
+            COMMENT "Fragment program ${ARG_NAME}: SPIR-V"
+            VERBATIM)
+        list(APPEND outputs "${out}/${ARG_NAME}_spirv.h")
+
+        add_custom_command(
+            OUTPUT "${out}/${ARG_NAME}_wgsl.h"
+            COMMAND "${slangc}" ${slang_args} -target wgsl
+                    -o "${work}/${ARG_NAME}.wgsl" -reflection-json "${work}/${ARG_NAME}_wgsl.json"
+            COMMAND "${CMAKE_COMMAND}" -DNAME=${ARG_NAME} -DKIND=wgsl
+                    "-DREFLECTION=${work}/${ARG_NAME}_wgsl.json"
+                    "-DBINARIES=wgsl=${work}/${ARG_NAME}.wgsl"
+                    "-DOUT=${out}/${ARG_NAME}_wgsl.h" -P "${embed}"
+            DEPENDS ${deps}
+            COMMENT "Fragment program ${ARG_NAME}: WGSL"
+            VERBATIM)
+        list(APPEND outputs "${out}/${ARG_NAME}_wgsl.h")
+
+        if(CMAKE_HOST_APPLE)
+            # One Metal source, a metallib per SDK this Xcode has.
+            set(metal_cmds "")
+            set(variants "")
+            foreach(spec "macosx|macos|" "iphoneos|ios|-mios-version-min=${CAMPELLO_WIDGETS_IOS_SHADER_TARGET}"
+                         "iphonesimulator|ios_simulator|-mios-simulator-version-min=${CAMPELLO_WIDGETS_IOS_SHADER_TARGET}")
+                string(REPLACE "|" ";" parts "${spec}")
+                list(GET parts 0 sdk)
+                list(GET parts 1 variant)
+                list(LENGTH parts nparts)
+                set(flag "")
+                if(nparts GREATER 2)
+                    list(GET parts 2 flag)
+                endif()
+                execute_process(COMMAND xcrun -sdk ${sdk} -f metal
+                                RESULT_VARIABLE rc OUTPUT_QUIET ERROR_QUIET)
+                if(rc EQUAL 0)
+                    set(air "${work}/${ARG_NAME}_${variant}.air")
+                    set(lib "${work}/${ARG_NAME}_${variant}.metallib")
+                    if(flag)
+                        list(APPEND metal_cmds COMMAND xcrun -sdk ${sdk} metal ${flag} -c "${work}/${ARG_NAME}.metal" -o "${air}")
+                    else()
+                        list(APPEND metal_cmds COMMAND xcrun -sdk ${sdk} metal -c "${work}/${ARG_NAME}.metal" -o "${air}")
+                    endif()
+                    list(APPEND metal_cmds COMMAND xcrun -sdk ${sdk} metallib "${air}" -o "${lib}")
+                    list(APPEND variants "${variant}=${lib}")
+                endif()
+            endforeach()
+            if(variants)
+                list(JOIN variants "|" variants_arg)
+                add_custom_command(
+                    OUTPUT "${out}/${ARG_NAME}_metal.h"
+                    COMMAND "${slangc}" ${slang_args} -target metal
+                            -o "${work}/${ARG_NAME}.metal" -reflection-json "${work}/${ARG_NAME}_metal.json"
+                    ${metal_cmds}
+                    COMMAND "${CMAKE_COMMAND}" -DNAME=${ARG_NAME} -DKIND=metal
+                            "-DREFLECTION=${work}/${ARG_NAME}_metal.json"
+                            "-DBINARIES=${variants_arg}"
+                            "-DOUT=${out}/${ARG_NAME}_metal.h" -P "${embed}"
+                    DEPENDS ${deps}
+                    COMMENT "Fragment program ${ARG_NAME}: Metal"
+                    VERBATIM)
+                list(APPEND outputs "${out}/${ARG_NAME}_metal.h")
+            endif()
+        endif()
+    else()
+        message(STATUS "Fragment program ${ARG_NAME}: no slangc, using the headers in ${out}")
+    endif()
+
+    # The program: every backend header that exists.
+    file(CONFIGURE OUTPUT "${out}/${ARG_NAME}_program.h" CONTENT
+"// Generated by campello_widgets_add_fragment_program(): do not edit.
+#pragma once
+
+#include <campello_widgets/ui/fragment_program.hpp>
+
+#if __has_include(\"${ARG_NAME}_metal.h\")
+#include \"${ARG_NAME}_metal.h\"
+#define CAMPELLO_${ARG_NAME}_HAS_METAL 1
+#endif
+#if __has_include(\"${ARG_NAME}_spirv.h\")
+#include \"${ARG_NAME}_spirv.h\"
+#define CAMPELLO_${ARG_NAME}_HAS_SPIRV 1
+#endif
+#if __has_include(\"${ARG_NAME}_wgsl.h\")
+#include \"${ARG_NAME}_wgsl.h\"
+#define CAMPELLO_${ARG_NAME}_HAS_WGSL 1
+#endif
+
+namespace ${ARG_NAME}_program
+{
+inline const systems::leal::campello_widgets::FragmentProgramDesc& desc()
+{
+    static const systems::leal::campello_widgets::FragmentProgramDesc d = [] {
+        systems::leal::campello_widgets::FragmentProgramDesc d;
+        d.name = \"${ARG_NAME}\";
+#ifdef CAMPELLO_${ARG_NAME}_HAS_METAL
+        ${ARG_NAME}_program_detail::add_metal(d);
+#endif
+#ifdef CAMPELLO_${ARG_NAME}_HAS_SPIRV
+        ${ARG_NAME}_program_detail::add_spirv(d);
+#endif
+#ifdef CAMPELLO_${ARG_NAME}_HAS_WGSL
+        ${ARG_NAME}_program_detail::add_wgsl(d);
+#endif
+        return d;
+    }();
+    return d;
+}
+}
+")
+
+    if(outputs)
+        add_custom_target(${ARG_TARGET}_${ARG_NAME}_fragment_program DEPENDS ${outputs})
+        add_dependencies(${ARG_TARGET} ${ARG_TARGET}_${ARG_NAME}_fragment_program)
+    endif()
+    target_include_directories(${ARG_TARGET} PRIVATE "${out}")
+endfunction()

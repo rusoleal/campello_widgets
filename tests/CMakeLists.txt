@@ -126,6 +126,15 @@ if(BUILD_INTEGRATION_TESTS)
     if(PLATFORM_TEST_SOURCES)
         add_executable(campello_widgets_integration_tests ${PLATFORM_TEST_SOURCES})
         target_link_libraries(campello_widgets_integration_tests PRIVATE campello_widgets)
+        # Fragment programs for test_fragment_program.cpp, compiled with the
+        # helper apps use (slangc downloaded on first configure).
+        include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CampelloWidgetsShaders.cmake)
+        foreach(program invert halve uniforms halves)
+            campello_widgets_add_fragment_program(
+                TARGET campello_widgets_integration_tests
+                NAME   test_${program}
+                SLANG  ${CMAKE_CURRENT_SOURCE_DIR}/platform/shaders/${program}.slang)
+        endforeach()
         if(NOT EMSCRIPTEN)  # the web build gets the browser main below
             target_link_libraries(campello_widgets_integration_tests PRIVATE GTest::gtest_main)
         endif()

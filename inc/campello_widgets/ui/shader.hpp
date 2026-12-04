@@ -2,12 +2,14 @@
 
 #include <campello_widgets/ui/color.hpp>
 #include <campello_widgets/ui/offset.hpp>
+#include <memory>
 #include <numbers>
 #include <variant>
 #include <vector>
 
 namespace systems::leal::campello_widgets
 {
+    class FragmentShader;
 
     /**
      * @brief How a gradient behaves outside its defined range ([0, 1] for
@@ -78,9 +80,13 @@ namespace systems::leal::campello_widgets
     /**
      * @brief Tagged union of all supported gradient/shader types.
      *
-     * Used as the mask source in @ref ShaderMask.  Additional types (image
-     * shader, custom shader) may be added in later phases.
+     * Used as `Paint::shader` and as the mask source in @ref ShaderMask. A
+     * FragmentShader (an app's fragment program, see fragment_program.hpp)
+     * fills the area: `f.position` is in logical pixels from the shape's
+     * (or ShaderMask's) top-left, and its output is multiplied by the
+     * shape's coverage.
      */
-    using Shader = std::variant<LinearGradient, RadialGradient, SweepGradient>;
+    using Shader = std::variant<LinearGradient, RadialGradient, SweepGradient,
+                                std::shared_ptr<FragmentShader>>;
 
 } // namespace systems::leal::campello_widgets

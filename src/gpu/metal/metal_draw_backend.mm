@@ -31,6 +31,9 @@
 #include <campello_widgets/ui/text_system.hpp>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#include <TargetConditionals.h>
+#import <campello_gpu/shader_module.hpp>
+#import <campello_gpu/render_pipeline.hpp>
 
 #import "shaders/metal_widgets.h"
 
@@ -2316,6 +2319,157 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::blurTexture(
     runBlurPass(blur_h_tex_, blur_v_tex_, sigma_y, /*horizontal=*/false, encoder);
 
     return blur_v_tex_;
+}
+
+// ---------------------------------------------------------------------------
+// Fragment programs (FragmentProgram): an app's Slang program compiled to a
+// metallib by campello_widgets_add_fragment_program(). One full-target
+// triangle; bindings at the slots slangc's reflection recorded.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+constexpr FragmentTarget kMetalFragmentTarget =
+#if TARGET_OS_SIMULATOR
+    FragmentTarget::metalIOSSimulator;
+#elif TARGET_OS_IPHONE
+    FragmentTarget::metalIOS;
+#else
+    FragmentTarget::metalMacOS;
+#endif
+}
+
+bool MetalDrawBackend::supportsFragmentProgram(const FragmentProgram& program) const
+{
+    return program.binary(kMetalFragmentTarget) != nullptr;
+}
+
+const MetalDrawBackend::FragmentPipeline* MetalDrawBackend::fragmentPipeline(const FragmentProgram& program)
+{
+    auto it = fragment_pipelines_.find(program.id());
+    if (it != fragment_pipelines_.end())
+        return it->second.pipeline ? &it->second : nullptr;
+
+    FragmentPipeline& entry = fragment_pipelines_[program.id()];  // a failure is cached too
+    const FragmentProgramBinary* binary = program.binary(kMetalFragmentTarget);
+    if (!binary)
+        return nullptr;
+    entry.module = device_->createShaderModule(binary->data, static_cast<uint64_t>(binary->size));
+    if (!entry.module)
+    {
+        std::fprintf(stderr, "[campello_widgets] fragment program '%s': the metallib didn't load\n",
+                     program.name().c_str());
+        return nullptr;
+    }
+
+    GPU::ColorState cs{};
+    cs.format    = pixel_format_;
+    cs.writeMask = GPU::ColorWrite::all;  // no blending: the target is cleared and replaced
+
+    GPU::RenderPipelineDescriptor desc{};
+    desc.vertex.module     = entry.module;
+    desc.vertex.entryPoint = "vertexMain";
+    GPU::FragmentDescriptor frag{};
+    frag.module     = entry.module;
+    frag.entryPoint = "fragmentMain";
+    frag.targets.push_back(cs);
+    desc.fragment  = frag;
+    desc.topology  = GPU::PrimitiveTopology::triangleList;
+    desc.cullMode  = GPU::CullMode::none;
+    desc.frontFace = GPU::FrontFace::ccw;
+    entry.pipeline = device_->createRenderPipeline(desc);
+    if (!entry.pipeline)
+    {
+        std::fprintf(stderr, "[campello_widgets] fragment program '%s': no pipeline\n",
+                     program.name().c_str());
+        return nullptr;
+    }
+    return &entry;
+}
+
+bool MetalDrawBackend::runFragmentProgram(
+    const FragmentShader&                               shader,
+    std::shared_ptr<GPU::Texture>                       target,
+    const std::vector<std::shared_ptr<GPU::Texture>>&   inputs,
+    std::shared_ptr<GPU::Texture>                       mask,
+    const FragmentBuiltins&                             builtins,
+    GPU::CommandEncoder&                                encoder)
+{
+    if (!target || !quad_sampler_)
+        return false;
+    const FragmentProgram& program = shader.program();
+    const FragmentProgramBinary* binary = program.binary(kMetalFragmentTarget);
+    const FragmentPipeline* fp = binary ? fragmentPipeline(program) : nullptr;
+    if (!fp)
+        return false;
+
+    if (!fragment_blank_tex_)
+    {
+        const uint8_t clear[4] = {0, 0, 0, 0};
+        fragment_blank_tex_ = device_->createTexture(
+            GPU::TextureType::tt2d, pixel_format_, 1, 1, 1, 1, 1,
+            static_cast<GPU::TextureUsage>(
+                static_cast<int>(GPU::TextureUsage::textureBinding) |
+                static_cast<int>(GPU::TextureUsage::copyDst)));
+        if (!fragment_blank_tex_)
+            return false;
+        fragment_blank_tex_->upload(0, 4, const_cast<uint8_t*>(clear));
+    }
+
+    std::vector<GPU::BindGroupEntryDescriptor> entries;
+    if (binary->builtins.used())
+    {
+        auto buf = device_->createBuffer(sizeof(FragmentBuiltins), GPU::BufferUsage::uniform,
+                                         const_cast<FragmentBuiltins*>(&builtins));
+        if (!buf) return false;
+        entries.push_back({binary->builtins.slot, GPU::BufferBinding{buf, 0, sizeof(FragmentBuiltins)}});
+    }
+    if (binary->uniforms.used() && binary->uniform_bytes > 0)
+    {
+        std::vector<uint8_t> bytes = shader.packUniforms(*binary);
+        auto buf = device_->createBuffer(bytes.size(), GPU::BufferUsage::uniform, bytes.data());
+        if (!buf) return false;
+        entries.push_back({binary->uniforms.slot, GPU::BufferBinding{buf, 0, bytes.size()}});
+    }
+    if (binary->sampler.used())
+        entries.push_back({binary->sampler.slot, quad_sampler_});
+    if (binary->mask.used())
+        entries.push_back({binary->mask.slot, mask ? mask : fragment_blank_tex_});
+    for (std::size_t i = 0; i < binary->inputs.size(); ++i)
+    {
+        std::shared_ptr<GPU::Texture> tex;
+        if (i < inputs.size() && inputs[i])
+            tex = inputs[i];
+        else if (i < shader.images().size() && shader.images()[i])
+            tex = shader.images()[i];
+        else
+            tex = fragment_blank_tex_;
+        entries.push_back({binary->inputs[i].slot, tex});
+    }
+
+    GPU::BindGroupDescriptor bgDesc{};
+    bgDesc.entries = std::move(entries);
+    auto bg = device_->createBindGroup(bgDesc);
+    if (!bg)
+        return false;
+
+    auto view = target->createView(pixel_format_, 1);
+    if (!view)
+        return false;
+    GPU::ColorAttachment ca{};
+    ca.view       = view;
+    ca.loadOp     = GPU::LoadOp::clear;
+    ca.storeOp    = GPU::StoreOp::store;
+    GPU::BeginRenderPassDescriptor rp{};
+    rp.colorAttachments = {ca};
+    auto rpe = encoder.beginRenderPass(rp);
+    if (!rpe)
+        return false;
+    rpe->setPipeline(fp->pipeline);
+    rpe->setBindGroup(0, bg);
+    rpe->draw(3);
+    rpe->end();
+    return true;
 }
 
 void MetalDrawBackend::drawBackdropFilter(

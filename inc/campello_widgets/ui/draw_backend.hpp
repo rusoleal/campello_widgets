@@ -1,10 +1,12 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/rect.hpp>
 #include <campello_widgets/ui/size.hpp>
 #include <campello_widgets/ui/text_span.hpp>
+#include <campello_widgets/ui/fragment_program.hpp>
 #include <campello_widgets/ui/image_filter.hpp>
 #include <campello_widgets/ui/shader.hpp>
 #include <campello_gpu/constants/pixel_format.hpp>
@@ -468,6 +470,33 @@ namespace systems::leal::campello_widgets
             const Matrix4&                                /*transform*/,
             const Rect&                                   /*clip*/,
             campello_gpu::RenderPassEncoder&              /*encoder*/) {}
+
+        /**
+         * @brief Whether runFragmentProgram() works on this backend (and
+         * the program was compiled for it). The renderer draws unfiltered,
+         * and logs once, when it doesn't.
+         */
+        virtual bool supportsFragmentProgram(const FragmentProgram& /*program*/) const { return false; }
+
+        /**
+         * @brief Runs `shader`'s program over all of `target` (cleared
+         * first), outside any render pass.
+         *
+         * `inputs[i]` is bound as input i where set, else the shader's own
+         * image i, else transparent; `mask`, when set, is sampled at the
+         * same uv and multiplies the output by its alpha (`builtins.use_mask`).
+         * `builtins` are the area's logical size, origin and pixel ratio.
+         *
+         * @return false if nothing ran (unsupported, or the program has no
+         * binary for this backend).
+         */
+        virtual bool runFragmentProgram(
+            const FragmentShader&                                       /*shader*/,
+            std::shared_ptr<campello_gpu::Texture>                      /*target*/,
+            const std::vector<std::shared_ptr<campello_gpu::Texture>>&  /*inputs*/,
+            std::shared_ptr<campello_gpu::Texture>                      /*mask*/,
+            const FragmentBuiltins&                                     /*builtins*/,
+            campello_gpu::CommandEncoder&                               /*encoder*/) { return false; }
 
         /**
          * @brief Composites `child_tex` through a rounded-rect/oval SDF mask.

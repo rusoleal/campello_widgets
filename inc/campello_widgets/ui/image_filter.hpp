@@ -2,14 +2,19 @@
 
 #include <campello_widgets/ui/color.hpp>
 
+#include <memory>
+
 namespace systems::leal::campello_widgets
 {
+    class FragmentShader;
 
     /** @brief Which effect an ImageFilter describes. */
     enum class ImageFilterKind
     {
         gaussianBlur,
         liquidGlass,
+        shader,   ///< a FragmentShader over the layer (input 0)
+        compose,  ///< `inner`, then `outer` over its result
     };
 
     /**
@@ -26,7 +31,14 @@ namespace systems::leal::campello_widgets
      * ImageFilter::blur(8.0f)                          // uniform 8px Gaussian blur
      * ImageFilter::blur(12.0f, 6.0f)                    // anisotropic blur
      * ImageFilter::liquidGlass(16.0f)                   // rounded-rect glass, corner radius 16px
+     * ImageFilter::shader(scanlines)                    // an app's fragment program
+     * ImageFilter::compose(ImageFilter::shader(crt), ImageFilter::blur(2.0f))  // blur, then crt
      * @endcode
+     *
+     * `shader` and `compose` filter a layer (`Paint::image_filter` on
+     * `saveLayer()`, the `ImageFiltered` widget); BackdropFilter blurs and
+     * makes glass only. A backend without fragment programs draws the
+     * layer unfiltered and says so once.
      */
     struct ImageFilter
     {
@@ -58,8 +70,16 @@ namespace systems::leal::campello_widgets
         /// Intensity ([0, 1]) of the specular rim highlight.
         float specular_intensity = 0.5f;
 
+        // --- shader / compose ----------------------------------------------
+
+        /// shader: the program instance, its uniforms read when drawn.
+        std::shared_ptr<FragmentShader> fragment_shader;
+        /// compose: applied first (`inner`), then over its result (`outer`).
+        std::shared_ptr<const ImageFilter> inner;
+        std::shared_ptr<const ImageFilter> outer;
+
         /** Construct an isotropic Gaussian blur with the given sigma. */
-        static constexpr ImageFilter blur(float sigma) noexcept
+        static ImageFilter blur(float sigma) noexcept
         {
             ImageFilter f{};
             f.kind    = ImageFilterKind::gaussianBlur;
@@ -69,7 +89,7 @@ namespace systems::leal::campello_widgets
         }
 
         /** Construct an anisotropic Gaussian blur with separate per-axis sigmas. */
-        static constexpr ImageFilter blur(float sigma_x, float sigma_y) noexcept
+        static ImageFilter blur(float sigma_x, float sigma_y) noexcept
         {
             ImageFilter f{};
             f.kind    = ImageFilterKind::gaussianBlur;
@@ -87,7 +107,7 @@ namespace systems::leal::campello_widgets
          * @param refraction_strength  Max rim UV offset, pixels.
          * @param specular_intensity   Rim highlight intensity, [0, 1].
          */
-        static constexpr ImageFilter liquidGlass(
+        static ImageFilter liquidGlass(
             float corner_radius,
             Color tint                = Color::fromRGBA(1.0f, 1.0f, 1.0f, 0.14f),
             float blur_sigma          = 16.0f,
@@ -105,6 +125,31 @@ namespace systems::leal::campello_widgets
             return f;
         }
 
+        /**
+         * @brief Runs `shader` over the layer: the layer is its input 0,
+         * `f.position` is in the layer's logical pixels, and the result
+         * replaces the layer (premultiplied).
+         */
+        static ImageFilter shader(std::shared_ptr<FragmentShader> shader)
+        {
+            ImageFilter f{};
+            f.kind            = ImageFilterKind::shader;
+            f.fragment_shader = std::move(shader);
+            return f;
+        }
+
+        /** @brief `inner` first, then `outer` over its result (Flutter's `ImageFilter.compose`). */
+        static ImageFilter compose(const ImageFilter& outer, const ImageFilter& inner)
+        {
+            ImageFilter f{};
+            f.kind  = ImageFilterKind::compose;
+            f.outer = std::make_shared<const ImageFilter>(outer);
+            f.inner = std::make_shared<const ImageFilter>(inner);
+            return f;
+        }
+
+        /// Compares fields; shaders and composed filters by identity (a
+        /// shader whose uniforms changed is still equal).
         bool operator==(const ImageFilter&) const noexcept = default;
         bool operator!=(const ImageFilter&) const noexcept = default;
     };

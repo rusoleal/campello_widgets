@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unordered_set>
+
 #include <atomic>
 #include <thread>
 
@@ -721,6 +723,40 @@ namespace systems::leal::campello_widgets
             float viewport_width,
             float viewport_height,
             float dpr);
+
+        // Runs `filter` over `layer` (a `logical_w` x `logical_h` area at
+        // `dpr`), outside any render pass, and returns the result: a new
+        // texture, or `layer` itself where the backend can't (logged once).
+        std::shared_ptr<campello_gpu::Texture> filterLayer(
+            const ImageFilter&                      filter,
+            std::shared_ptr<campello_gpu::Texture>  layer,
+            float logical_w, float logical_h, float dpr);
+
+        // Runs `shader` into a new texture the size of `like`, with
+        // `input0` as its input 0 (if set) and `mask`'s alpha cutting the
+        // result (if set). Outside any render pass. Null if the backend
+        // can't (logged once).
+        std::shared_ptr<campello_gpu::Texture> runFragmentShader(
+            const FragmentShader&                   shader,
+            std::shared_ptr<campello_gpu::Texture>  like,
+            std::shared_ptr<campello_gpu::Texture>  input0,
+            std::shared_ptr<campello_gpu::Texture>  mask,
+            float logical_w, float logical_h, float dpr);
+
+        // Draws `cmd`'s fragment shader masked by `child_tex` at
+        // `cmd.bounds`: ends `rpe`, runs the shader, restarts it.
+        void compositeFragmentShaderMask(
+            const DrawShaderMaskBeginCmd&                      cmd,
+            const std::shared_ptr<FragmentShader>&             shader,
+            std::shared_ptr<campello_gpu::Texture>             child_tex,
+            std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
+            std::shared_ptr<campello_gpu::TextureView>         target_view,
+            float dpr,
+            const Matrix4& transform,
+            const Rect&    clip);
+
+        // Programs already reported as unsupported on this backend.
+        std::unordered_set<std::uint64_t> fragment_programs_warned_;
 
         // Restarts a render pass on `target_view` with LoadOp::load (preserves
         // existing content).  Used after an offscreen composite operation.

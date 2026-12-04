@@ -1409,8 +1409,12 @@ namespace systems::leal::campello_widgets
             if (it != shader_mask_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
-                draw_backend_->drawShaderMaskComposite(
-                    it->second.texture, it->second.cmd, transform, clip, *rpe);
+                if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
+                    compositeFragmentShaderMask(cmd, *fs, it->second.texture, rpe, target_view,
+                                                dpr, transform, clip);
+                else
+                    draw_backend_->drawShaderMaskComposite(
+                        it->second.texture, it->second.cmd, transform, clip, *rpe);
                 return;
             }
         }
@@ -1473,8 +1477,12 @@ namespace systems::leal::campello_widgets
         // Pass the DPR transform so the compositor places the result in physical pixels.
         if (child_rpe)
         {
-            draw_backend_->drawShaderMaskComposite(
-                child_tex, cmd, transform, clip, *rpe);
+            if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
+                compositeFragmentShaderMask(cmd, *fs, child_tex, rpe, target_view,
+                                            dpr, transform, clip);
+            else
+                draw_backend_->drawShaderMaskComposite(
+                    child_tex, cmd, transform, clip, *rpe);
 
             // Populate the cache so a *future* identity-replay of this same
             // region can reuse this composite instead of recapturing it —
@@ -2091,8 +2099,17 @@ namespace systems::leal::campello_widgets
             if (it != save_layer_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
-                draw_backend_->saveLayerComposite(
-                    it->second.texture, it->second.cmd, transform, clip, *rpe);
+                auto layer = it->second.texture;
+                if (cmd.paint.image_filter)
+                {
+                    // The cached layer is the unfiltered content: the filter
+                    // (its uniforms may have changed) runs every time.
+                    rpe->end();
+                    layer = filterLayer(*cmd.paint.image_filter, layer,
+                                        cmd.bounds.width, cmd.bounds.height, dpr);
+                    rpe = restartRenderPass(target_view);
+                }
+                draw_backend_->saveLayerComposite(layer, cmd, transform, clip, *rpe);
                 return;
             }
         }
@@ -2130,11 +2147,16 @@ namespace systems::leal::campello_widgets
             draw_backend_->setViewportSize(viewport_width, viewport_height);
         }
 
+        auto composite_tex = child_tex;
+        if (child_rpe && cmd.paint.image_filter)
+            composite_tex = filterLayer(*cmd.paint.image_filter, child_tex,
+                                        cmd.bounds.width, cmd.bounds.height, dpr);
+
         rpe = restartRenderPass(target_view);
 
         if (child_rpe)
         {
-            draw_backend_->saveLayerComposite(child_tex, cmd, transform, clip, *rpe);
+            draw_backend_->saveLayerComposite(composite_tex, cmd, transform, clip, *rpe);
 
             if (replay_region_id != nullptr)
             {
@@ -2145,6 +2167,100 @@ namespace systems::leal::campello_widgets
                 save_layer_gpu_cache_[cache_key] = std::move(entry);
             }
         }
+    }
+
+    std::shared_ptr<campello_gpu::Texture> Renderer::runFragmentShader(
+        const FragmentShader&                   shader,
+        std::shared_ptr<campello_gpu::Texture>  like,
+        std::shared_ptr<campello_gpu::Texture>  input0,
+        std::shared_ptr<campello_gpu::Texture>  mask,
+        float logical_w, float logical_h, float dpr)
+    {
+        if (!draw_backend_ || !frame_encoder_ || !like)
+            return nullptr;
+        const FragmentProgram& program = shader.program();
+        if (!draw_backend_->supportsFragmentProgram(program))
+        {
+            if (fragment_programs_warned_.insert(program.id()).second)
+                std::fprintf(stderr,
+                    "[campello_widgets] fragment program '%s' can't run on this backend "
+                    "(not supported yet, or not compiled for it): drawn without it\n",
+                    program.name().c_str());
+            return nullptr;
+        }
+        auto out = draw_backend_->createOffscreenTexture(
+            static_cast<uint32_t>(like->getWidth()), static_cast<uint32_t>(like->getHeight()));
+        if (!out)
+            return nullptr;
+
+        std::vector<std::shared_ptr<campello_gpu::Texture>> inputs;
+        if (input0)
+            inputs.push_back(std::move(input0));
+
+        FragmentBuiltins builtins;
+        builtins.size[0]     = logical_w;
+        builtins.size[1]     = logical_h;
+        builtins.pixel_ratio = dpr;
+        builtins.use_mask    = mask ? 1.0f : 0.0f;
+        if (!draw_backend_->runFragmentProgram(shader, out, inputs, std::move(mask), builtins, *frame_encoder_))
+            return nullptr;
+        return out;
+    }
+
+    std::shared_ptr<campello_gpu::Texture> Renderer::filterLayer(
+        const ImageFilter&                      filter,
+        std::shared_ptr<campello_gpu::Texture>  layer,
+        float logical_w, float logical_h, float dpr)
+    {
+        if (!layer || !draw_backend_ || !frame_encoder_)
+            return layer;
+        switch (filter.kind)
+        {
+        case ImageFilterKind::gaussianBlur:
+        case ImageFilterKind::liquidGlass:  // a layer has nothing to refract: blur it
+        {
+            // Same units as BackdropFilter: sigma in texels.
+            auto blurred = draw_backend_->blurTexture(layer, filter.sigma_x, filter.sigma_y, *frame_encoder_);
+            return blurred ? blurred : layer;
+        }
+        case ImageFilterKind::shader:
+        {
+            if (!filter.fragment_shader)
+                return layer;
+            auto out = runFragmentShader(*filter.fragment_shader, layer, layer, nullptr,
+                                         logical_w, logical_h, dpr);
+            return out ? out : layer;
+        }
+        case ImageFilterKind::compose:
+        {
+            if (filter.inner)
+                layer = filterLayer(*filter.inner, std::move(layer), logical_w, logical_h, dpr);
+            if (filter.outer)
+                layer = filterLayer(*filter.outer, std::move(layer), logical_w, logical_h, dpr);
+            return layer;
+        }
+        }
+        return layer;
+    }
+
+    void Renderer::compositeFragmentShaderMask(
+        const DrawShaderMaskBeginCmd&                      cmd,
+        const std::shared_ptr<FragmentShader>&             shader,
+        std::shared_ptr<campello_gpu::Texture>             child_tex,
+        std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
+        std::shared_ptr<campello_gpu::TextureView>         target_view,
+        float dpr,
+        const Matrix4& transform,
+        const Rect&    clip)
+    {
+        rpe->end();
+        auto shaded = runFragmentShader(*shader, child_tex, nullptr, child_tex,
+                                        cmd.bounds.width, cmd.bounds.height, dpr);
+        rpe = restartRenderPass(target_view);
+        if (!shaded)
+            return;
+        SaveLayerCmd layer{cmd.bounds, Paint{}};
+        draw_backend_->saveLayerComposite(shaded, layer, transform, clip, *rpe);
     }
 
     void Renderer::retireTexture(std::shared_ptr<campello_gpu::Texture> texture)
