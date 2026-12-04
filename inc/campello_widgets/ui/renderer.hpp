@@ -1075,7 +1075,9 @@ namespace systems::leal::campello_widgets
         // signaled — the actual point where those Texture/BindGroup
         // shared_ptrs finally drop to zero and destroy their GPU handles,
         // now provably safe since the GPU confirmed it's done with them.
-        void submitWithRetirement(std::shared_ptr<campello_gpu::CommandBuffer> cmd_buffer);
+        /// Submits `cmd_buffer`, signaling `fence` (if any) when it completes.
+        void submitWithRetirement(std::shared_ptr<campello_gpu::CommandBuffer> cmd_buffer,
+                                  std::shared_ptr<campello_gpu::Fence> fence = nullptr);
         void reclaimSignaledRetirements();
 
         // Looks up (or rasterizes via IDrawBackend::rasterizeText() and

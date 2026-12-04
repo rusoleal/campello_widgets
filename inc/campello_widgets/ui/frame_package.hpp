@@ -15,6 +15,7 @@ namespace systems::leal::campello_gpu
     class TextureView;
     class Surface;
     class CommandEncoder;
+    class Fence;
 }
 
 namespace systems::leal::campello_widgets
@@ -84,6 +85,16 @@ namespace systems::leal::campello_widgets
         // Renderer::scheduleGpuUpload()), recorded at the start of its
         // command encoder, before any pass that samples what they write.
         std::vector<std::function<void(campello_gpu::CommandEncoder&)>> gpu_uploads;
+        // GPU work recorded after the frame has been drawn into `target`, in
+        // the same command buffer: e.g. copying the frame into a readback
+        // buffer (OffscreenWindow::on_pixels). Set by whoever drives the
+        // frame, between buildFrame() and rasterFrame(). Only recorded when
+        // rasterFrame() draws the frame (returns true).
+        std::vector<std::function<void(campello_gpu::CommandEncoder&)>> after_draw;
+        // Signaled when the frame's command buffer has finished on the GPU,
+        // so its results (`target`, what `after_draw` wrote) can be read
+        // without waiting. Only submitted when rasterFrame() returns true.
+        std::shared_ptr<campello_gpu::Fence> fence;
     };
 
 } // namespace systems::leal::campello_widgets

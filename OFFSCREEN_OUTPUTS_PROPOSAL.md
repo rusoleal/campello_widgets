@@ -307,6 +307,51 @@ Uses: NDI (CPU frames), PNG/EXR sequence rendering, pixel streaming to a
 network receiver, golden-image tests. Direct3D 12 readback is already an open
 item; this proposal would close it.
 
+### Implemented (campello_gpu `feat/async-readback`, campello_widgets `feat/frame-readback`)
+
+Different from the proposal in three places:
+
+- **No new asynchronous API in campello_gpu.** Everything needed already
+  existed: `copyTextureToBuffer()` into a `mapRead` buffer, `submit()` with a
+  `Fence`, `Fence::isSignaled()` (a poll), then `Buffer::downloadAsync()`,
+  which on Metal and Vulkan is a plain copy out of mapped memory and on
+  WebGPU resolves on the event loop. A callback fired by GPU completion
+  can't reach the app's UI thread from campello_gpu on Vulkan or Direct3D
+  (there is no run loop to post to), while the widget frame loop already
+  polls fences every frame. So `Texture::downloadAsync()` stays as it is; its
+  documentation now says it blocks except on WebGPU and points to the fenced
+  pattern (test `Readback.FencedCopyThenDownloadAsync`).
+- **A Vulkan bug was found and fixed:** `copyTextureToBuffer()` ignored
+  `bytesPerRow` and packed rows tightly, so rows padded to WebGPU's 256-byte
+  alignment came out skewed on Vulkan only (test
+  `Readback.CopyTextureToBufferHonoursBytesPerRow`, which fails without the
+  fix on Android). **campello_widgets needs a campello_gpu release with this
+  fix**; until then, readback on Vulkan is right only when a row is already a
+  multiple of 256 bytes.
+- **Which frame is dropped:** the newest frame's pixels, not the oldest
+  pending ones. A staging buffer still in use by the GPU can't be reused
+  without waiting, which is what this item avoids.
+
+campello_widgets:
+
+- `FramePackage::after_draw` (GPU work recorded after drawing, in the same
+  command buffer) and `FramePackage::fence` (signaled when it completes).
+  The renderer knows nothing about readback.
+- `OffscreenWindow::on_pixels`, `OffscreenPixels`, `droppedFrames()`,
+  `pollPixels(bool wait)`. Polled at the start of each frame and at the end
+  of the app's frames while readbacks are in flight; `pollPixels(true)`
+  waits, for headless renders.
+- Not done: reimplementing `requestFrameCapture()` on top of this (it still
+  draws the frame a second time); kept for later.
+
+Verified: `OffscreenWindow.PixelsArriveInFrameOrder`,
+`EveryFrameIsDeliveredOrCountedAsDropped`, `PixelsFollowAResize` on Metal
+and on Vulkan (Android, Adreno 618, built against the local campello_gpu with
+the fix);
+the scratch app streaming 640×360 frames with `every_tick`: macOS (144 Hz
+display) no drops, pixels one frame after drawing; Chrome (WebGPU) no drops,
+1.5 frames on average.
+
 ---
 
 ## 5. `WidgetTester`: drive a widget tree headless

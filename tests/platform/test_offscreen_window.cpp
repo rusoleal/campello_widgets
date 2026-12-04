@@ -298,3 +298,109 @@ TEST(OffscreenWindow, OnDemandFramesFollowRebuilds)
     windowing.runTasks();
     cw::PlatformWindowing::setInstance(nullptr);
 }
+
+// ---------------------------------------------------------------------------
+// Pixel stream (on_pixels)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    struct Received
+    {
+        uint64_t index;
+        uint32_t width, height, bytes_per_row;
+        Pixel    top_left, top_right, bottom;
+    };
+
+    // Reads a bgra8unorm pixel out of a padded readback.
+    Pixel pixelAt(const cw::OffscreenPixels& p, uint32_t x, uint32_t y)
+    {
+        const uint8_t* q = p.data + static_cast<size_t>(y) * p.bytes_per_row + x * 4;
+        return {q[2], q[1], q[0], q[3]};
+    }
+} // namespace
+
+TEST(OffscreenWindow, PixelsArriveInFrameOrder)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+
+    std::vector<Received> received;
+    window->on_pixels = [&](const cw::OffscreenPixels& p) {
+        ASSERT_NE(p.data, nullptr);
+        received.push_back({p.index, p.width, p.height, p.bytes_per_row,
+                            pixelAt(p, 8, 8), pixelAt(p, 56, 8), pixelAt(p, 32, 28)});
+    };
+    for (int i = 0; i < 3; ++i) ASSERT_TRUE(window->renderFrame());
+    window->pollPixels(/*wait=*/true);
+
+    ASSERT_EQ(received.size() + window->droppedFrames(), 3u);
+    ASSERT_FALSE(received.empty());
+    for (size_t i = 0; i < received.size(); ++i)
+    {
+        const Received& r = received[i];
+        if (i > 0) EXPECT_GT(r.index, received[i - 1].index);
+        EXPECT_EQ(r.width, 64u);
+        EXPECT_EQ(r.height, 32u);
+        EXPECT_GE(r.bytes_per_row, 64u * 4u);
+        EXPECT_EQ(r.bytes_per_row % 256u, 0u);
+        EXPECT_GT(r.top_left.r, 240);  EXPECT_LT(r.top_left.g, 15);  EXPECT_LT(r.top_left.b, 15);
+        EXPECT_GT(r.top_right.r, 240); EXPECT_GT(r.top_right.g, 240); EXPECT_GT(r.top_right.b, 240);
+        EXPECT_LT(r.bottom.a, 15);     // transparent clear
+    }
+    EXPECT_EQ(received.back().index, 2u);  // the last frame is never dropped
+}
+
+TEST(OffscreenWindow, EveryFrameIsDeliveredOrCountedAsDropped)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    cw::OffscreenWindowOptions options;
+    options.size      = {64.0f, 32.0f};
+    options.frames    = cw::OffscreenWindowOptions::Frames::manual;
+    options.ring_size = 2;
+    auto controller = cw::OffscreenWindow::create(options, device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+
+    // A consumer that never polls: only the frames' own start-of-frame polls
+    // free the slots, so some frames may be dropped, never waited for.
+    size_t delivered = 0;
+    window->on_pixels = [&](const cw::OffscreenPixels&) { ++delivered; };
+    for (int i = 0; i < 20; ++i) ASSERT_TRUE(window->renderFrame());
+    window->pollPixels(/*wait=*/true);
+    EXPECT_EQ(delivered + window->droppedFrames(), 20u);
+    EXPECT_GE(delivered, 2u);
+}
+
+TEST(OffscreenWindow, PixelsFollowAResize)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeWindow(device, 2.0f);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    ASSERT_NE(window, nullptr);
+    window->setRootRenderBox(std::make_shared<TopHalfBox>());
+    std::vector<Received> received;
+    window->on_pixels = [&](const cw::OffscreenPixels& p) {
+        received.push_back({p.index, p.width, p.height, p.bytes_per_row,
+                            pixelAt(p, 4, 4), pixelAt(p, p.width - 4, 4), pixelAt(p, 4, p.height - 4)});
+    };
+    ASSERT_TRUE(window->renderFrame());
+    controller->setSize({100.0f, 50.0f});
+    ASSERT_TRUE(window->renderFrame());
+    window->pollPixels(/*wait=*/true);
+    ASSERT_EQ(received.size(), 2u);
+    EXPECT_EQ(received[0].width, 128u);
+    EXPECT_EQ(received[0].height, 64u);
+    EXPECT_EQ(received[1].width, 200u);
+    EXPECT_EQ(received[1].height, 100u);
+    EXPECT_GT(received[1].top_left.r, 240);
+    EXPECT_GT(received[1].top_right.b, 240);  // white quarter reaches the new right edge
+    EXPECT_LT(received[1].bottom.a, 15);
+}
