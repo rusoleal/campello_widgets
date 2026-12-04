@@ -92,3 +92,18 @@ TEST(WidgetTesterGpu, ImagesFollowInput)
     ASSERT_TRUE(after.has_value());
     EXPECT_TRUE(near(after->at(20, 20), 0, 0, 255));
 }
+
+// A tester that drew on the GPU leaves no dangling backend behind: the next
+// one lays out text without it (it used to call into the deleted backend).
+TEST(WidgetTesterGpu, TheNextTesterLaysOutTextAfterOneRendered)
+{
+    {
+        cwt::WidgetTester tester({64.0f, 32.0f});
+        tester.pumpWidget(cw::Align::create(cw::Alignment::topLeft(), std::make_shared<cw::Text>("drawn")));
+        if (!tester.renderToImage()) GTEST_SKIP() << "no GPU device or draw backend";
+    }
+    cwt::WidgetTester next({64.0f, 32.0f});
+    next.pumpWidget(cw::Align::create(cw::Alignment::topLeft(), std::make_shared<cw::Text>("measured")));
+    EXPECT_NE(next.findText("measured"), nullptr);
+    EXPECT_EQ(cw::RenderObject::activeBackend(), nullptr);
+}

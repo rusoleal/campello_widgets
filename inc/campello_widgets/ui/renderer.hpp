@@ -309,6 +309,7 @@ namespace systems::leal::campello_widgets
          */
         void setDrawBackend(std::unique_ptr<IDrawBackend> backend) noexcept
         {
+            RenderObject::clearActiveBackend(draw_backend_.get());
             draw_backend_ = std::move(backend);
         }
 

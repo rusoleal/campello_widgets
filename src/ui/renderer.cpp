@@ -146,6 +146,9 @@ namespace systems::leal::campello_widgets
 
         if (detail::currentRenderer().load(std::memory_order_acquire) == this)
             detail::currentRenderer().store(nullptr, std::memory_order_release);
+        // Layout set RenderObject's active backend to ours; don't leave it
+        // pointing at a deleted backend (text layout calls through it).
+        RenderObject::clearActiveBackend(draw_backend_.get());
     }
 
     // ------------------------------------------------------------------
@@ -709,7 +712,7 @@ namespace systems::leal::campello_widgets
         root_->layout(screen_constraints);
         // Note: We don't clear the backend here because it's needed for text
         // measurement during hit testing (e.g., TextField cursor positioning).
-        // The backend pointer remains valid for the lifetime of the Renderer.
+        // ~Renderer() and setDrawBackend() clear it.
     }
 
     DrawList Renderer::generateDrawList(float viewport_width, float viewport_height)
@@ -730,7 +733,7 @@ namespace systems::leal::campello_widgets
         root_->paint(ctx, paint_origin);
         // Note: We don't clear the backend here because it's needed for text
         // measurement during hit testing (e.g., TextField cursor positioning).
-        // The backend pointer remains valid for the lifetime of the Renderer.
+        // ~Renderer() and setDrawBackend() clear it.
 
         // Debug overlays below position themselves using plain arithmetic
         // against the viewport size (e.g. "bottom-left corner"), so — unlike

@@ -319,6 +319,20 @@ namespace systems::leal::campello_widgets
             s_active_backend_.store(backend, std::memory_order_relaxed);
         }
 
+        /**
+         * @brief Clears the active backend if it is still `backend`.
+         *
+         * The active backend is a raw pointer: whoever owns a backend
+         * (Renderer) calls this before destroying or replacing it, so nothing
+         * measures text through a deleted backend afterwards. Leaves another
+         * renderer's backend in place.
+         */
+        static void clearActiveBackend(const IDrawBackend* backend) noexcept
+        {
+            IDrawBackend* expected = const_cast<IDrawBackend*>(backend);
+            s_active_backend_.compare_exchange_strong(expected, nullptr, std::memory_order_relaxed);
+        }
+
         /** @brief Returns the draw backend set for the current layout pass, or nullptr. */
         static IDrawBackend* activeBackend() noexcept { return s_active_backend_.load(std::memory_order_relaxed); }
 
