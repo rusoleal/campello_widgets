@@ -11,6 +11,8 @@
 #import <campello_widgets/ui/render_box.hpp>
 #import <campello_widgets/ui/pointer_dispatcher.hpp>
 #import <campello_widgets/ui/color.hpp>
+#import <campello_widgets/ui/displays.hpp>
+#import <campello_widgets/macos/platform_windowing.hpp>
 
 #import <campello_gpu/device.hpp>
 #import <campello_gpu/surface.hpp>
@@ -105,10 +107,25 @@ namespace
                                                           screen_h - options.position->y)];
                 positioned_ = true;
             }
+
+            // On a chosen display, and/or covering it.
+            keep_awake_ = options.keep_display_awake;
+            if (!popup)
+            {
+                NSScreen* screen = campelloScreenForDisplayId(options.display);
+                if (options.full_screen)
+                    enterFullScreen(screen ?: NSScreen.mainScreen);
+                else if (screen)
+                    placeOn(screen, options.position);
+            }
+            last_display_ = displayId();
+            displays_subscription_ = Widgets::Displays::subscribe([this] { screenChanged(); });
         }
 
         ~MacPlatformWindow() override
         {
+            Widgets::Displays::unsubscribe(displays_subscription_);
+            if (awake_held_) campelloKeepDisplayAwake(false);
             bridge_.owner = nullptr;      // late AppKit callbacks become no-ops
             teardownRenderer();
             view_->setFrameRequestCallback(nullptr);
@@ -161,11 +178,64 @@ namespace
             const NSSize size = mtk_.bounds.size;
             m.logical_size       = Widgets::Size{(float)size.width, (float)size.height};
             m.device_pixel_ratio = (float)window_.backingScaleFactor;
+            // Covering a display with a camera housing: keep content clear of it.
+            if (full_screen_ && window_.screen)
+            {
+                if (@available(macOS 12.0, *))
+                {
+                    const NSEdgeInsets inset = window_.screen.safeAreaInsets;
+                    m.padding = Widgets::EdgeInsets{(float)inset.left, (float)inset.top,
+                                                    (float)inset.right, (float)inset.bottom};
+                }
+            }
             return m;
+        }
+
+        void setFullScreen(bool full_screen, const std::string& display) override
+        {
+            NSScreen* target = campelloScreenForDisplayId(display);
+            if (!target) target = window_.screen ?: NSScreen.mainScreen;
+            if (full_screen)
+                enterFullScreen(target);
+            else if (full_screen_)
+                exitFullScreen(target);
+            else if (!display.empty() && target != window_.screen)
+                placeOn(target, std::nullopt);
+            screenChanged();
+        }
+
+        bool isFullScreen() const override { return full_screen_; }
+
+        std::string displayId() const override { return campelloDisplayIdForScreen(window_.screen); }
+
+        // The window moved to another screen, or screens changed (a display
+        // connected, disconnected or changed mode).
+        void screenChanged()
+        {
+            updateRefreshRate();
+            if (full_screen_)
+            {
+                // Still covering its display, whichever it is now.
+                NSScreen* screen = window_.screen ?: NSScreen.mainScreen;
+                if (screen && !NSEqualRects(window_.frame, screen.frame))
+                    [window_ setFrame:screen.frame display:YES];
+            }
+            const std::string now = displayId();
+            if (now != last_display_)
+            {
+                last_display_ = now;
+                auto callback = on_display_changed;
+                if (callback) callback();
+            }
         }
 
         void show() override
         {
+            if (keep_awake_ && !awake_held_)
+            {
+                campelloKeepDisplayAwake(true);
+                awake_held_ = true;
+            }
             if (!positioned_)
             {
                 if (parent_)
@@ -220,6 +290,72 @@ namespace
         }
 
     private:
+        /// Centred in `screen`'s work area, or at `position` from its top-left.
+        void placeOn(NSScreen* screen, std::optional<Widgets::Offset> position)
+        {
+            if (position)
+            {
+                const NSRect f = screen.frame;
+                [window_ setFrameTopLeftPoint:NSMakePoint(NSMinX(f) + position->x, NSMaxY(f) - position->y)];
+            }
+            else
+            {
+                const NSRect area = screen.visibleFrame;
+                const NSSize size = window_.frame.size;
+                [window_ setFrameOrigin:NSMakePoint(NSMidX(area) - size.width / 2,
+                                                    NSMidY(area) - size.height / 2)];
+            }
+            positioned_ = true;
+        }
+
+        /// A borderless window over the whole screen, above the menu bar and
+        /// the Dock, on every Space, out of the window cycle. Not AppKit's
+        /// full-screen mode (its own Space, an animation, a menu bar that
+        /// slides in).
+        void enterFullScreen(NSScreen* screen)
+        {
+            if (!screen) return;
+            if (!full_screen_)
+            {
+                restore_frame_      = window_.frame;
+                restore_style_      = window_.styleMask;
+                restore_level_      = window_.level;
+                restore_behavior_   = window_.collectionBehavior;
+                restore_accepts_key_ = window_.acceptsKey;
+                restore_shadow_     = window_.hasShadow;
+            }
+            window_.styleMask          = NSWindowStyleMaskBorderless;
+            window_.acceptsKey         = YES;  // still takes keys
+            window_.level              = NSMainMenuWindowLevel + 1;
+            window_.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                         NSWindowCollectionBehaviorStationary |
+                                         NSWindowCollectionBehaviorIgnoresCycle |
+                                         NSWindowCollectionBehaviorFullScreenAuxiliary;
+            window_.hasShadow          = NO;
+            full_screen_ = true;
+            positioned_  = true;
+            [window_ setFrame:screen.frame display:YES];
+        }
+
+        void exitFullScreen(NSScreen* screen)
+        {
+            window_.styleMask          = restore_style_;
+            window_.level              = restore_level_;
+            window_.collectionBehavior = restore_behavior_;
+            window_.acceptsKey         = restore_accepts_key_;
+            window_.hasShadow          = restore_shadow_;
+            full_screen_ = false;
+            NSRect frame = restore_frame_;
+            if (screen && !NSIntersectsRect(frame, screen.frame))
+            {
+                // Back as it was, but on the display asked for.
+                const NSRect area = screen.visibleFrame;
+                frame.origin = NSMakePoint(NSMidX(area) - frame.size.width / 2,
+                                           NSMidY(area) - frame.size.height / 2);
+            }
+            [window_ setFrame:frame display:YES];
+        }
+
         static NSWindow* parentWindow(Widgets::PlatformWindow* parent)
         {
             if (auto* mac = dynamic_cast<MacPlatformWindow*>(parent)) return mac->window_;
@@ -250,6 +386,18 @@ namespace
         std::shared_ptr<Widgets::Renderer>  renderer_;
         std::shared_ptr<Widgets::RenderBox> root_;
         bool                                positioned_ = false;
+
+        bool                                full_screen_ = false;
+        NSRect                              restore_frame_{};
+        NSWindowStyleMask                   restore_style_ = 0;
+        NSWindowLevel                       restore_level_ = NSNormalWindowLevel;
+        NSWindowCollectionBehavior          restore_behavior_ = 0;
+        BOOL                                restore_accepts_key_ = NO;
+        BOOL                                restore_shadow_ = YES;
+        std::string                         last_display_;
+        uint64_t                            displays_subscription_ = 0;
+        bool                                keep_awake_ = false;
+        bool                                awake_held_ = false;
     };
 
     class MacPlatformWindowing final : public Widgets::PlatformWindowing
@@ -307,7 +455,7 @@ namespace
 - (void)windowDidChangeScreen:(NSNotification*)notification
 {
     (void)notification;
-    if (_owner) _owner->updateRefreshRate();
+    if (_owner) _owner->screenChanged();
 }
 
 - (void)windowDidResize:(NSNotification*)notification
@@ -328,4 +476,10 @@ std::unique_ptr<Widgets::PlatformWindowing>
 makeMacPlatformWindowing(std::shared_ptr<GPU::Device> device)
 {
     return std::make_unique<MacPlatformWindowing>(std::move(device));
+}
+
+std::unique_ptr<Widgets::PlatformWindowing>
+Widgets::createMacPlatformWindowing(std::shared_ptr<GPU::Device> device)
+{
+    return makeMacPlatformWindowing(std::move(device));
 }

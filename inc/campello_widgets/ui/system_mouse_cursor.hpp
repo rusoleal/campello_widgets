@@ -16,6 +16,7 @@ namespace systems::leal::campello_widgets
         forbidden,  ///< No-entry / not-allowed.
         resize_ns,  ///< North-south resize (vertical edges).
         resize_ew,  ///< East-west resize (horizontal edges).
+        none,       ///< Hidden (e.g. over a full-screen output or a video).
     };
 
     using CursorSetFn = std::function<void(SystemMouseCursor)>;

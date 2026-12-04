@@ -94,6 +94,9 @@ namespace systems::leal::campello_widgets
         controller->window_->on_metrics_changed = [weak] {
             if (auto self = weak.lock()) self->notify(Event::metrics_changed);
         };
+        controller->window_->on_display_changed = [weak] {
+            if (auto self = weak.lock(); self && self->on_display_changed) self->on_display_changed(*self);
+        };
         return controller;
     }
 
@@ -180,6 +183,21 @@ namespace systems::leal::campello_widgets
     void WindowController::requestClose()
     {
         if (window_) window_->requestClose();
+    }
+
+    void WindowController::setFullScreen(bool full_screen, const std::string& display)
+    {
+        if (window_) window_->setFullScreen(full_screen, display);
+    }
+
+    bool WindowController::isFullScreen() const
+    {
+        return window_ && window_->isFullScreen();
+    }
+
+    std::string WindowController::displayId() const
+    {
+        return window_ ? window_->displayId() : std::string{};
     }
 
     void WindowController::destroy()

@@ -139,6 +139,10 @@ if(BUILD_INTEGRATION_TESTS)
                 CAMPELLO_WIDGETS_SAMPLE_VIDEO="${CMAKE_CURRENT_SOURCE_DIR}/../examples/gallery/assets/sample_video.mp4")
             target_link_libraries(campello_widgets_integration_tests PRIVATE
                 "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+            # test_displays.mm checks the keep-awake power assertion.
+            set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/platform/test_displays.mm
+                PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+            target_link_libraries(campello_widgets_integration_tests PRIVATE "-framework IOKit")
         endif()
         if(EMSCRIPTEN)
             # A page run in a browser with real WebGPU, with campello_gpu's

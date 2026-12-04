@@ -179,7 +179,7 @@ Per platform:
 
 | Platform | How |
 |---|---|
-| macOS | `NSWindowStyleMaskBorderless` (with `canBecomeKeyWindow` YES, so it still takes keys: actors type on set outputs), frame = `NSScreen.frame`, level above the menu bar (`NSMainMenuWindowLevel + 1`), `collectionBehavior` `fullScreenAuxiliary`, `stationary`, `ignoresCycle`. If it covers the display with the menu bar and the app is active, `presentationOptions` hides the menu bar and Dock. On a display with a camera notch, `NSScreen.safeAreaInsets` becomes `WindowMetrics::padding`. |
+| macOS | `NSWindowStyleMaskBorderless` (with `canBecomeKeyWindow` YES, so it still takes keys: actors type on set outputs), frame = `NSScreen.frame`, level above the menu bar and the Dock (`NSMainMenuWindowLevel + 1`), `collectionBehavior` `canJoinAllSpaces`, `fullScreenAuxiliary`, `stationary`, `ignoresCycle`. The level alone covers the menu bar and Dock, so `presentationOptions` (app-wide, and only while the app is active) isn't needed. On a display with a camera notch, `NSScreen.safeAreaInsets` becomes `WindowMetrics::padding`. |
 | Windows | `WS_POPUP` (no `WS_EX_TOOLWINDOW`, so it can take focus), `SetWindowPos(HWND_TOP, monitor rect)` from `MONITORINFO::rcMonitor`, at that monitor's DPI (`WM_DPICHANGED`). Restoring brings back the previous style and rectangle. |
 | X11 | Map the window on the monitor, then `_NET_WM_STATE_FULLSCREEN`, with `_NET_WM_FULLSCREEN_MONITORS` naming that monitor (window managers otherwise pick one). |
 | Wayland | `xdg_toplevel_set_fullscreen(toplevel, wl_output)`: the compositor places it; clients can't position windows on Wayland, but can choose the output. Without full screen, `display` is a hint the compositor may ignore. |
@@ -257,6 +257,39 @@ XRandR is, so no hard dependency).
 - **Windows and Linux:** the same integration tests, run on those machines;
   CI builds them (Linux CI can run X11 ones under Xvfb with a window manager
   for `_NET_WM_STATE_FULLSCREEN`).
+
+## Implemented: macOS (branch `feat/displays`)
+
+- `Displays` (`inc/campello_widgets/ui/displays.hpp`, `src/ui/displays.cpp`):
+  the list, `find`, subscriptions and the test override are shared; each
+  platform provides `detail::platformDisplays()` and
+  `detail::platformWatchDisplays()` (`src/ui/displays_platform.hpp`), empty
+  stubs except on macOS. `detail::hardwareDisplayId()` builds the ids.
+- macOS (`src/macos/displays.mm`): `NSScreen.screens` (the menu-bar display
+  first) with CoreGraphics vendor, model, serial and unit numbers; changes
+  from `NSApplicationDidChangeScreenParametersNotification`, coalesced over
+  100 ms. `campelloKeepDisplayAwake()` holds one counted
+  `PreventUserIdleDisplaySleep` assertion.
+- Windows (`src/macos/platform_windowing.mm`): `display`, `full_screen`,
+  `setFullScreen()`, `displayId()`, `on_display_changed` and
+  `keep_display_awake` as above; a full-screen window re-covers its
+  display when the window moves to another screen or displays change.
+  `SystemMouseCursor::none` hides the cursor (balanced `[NSCursor hide]`).
+- `createMacPlatformWindowing()`: windows without `runApp()`, used by the
+  integration tests.
+- Tests: `Displays.*` (universal: list, subscriptions, ids, the
+  `WindowController` forwarding) and `MacDisplays.*` (integration, real
+  windows: the display list; a full-screen window on the last display, as
+  AppKit and the window server see it (on screen, above the menu-bar and
+  Dock layers, exactly over the display); leaving full screen restores the
+  frame, style and level; opening on a chosen display, inside its work
+  area; an unknown id; the keep-awake assertion held and released).
+  Verified on a machine with two identical displays (ViewSonic XG2405,
+  portrait), which report no serial number: their ids are
+  `mac:5a63-d39-u1` and `mac:5a63-d39-u2`, by unit.
+- Not checked yet, needing hardware or a running app: unplugging a display
+  under a full-screen window, a notched display's padding, and the hidden
+  cursor (tracked in `TODO.md`).
 
 ## Out of scope (later)
 

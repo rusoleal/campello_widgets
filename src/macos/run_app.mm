@@ -1230,6 +1230,16 @@ static float macosScreenRefreshHz(NSScreen* screen)
 
     // Register the macOS cursor handler
     Widgets::registerCursorHandler([](Widgets::SystemMouseCursor c) {
+        // Hidden: AppKit counts hide/unhide, so keep them balanced.
+        static bool hidden = false;
+        if (c == Widgets::SystemMouseCursor::none)
+        {
+            if (!hidden) [NSCursor hide];
+            hidden = true;
+            return;
+        }
+        if (hidden) [NSCursor unhide];
+        hidden = false;
         NSCursor* cursor = nil;
         switch (c) {
             case Widgets::SystemMouseCursor::pointer:

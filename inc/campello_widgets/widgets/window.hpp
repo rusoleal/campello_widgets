@@ -95,6 +95,10 @@ namespace systems::leal::campello_widgets
         void setSize(Size logical_size);
         void show();
         void requestClose();
+        /// See PlatformWindow::setFullScreen().
+        void        setFullScreen(bool full_screen, const std::string& display = {});
+        bool        isFullScreen() const;
+        std::string displayId() const;
 
         /// Closes the native window: the hosted widget subtree is unmounted
         /// first, then the window (renderer, surface, View) goes, then
@@ -108,6 +112,8 @@ namespace systems::leal::campello_widgets
         /// After destroy(): e.g. drop the controller and setState() so the
         /// Window widget leaves the tree.
         std::function<void()> on_destroyed;
+        /// The window is now on another display (PlatformWindow::on_display_changed).
+        std::function<void(WindowController&)> on_display_changed;
 
         // ------------------------------------------------------------------
         // For WindowElement

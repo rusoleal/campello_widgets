@@ -31,6 +31,7 @@ target_link_libraries(campello_widgets
         "-framework MetalKit"
         "-framework CoreText"
         "-framework CoreGraphics"
+        "-framework IOKit"
         "-framework Foundation"
         "-framework CFNetwork"
         "-framework CoreFoundation"

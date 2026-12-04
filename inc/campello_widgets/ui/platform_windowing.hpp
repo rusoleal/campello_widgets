@@ -66,6 +66,19 @@ namespace systems::leal::campello_widgets
         /// WindowController::create() returns nullptr. The user closing it
         /// can't be vetoed: on_close_requested runs after the fact.
         bool                    web_popup = false;
+
+        /// Open on this display (a DisplayInfo::id, see Displays): centred
+        /// in its work area, or at `position` relative to its top-left.
+        /// Empty, or a display that isn't connected: the platform's choice.
+        std::string             display;
+        /// Cover the whole display: no title bar or borders, above menu
+        /// bars, docks and task bars; the window takes the display's size.
+        /// Not the platform's own full-screen mode (no separate Space, no
+        /// mode change). See PlatformWindow::setFullScreen().
+        bool                    full_screen = false;
+        /// While the window shows, its display doesn't sleep and the
+        /// screensaver doesn't start.
+        bool                    keep_display_awake = false;
     };
 
     /// A window's current geometry, as the widget tree sees it (MediaQuery).
@@ -114,10 +127,27 @@ namespace systems::leal::campello_widgets
         /// fires on_close_requested (it does not destroy the window itself).
         virtual void requestClose() = 0;
 
+        /// Puts the window on `display` (a DisplayInfo::id; empty: the one
+        /// it is on) covering it, or, with `full_screen` false, restores it
+        /// as it was before, on that display. If the display goes away the
+        /// window stays full screen on the one the system moves it to, and
+        /// on_display_changed runs. Platforms without it ignore the call.
+        virtual void        setFullScreen(bool full_screen, const std::string& display = {})
+        {
+            (void)full_screen;
+            (void)display;
+        }
+        virtual bool        isFullScreen() const { return false; }
+        /// The display the window is (mostly) on, or empty if unknown.
+        virtual std::string displayId() const { return {}; }
+
         /// The user (or requestClose()) asked to close the window.
         std::function<void()> on_close_requested;
         /// Size, device pixel ratio or safe-area insets changed.
         std::function<void()> on_metrics_changed;
+        /// The window is now on another display (moved by the user, or by
+        /// the system when its display was disconnected).
+        std::function<void()> on_display_changed;
     };
 
     /**

@@ -1934,6 +1934,28 @@ and Android.**
 
 ## Backlog / Future
 
+- [ ] **Displays and full-screen windows on Windows and Linux**
+      (`FULLSCREEN_DISPLAYS_PROPOSAL.md`; macOS done in `feat/displays`).
+      Each platform: `detail::platformDisplays()` / `platformWatchDisplays()`
+      (today empty stubs in `src/ui/displays.cpp`), `WindowOptions::display`
+      and `full_screen`, `PlatformWindow::setFullScreen()` / `displayId()` /
+      `on_display_changed`, `keep_display_awake`, and
+      `SystemMouseCursor::none` (falls back to the arrow today). Windows:
+      `QueryDisplayConfig` ids, `WS_POPUP` over `rcMonitor`,
+      `PowerSetRequest`. X11: XRandR monitors + EDID,
+      `_NET_WM_STATE_FULLSCREEN` with `_NET_WM_FULLSCREEN_MONITORS`, Xss.
+      Wayland: `wl_output` v4 names, `xdg_toplevel_set_fullscreen`,
+      `zwp_idle_inhibit_manager_v1`. Port `tests/platform/test_displays.mm`.
+      Later: iOS (`external_display` windows in `Displays`), Android
+      (`Presentation`), web (Fullscreen + Window Management APIs).
+
+- [ ] **macOS displays: hand checks with hardware.** Unplugging a display
+      under a full-screen window (it should follow to the remaining display
+      and fire `on_display_changed`); a display with a camera housing
+      (`WindowMetrics::padding`); `SystemMouseCursor::none` over a
+      full-screen window (its handler is registered by `runApp()`, so the
+      integration tests can't reach it).
+
 - [ ] **Direct3D 12: verify scaled text** (`feat/text-canvas-scale`, see
       `OFFSCREEN_OUTPUTS_PROPOSAL.md` item 1). The D3D backend got the same
       one-line `quad_scale` change as Metal and Vulkan but was not compiled

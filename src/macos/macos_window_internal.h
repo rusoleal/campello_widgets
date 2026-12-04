@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 
 namespace systems::leal::campello_gpu
 {
@@ -75,3 +76,10 @@ CampelloWindow* campelloWindowForView(const systems::leal::campello_widgets::Vie
 
 /// The display's refresh rate (60 if unknown).
 float campelloScreenRefreshHz(NSScreen* screen);
+
+/// Displays (displays.mm): a screen's DisplayInfo::id, and back (nil if no
+/// connected screen has it).
+std::string campelloDisplayIdForScreen(NSScreen* screen);
+NSScreen*   campelloScreenForDisplayId(const std::string& id);
+/// Counted: the display stays awake while any holder keeps it.
+void        campelloKeepDisplayAwake(bool keep);
