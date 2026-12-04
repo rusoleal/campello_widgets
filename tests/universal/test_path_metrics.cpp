@@ -237,3 +237,33 @@ TEST(PathMetrics, RoundedRectHasRoundCorners)
     EXPECT_NEAR(corner->position.x, 90.0f + 10.0f * std::cos(kPi / 4.0f), 1e-3f);
     EXPECT_NEAR(corner->position.y, 10.0f - 10.0f * std::sin(kPi / 4.0f), 1e-3f);
 }
+
+#include "gpu/path_tessellation.hpp"
+
+TEST(PathFlattening, CurvesStayWithinATenthOfAPixel)
+{
+    // A strong S curve: every flattened chord's midpoint lies within the
+    // tolerance (0.1 logical px) of the true curve, measured with metrics.
+    cw::Path p;
+    p.moveTo(30, 220);
+    p.cubicTo(120, 150, 220, 290, 330, 220);
+    p.quadTo(400, 100, 470, 220);
+    const auto contours = cw::buildPathContours(p);
+    ASSERT_EQ(contours.size(), 1u);
+    const auto& pts = contours[0];
+    ASSERT_GT(pts.size(), 30u);
+
+    // Distance from a point to the curve: dense samples along the metric.
+    const auto metric = cw::computeMetrics(p).at(0);
+    std::vector<cw::Offset> dense;
+    for (float d = 0.0f; d <= metric.length(); d += 0.05f) dense.push_back(metric.getTangentForOffset(d)->position);
+    float worst = 0.0f;
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i)
+    {
+        const cw::Offset mid{(pts[i].x + pts[i + 1].x) * 0.5f, (pts[i].y + pts[i + 1].y) * 0.5f};
+        float best = 1e9f;
+        for (const auto& q : dense) best = std::min(best, std::hypot(q.x - mid.x, q.y - mid.y));
+        worst = std::max(worst, best);
+    }
+    EXPECT_LT(worst, 0.12f);
+}

@@ -1086,11 +1086,27 @@ namespace systems::leal::campello_widgets
         // IDrawBackend::drawTextTexture(), and marks the entry used on the
         // current frame.
         void drawCachedText(
-            const DrawTextCmd&                                 cmd,
-            const Matrix4&                                     transform,
-            const Rect&                                        clip,
+            const DrawTextCmd&               cmd,
+            const Matrix4&                   transform,
+            const Rect&                      clip,
+            campello_gpu::RenderPassEncoder& encoder);
+
+        // A blurred fill of a path with several contours: the fill with its
+        // holes (applyPathFillWinding()'s stencil fill) into a texture, then
+        // blurred with applyMaskFilterBlur().
+        void applyBlurredPathFill(
+            const std::vector<std::vector<Offset>>&            contours,
+            const DrawPathCmd&                                  cmd,
             std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
-            float                                              dpr);
+            std::shared_ptr<campello_gpu::TextureView>         target_view,
+            float viewport_width,
+            float viewport_height,
+            float dpr,
+            const Matrix4& transform,
+            const Rect&    clip,
+            const void*    replay_region_id,
+            uint64_t       replay_incarnation_id,
+            size_t         replay_bracket_index);
 
         // Incremented once per rasterFrame() call; drives the eviction
         // sweeps above (mirrors D3DDrawBackend::OffscreenTexturePool's

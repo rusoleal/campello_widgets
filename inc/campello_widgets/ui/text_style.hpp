@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <campello_widgets/ui/color.hpp>
+#include <campello_widgets/ui/shadow.hpp>
 
 namespace systems::leal::campello_widgets
 {
@@ -139,7 +140,13 @@ namespace systems::leal::campello_widgets
         std::optional<Color> decoration_color;
         /** @brief Decoration thickness as a multiple of the font's default (font_size / 14). */
         float decoration_thickness = 1.0f;
-
+        /**
+         * @brief Blurred copies drawn under the text (Flutter's
+         * `TextStyle.shadows`), in order. A glow: `{color, {0, 0}, radius}`.
+         * Drawn by `Canvas::drawText()`, so by Paragraph, RichText and Text;
+         * not under decorations yet.
+         */
+        std::vector<Shadow> shadows;
 
         bool operator==(const TextStyle&) const noexcept = default;
 
@@ -155,6 +162,7 @@ namespace systems::leal::campello_widgets
         TextStyle& withHeight(float h) { height = h; return *this; }
         TextStyle& withFontFeature(FontFeature f) { font_features.push_back(std::move(f)); return *this; }
         TextStyle& withDecoration(TextDecoration d) { decoration = d; return *this; }
+        TextStyle& withShadow(Shadow s) { shadows.push_back(s); return *this; }
 
         /**
          * @brief Merges another style into this one, keeping non-default values.
@@ -177,6 +185,7 @@ namespace systems::leal::campello_widgets
             if (child.decoration != TextDecoration::none) result.decoration = child.decoration;
             if (child.decoration_color) result.decoration_color = child.decoration_color;
             if (child.decoration_thickness != 1.0f) result.decoration_thickness = child.decoration_thickness;
+            if (!child.shadows.empty()) result.shadows = child.shadows;
             return result;
         }
     };

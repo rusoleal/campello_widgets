@@ -220,6 +220,7 @@
 
 // Phase 13 — Decoration
 #include <campello_widgets/ui/box_shadow.hpp>
+#include <campello_widgets/ui/shadow.hpp>
 #include <campello_widgets/ui/box_gradient.hpp>
 #include <campello_widgets/ui/box_border.hpp>
 #include <campello_widgets/ui/box_decoration.hpp>

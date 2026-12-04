@@ -28,15 +28,26 @@ bool pointInTriangle(const PathTessVertex& p, const PathTessVertex& a,
 
 } // namespace
 
+// Curves are flattened in logical pixels, before any canvas scale or device
+// pixel ratio: this tolerance keeps the error under a quarter of a device
+// pixel up to 2.5x scale. Segment counts come from Wang's formula, the
+// bound on how far a Bézier strays from its chords:
+// n = sqrt(d(d-1)/8 * max|P[i] - 2P[i+1] + P[i+2]| / tol).
+constexpr float kFlattenTolerance = 0.1f;
+
+static int wangSegments(float degree_factor, float max_second_difference)
+{
+    const float n = std::ceil(std::sqrt(degree_factor * max_second_difference / kFlattenTolerance));
+    if (!(n >= 1.0f)) return 1;
+    return std::min(static_cast<int>(n), 256);
+}
+
 void flattenQuadBezier(const Offset& p0, const Offset& cp, const Offset& p1,
                        std::vector<PathTessVertex>& out)
 {
-    const float tol = 0.25f;
-    float dx = p0.x - 2.0f * cp.x + p1.x;
-    float dy = p0.y - 2.0f * cp.y + p1.y;
-    float len = std::sqrt(dx * dx + dy * dy);
-    int segments = std::max(1, static_cast<int>(std::ceil(std::sqrt(len / tol))));
-    segments = std::min(segments, 64);
+    const float dx = p0.x - 2.0f * cp.x + p1.x;
+    const float dy = p0.y - 2.0f * cp.y + p1.y;
+    const int segments = wangSegments(2.0f / 8.0f, std::sqrt(dx * dx + dy * dy));
     for (int i = 1; i <= segments; ++i)
     {
         float t = static_cast<float>(i) / static_cast<float>(segments);
@@ -50,14 +61,10 @@ void flattenQuadBezier(const Offset& p0, const Offset& cp, const Offset& p1,
 void flattenCubicBezier(const Offset& p0, const Offset& cp1, const Offset& cp2,
                         const Offset& p3, std::vector<PathTessVertex>& out)
 {
-    const float tol = 0.25f;
-    float dx = p3.x - p0.x;
-    float dy = p3.y - p0.y;
-    float chord = std::sqrt(dx * dx + dy * dy) + 0.0001f;
-    float d1 = std::abs((cp1.x - p0.x) * dy - (cp1.y - p0.y) * dx);
-    float d2 = std::abs((cp2.x - p0.x) * dy - (cp2.y - p0.y) * dx);
-    float flat = std::max(d1, d2) / chord;
-    int segments = std::max(1, std::min(64, static_cast<int>(std::ceil(std::sqrt(flat / tol)))));
+    const float ax = p0.x - 2.0f * cp1.x + cp2.x, ay = p0.y - 2.0f * cp1.y + cp2.y;
+    const float bx = cp1.x - 2.0f * cp2.x + p3.x, by = cp1.y - 2.0f * cp2.y + p3.y;
+    const float second = std::max(std::sqrt(ax * ax + ay * ay), std::sqrt(bx * bx + by * by));
+    const int segments = wangSegments(6.0f / 8.0f, second);
     for (int i = 1; i <= segments; ++i)
     {
         float t = static_cast<float>(i) / static_cast<float>(segments);

@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/renderer.hpp>
+#include <campello_widgets/ui/text_system.hpp>
 #include <campello_widgets/ui/gesture_constants.hpp>
 #include <campello_widgets/ui/raster_thread.hpp>
 #include <campello_gpu/surface.hpp>
@@ -44,6 +45,19 @@ namespace GPU = systems::leal::campello_gpu;
 
 namespace systems::leal::campello_widgets
 {
+    // A shape's local bounds grown to cover its stroke: half the stroke
+    // width, times `join_factor` for corners (a miter reaches further).
+    static Rect outsetBy(const Rect& r, float d)
+    {
+        return Rect::fromLTWH(r.x - d, r.y - d, r.width + 2.0f * d, r.height + 2.0f * d);
+    }
+
+    static Rect outsetForStroke(const Rect& r, const Paint& paint, float join_factor)
+    {
+        if (paint.style != PaintStyle::stroke) return r;
+        return outsetBy(r, paint.stroke_width * 0.5f * join_factor);
+    }
+
     namespace
     {
         // Mirrors the Gaussian kernel radius the blur shader actually uses
@@ -1039,15 +1053,49 @@ namespace systems::leal::campello_widgets
                     return {std::get<0>(top), std::get<1>(top), std::get<2>(top)++};
                 };
 
-                if constexpr (std::is_same_v<T, DrawRectCmd>)
+                // Paint::mask_blur_sigma on any shape: draw it blurred
+                // through applyMaskFilterBlur() (its local `bounds` must
+                // cover everything it draws, stroke included), else as is.
+                using DrawFn = std::function<void(const Matrix4&, const Rect&, GPU::RenderPassEncoder&)>;
+                auto blurredOr = [&](TypeStats& stats, const Paint& paint, const Rect& bounds, const DrawFn& draw)
                 {
-                    if (c.paint.mask_blur_sigma.has_value())
+                    if (paint.mask_blur_sigma.has_value() && *paint.mask_blur_sigma > 0.0f)
                     {
                         auto [rid, rinc, ridx] = currentReplayKey();
-                        timeDraw(rect_stats, [&] {
-                            applyMaskFilterBlur(c.rect, *c.paint.mask_blur_sigma,
+                        timeDraw(stats, [&] {
+                            applyMaskFilterBlur(bounds, *paint.mask_blur_sigma, draw,
+                                rpe, target_view, viewport_width, viewport_height, dpr,
+                                current_transform, current_clip, rid, rinc, ridx);
+                        });
+                    }
+                    else
+                    {
+                        timeDraw(stats, [&] { draw(current_transform, current_clip, *rpe); });
+                    }
+                };
+
+                if constexpr (std::is_same_v<T, DrawRectCmd>)
+                {
+                    blurredOr(rect_stats, c.paint, outsetForStroke(c.rect, c.paint, 1.4143f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawRect(c, t, cl, enc);
+                        });
+                }
+                else if constexpr (std::is_same_v<T, DrawTextCmd>)
+                {
+                    if (c.blur_sigma > 0.0f)
+                    {
+                        // A text shadow (TextStyle::shadows, see Canvas::drawText).
+                        const TextMetrics m = TextSystem::instance().measure(c.span);
+                        // Glyphs can overhang their advance box a little.
+                        const float slack = c.span.style.font_size * 0.25f + 1.0f;
+                        const Rect bounds = Rect::fromLTWH(c.origin.x - slack, c.origin.y - slack,
+                                                           m.width + 2.0f * slack, m.height() + 2.0f * slack);
+                        auto [rid, rinc, ridx] = currentReplayKey();
+                        timeDraw(text_stats, [&] {
+                            applyMaskFilterBlur(bounds, c.blur_sigma,
                                 [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
-                                    draw_backend_->drawRect(c, t, cl, enc);
+                                    drawCachedText(c, t, cl, enc);
                                 },
                                 rpe, target_view, viewport_width, viewport_height, dpr,
                                 current_transform, current_clip, rid, rinc, ridx);
@@ -1055,12 +1103,8 @@ namespace systems::leal::campello_widgets
                     }
                     else
                     {
-                        timeDraw(rect_stats, [&] { draw_backend_->drawRect(c, current_transform, current_clip, *rpe); });
+                        timeDraw(text_stats, [&] { drawCachedText(c, current_transform, current_clip, *rpe); });
                     }
-                }
-                else if constexpr (std::is_same_v<T, DrawTextCmd>)
-                {
-                    timeDraw(text_stats, [&] { drawCachedText(c, current_transform, current_clip, rpe, dpr); });
                 }
                 else if constexpr (std::is_same_v<T, DrawImageCmd>)
                 {
@@ -1072,77 +1116,61 @@ namespace systems::leal::campello_widgets
                 }
                 else if constexpr (std::is_same_v<T, DrawCircleCmd>)
                 {
-                    if (c.paint.mask_blur_sigma.has_value())
-                    {
-                        const Rect bounds{c.center.x - c.radius, c.center.y - c.radius,
-                                          c.radius * 2.0f, c.radius * 2.0f};
-                        auto [rid, rinc, ridx] = currentReplayKey();
-                        timeDraw(circle_stats, [&] {
-                            applyMaskFilterBlur(bounds, *c.paint.mask_blur_sigma,
-                                [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
-                                    draw_backend_->drawCircle(c, t, cl, enc);
-                                },
-                                rpe, target_view, viewport_width, viewport_height, dpr,
-                                current_transform, current_clip, rid, rinc, ridx);
+                    const Rect bounds{c.center.x - c.radius, c.center.y - c.radius, c.radius * 2.0f, c.radius * 2.0f};
+                    blurredOr(circle_stats, c.paint, outsetForStroke(bounds, c.paint, 1.0f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawCircle(c, t, cl, enc);
                         });
-                    }
-                    else
-                    {
-                        timeDraw(circle_stats, [&] { draw_backend_->drawCircle(c, current_transform, current_clip, *rpe); });
-                    }
                 }
                 else if constexpr (std::is_same_v<T, DrawOvalCmd>)
                 {
-                    if (c.paint.mask_blur_sigma.has_value())
-                    {
-                        auto [rid, rinc, ridx] = currentReplayKey();
-                        timeDraw(oval_stats, [&] {
-                            applyMaskFilterBlur(c.rect, *c.paint.mask_blur_sigma,
-                                [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
-                                    draw_backend_->drawOval(c, t, cl, enc);
-                                },
-                                rpe, target_view, viewport_width, viewport_height, dpr,
-                                current_transform, current_clip, rid, rinc, ridx);
+                    blurredOr(oval_stats, c.paint, outsetForStroke(c.rect, c.paint, 1.0f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawOval(c, t, cl, enc);
                         });
-                    }
-                    else
-                    {
-                        timeDraw(oval_stats, [&] { draw_backend_->drawOval(c, current_transform, current_clip, *rpe); });
-                    }
                 }
                 else if constexpr (std::is_same_v<T, DrawRRectCmd>)
                 {
-                    if (c.paint.mask_blur_sigma.has_value())
-                    {
-                        auto [rid, rinc, ridx] = currentReplayKey();
-                        timeDraw(rrect_stats, [&] {
-                            applyMaskFilterBlur(c.rrect.rect, *c.paint.mask_blur_sigma,
-                                [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
-                                    draw_backend_->drawRRect(c, t, cl, enc);
-                                },
-                                rpe, target_view, viewport_width, viewport_height, dpr,
-                                current_transform, current_clip, rid, rinc, ridx);
+                    blurredOr(rrect_stats, c.paint, outsetForStroke(c.rrect.rect, c.paint, 1.4143f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawRRect(c, t, cl, enc);
                         });
-                    }
-                    else
-                    {
-                        timeDraw(rrect_stats, [&] { draw_backend_->drawRRect(c, current_transform, current_clip, *rpe); });
-                    }
                 }
                 else if constexpr (std::is_same_v<T, DrawLineCmd>)
                 {
-                    timeDraw(line_stats, [&] { draw_backend_->drawLine(c, current_transform, current_clip, *rpe); });
+                    // Lines are always stroked; a square cap reaches a corner's diagonal.
+                    const Rect span = Rect::fromLTRB(std::min(c.p1.x, c.p2.x), std::min(c.p1.y, c.p2.y),
+                                                     std::max(c.p1.x, c.p2.x), std::max(c.p1.y, c.p2.y));
+                    blurredOr(line_stats, c.paint, outsetBy(span, c.paint.stroke_width * 0.5f * 1.4143f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawLine(c, t, cl, enc);
+                        });
                 }
                 else if constexpr (std::is_same_v<T, DrawPointsCmd>)
                 {
-                    timeDraw(line_stats, [&] { draw_backend_->drawPoints(c, current_transform, current_clip, *rpe); });
+                    if (c.points.empty()) return;
+                    float l = c.points[0].x, t0 = c.points[0].y, r = l, b = t0;
+                    for (const auto& pt : c.points)
+                    {
+                        l = std::min(l, pt.x); r = std::max(r, pt.x);
+                        t0 = std::min(t0, pt.y); b = std::max(b, pt.y);
+                    }
+                    blurredOr(line_stats, c.paint,
+                        outsetBy(Rect::fromLTRB(l, t0, r, b), c.paint.stroke_width * 0.5f * 1.4143f + 1.0f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawPoints(c, t, cl, enc);
+                        });
                 }
                 else if constexpr (std::is_same_v<T, DrawArcCmd>)
                 {
-                    timeDraw(circle_stats, [&] { draw_backend_->drawArc(c, current_transform, current_clip, *rpe); });
+                    blurredOr(circle_stats, c.paint, outsetForStroke(c.rect, c.paint, 1.4143f),
+                        [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                            draw_backend_->drawArc(c, t, cl, enc);
+                        });
                 }
                 else if constexpr (std::is_same_v<T, DrawPathCmd>)
                 {
+                    const bool blurred = c.paint.mask_blur_sigma.has_value() && *c.paint.mask_blur_sigma > 0.0f;
                     // fillType only matters when contours can interact --
                     // see applyPathFillWinding()'s doc comment. A single
                     // contour renders identically either way, so leave the
@@ -1163,16 +1191,34 @@ namespace systems::leal::campello_widgets
                                 contours.push_back(std::move(pts));
                             }
                             auto [rid, rinc, ridx] = currentReplayKey();
-                            timeDraw(circle_stats, [&] {
-                                applyPathFillWinding(contours, c.path.fillType(), c.paint.color,
-                                    rpe, target_view, viewport_width, viewport_height, dpr,
-                                    current_transform, current_clip, c, rid, rinc, ridx);
-                            });
+                            if (blurred)
+                            {
+                                timeDraw(circle_stats, [&] {
+                                    applyBlurredPathFill(contours, c, rpe, target_view, viewport_width,
+                                        viewport_height, dpr, current_transform, current_clip, rid, rinc, ridx);
+                                });
+                            }
+                            else
+                            {
+                                timeDraw(circle_stats, [&] {
+                                    applyPathFillWinding(contours, c.path.fillType(), c.paint.color,
+                                        rpe, target_view, viewport_width, viewport_height, dpr,
+                                        current_transform, current_clip, c, rid, rinc, ridx);
+                                });
+                            }
                             routed_through_fill_winding = true;
                         }
                     }
                     if (!routed_through_fill_winding)
-                        timeDraw(circle_stats, [&] { draw_backend_->drawPath(c, current_transform, current_clip, *rpe); });
+                    {
+                        // A miter join can reach miter_limit half-widths out.
+                        const float miter = c.paint.stroke_join == StrokeJoin::miter
+                            ? std::max(1.4143f, c.paint.stroke_miter_limit) : 1.4143f;
+                        blurredOr(circle_stats, c.paint, outsetForStroke(c.path.getBounds(), c.paint, miter),
+                            [&](const Matrix4& t, const Rect& cl, GPU::RenderPassEncoder& enc) {
+                                draw_backend_->drawPath(c, t, cl, enc);
+                            });
+                    }
                 }
                 else if constexpr (std::is_same_v<T, DrawVerticesCmd>)
                 {
@@ -1728,6 +1774,95 @@ namespace systems::leal::campello_widgets
         }
     }
 
+    // The fill of a multi-contour path as triangles for renderPathFillWinding():
+    // every contour ear-clipped (triangulateContour()), shifted so `bounds`'
+    // top-left lands at (0,0) and scaled by dpr -- the backend draws them
+    // straight into physical-pixel texture space. Empty if nothing to draw.
+    static std::vector<Offset> fillTriangles(const std::vector<std::vector<Offset>>& contours, float dpr,
+                                             Rect& bounds, uint32_t& tw, uint32_t& th)
+    {
+        float min_x =  std::numeric_limits<float>::max(), max_x = -std::numeric_limits<float>::max();
+        float min_y =  std::numeric_limits<float>::max(), max_y = -std::numeric_limits<float>::max();
+        for (const auto& contour : contours)
+            for (const auto& p : contour)
+            {
+                min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
+                min_y = std::min(min_y, p.y); max_y = std::max(max_y, p.y);
+            }
+        bounds = Rect::fromLTRB(min_x, min_y, max_x, max_y);
+        if (!std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
+            bounds.width <= 0.0f || bounds.height <= 0.0f)
+            return {};
+        tw = static_cast<uint32_t>(std::ceil(bounds.width  * dpr));
+        th = static_cast<uint32_t>(std::ceil(bounds.height * dpr));
+        if (tw == 0 || th == 0) return {};
+
+        std::vector<Offset> triangles;
+        for (const auto& contour : contours)
+        {
+            PathContour tess_contour;
+            tess_contour.reserve(contour.size());
+            for (const auto& p : contour) tess_contour.push_back({p.x, p.y});
+
+            std::vector<PathTessVertex> tris;
+            triangulateContour(tess_contour, tris);
+            for (const auto& v : tris)
+                triangles.push_back({(v.x - bounds.x) * dpr, (v.y - bounds.y) * dpr});
+        }
+        return triangles;
+    }
+
+    void Renderer::applyBlurredPathFill(
+        const std::vector<std::vector<Offset>>&            contours,
+        const DrawPathCmd&                                  cmd,
+        std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
+        std::shared_ptr<campello_gpu::TextureView>         target_view,
+        float viewport_width,
+        float viewport_height,
+        float dpr,
+        const Matrix4& transform,
+        const Rect&    clip,
+        const void*    replay_region_id,
+        uint64_t       replay_incarnation_id,
+        size_t         replay_bracket_index)
+    {
+        if (!draw_backend_ || !frame_encoder_) return;
+        const float sigma = cmd.paint.mask_blur_sigma.value_or(0.0f);
+        Rect bounds;
+        uint32_t tw = 0, th = 0;
+        const std::vector<Offset> triangles = fillTriangles(contours, dpr, bounds, tw, th);
+        if (triangles.empty()) return;
+
+        // Cached blur from an identical replay: nothing to fill first.
+        const bool cached = replay_region_id != nullptr &&
+            mask_blur_gpu_cache_.count({replay_region_id, replay_incarnation_id, replay_bracket_index}) > 0;
+
+        // The fill with its holes (fill type) into a texture, then that
+        // texture blurred like any shape.
+        std::shared_ptr<campello_gpu::Texture> fill;
+        if (!cached)
+        {
+            rpe->end();
+            fill = draw_backend_->renderPathFillWinding(triangles, cmd.path.fillType(), cmd.paint.color, tw, th,
+                                                        *frame_encoder_);
+            rpe = restartRenderPass(target_view);
+        }
+        applyMaskFilterBlur(bounds, sigma,
+            [&](const Matrix4& t, const Rect& cl, campello_gpu::RenderPassEncoder& enc) {
+                if (fill)
+                {
+                    DrawImageCmd img_cmd{fill, Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), bounds, 1.0f};
+                    draw_backend_->drawImage(img_cmd, t, cl, enc);
+                }
+                else
+                {
+                    draw_backend_->drawPath(cmd, t, cl, enc);  // no stencil fill: holes are filled
+                }
+            },
+            rpe, target_view, viewport_width, viewport_height, dpr, transform, clip,
+            replay_region_id, replay_incarnation_id, replay_bracket_index);
+    }
+
     void Renderer::applyPathFillWinding(
         const std::vector<std::vector<Offset>>&            contours,
         Path::FillType                                     fill_type,
@@ -1771,39 +1906,9 @@ namespace systems::leal::campello_widgets
             }
         }
 
-        float min_x =  std::numeric_limits<float>::max(), max_x = -std::numeric_limits<float>::max();
-        float min_y =  std::numeric_limits<float>::max(), max_y = -std::numeric_limits<float>::max();
-        for (const auto& contour : contours)
-            for (const auto& p : contour)
-            {
-                min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
-                min_y = std::min(min_y, p.y); max_y = std::max(max_y, p.y);
-            }
-        const Rect bounds = Rect::fromLTRB(min_x, min_y, max_x, max_y);
-        if (!std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
-            bounds.width <= 0.0f || bounds.height <= 0.0f)
-            return;
-
-        const uint32_t tw = static_cast<uint32_t>(std::ceil(bounds.width  * dpr));
-        const uint32_t th = static_cast<uint32_t>(std::ceil(bounds.height * dpr));
-        if (tw == 0 || th == 0) return;
-
-        // Ear-clip every contour (unchanged triangulateContour()), shifted
-        // so `bounds`' own top-left lands at (0,0) in the texture and
-        // scaled by dpr -- the backend draws these triangles directly into
-        // physical-pixel texture space, no further transform needed there.
-        std::vector<Offset> triangles;
-        for (const auto& contour : contours)
-        {
-            PathContour tess_contour;
-            tess_contour.reserve(contour.size());
-            for (const auto& p : contour) tess_contour.push_back({p.x, p.y});
-
-            std::vector<PathTessVertex> tris;
-            triangulateContour(tess_contour, tris);
-            for (const auto& v : tris)
-                triangles.push_back({(v.x - bounds.x) * dpr, (v.y - bounds.y) * dpr});
-        }
+        Rect bounds;
+        uint32_t tw = 0, th = 0;
+        const std::vector<Offset> triangles = fillTriangles(contours, dpr, bounds, tw, th);
         if (triangles.empty()) return;
 
         rpe->end();
@@ -2160,11 +2265,10 @@ namespace systems::leal::campello_widgets
     }
 
     void Renderer::drawCachedText(
-        const DrawTextCmd&                                 cmd,
-        const Matrix4&                                     transform,
-        const Rect&                                        clip,
-        std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
-        float                                               dpr)
+        const DrawTextCmd&               cmd,
+        const Matrix4&                   transform,
+        const Rect&                      clip,
+        campello_gpu::RenderPassEncoder& encoder)
     {
         if (!draw_backend_) return;
 
@@ -2175,7 +2279,6 @@ namespace systems::leal::campello_widgets
         // appear on screen, the way shapes scale. The cache is keyed by that
         // physical size; the quad itself never scales (textQuadCorners)
         // unless the size was capped.
-        (void)dpr;
         const float canvas_scale = textTransformScale(transform);
         if (!(canvas_scale > 1e-4f)) return;  // collapsed to nothing (or NaN)
         const TextSpan* span = &cmd.span;
@@ -2209,16 +2312,16 @@ namespace systems::leal::campello_widgets
             entry.last_used_frame = frame_counter_;
             entry.bind_group = draw_backend_->drawTextTexture(
                 entry.texture, entry.bind_group, entry.width, entry.height,
-                cmd.origin, transform, clip, *rpe, quad_scale);
+                cmd.origin, transform, clip, encoder, quad_scale);
             return;
         }
 
         uint32_t w = 0, h = 0;
-        auto texture = draw_backend_->rasterizeText(*span, dpr, w, h);
+        auto texture = draw_backend_->rasterizeText(*span, 1.0f, w, h);
         if (!texture) return;
 
         auto bind_group = draw_backend_->drawTextTexture(
-            texture, nullptr, w, h, cmd.origin, transform, clip, *rpe, quad_scale);
+            texture, nullptr, w, h, cmd.origin, transform, clip, encoder, quad_scale);
 
         TextTextureCacheEntry entry;
         entry.texture         = std::move(texture);

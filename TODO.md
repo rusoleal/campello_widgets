@@ -1961,8 +1961,14 @@ and Android.**
 
 - [ ] **Path, later:** `Path::transform()` of an arc under rotation or skew (it keeps an axis-aligned oval; should become cubics), `arcToPoint()` (draws a line). Found while doing path metrics.
 
-- [ ] **Blur on every draw and text shadows** (`TEXT_AND_PATHS_PROPOSAL.md`
-      item 3).
+- [x] **Blur on every draw and text shadows** (`TEXT_AND_PATHS_PROPOSAL.md`
+      item 3), v0.26.0.
+
+- [ ] **Blur, later:** shadows under text decorations; `shader` together
+      with `mask_blur_sigma` (blur after shading); blurred captures are
+      rasterized at the device pixel ratio only, so under a large canvas
+      scale they are softer than needed (fine for blur, but wasteful when
+      the scale shrinks).
 
 - [ ] **Displays and full-screen windows on Windows and Linux**
       (`FULLSCREEN_DISPLAYS_PROPOSAL.md`; macOS done in `feat/displays`).

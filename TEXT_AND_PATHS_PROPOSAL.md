@@ -9,7 +9,7 @@ Status: **accepted** (2026-12-04), in progress. Decisions from review:
 3. **`RenderParagraph` moves onto `Paragraph` in this work.**
 4. **Order 1, 2, 3**, macOS first, each released when done.
 
-**Implemented: item 1 on macOS and iOS** (v0.24.0); **item 2** (v0.25.0).
+**Implemented: item 1 on macOS and iOS** (v0.24.0); **item 2** (v0.25.0); **item 3** (v0.26.0): blur on every shape and text shadows; a blurred text without shadows, and shader with blur, remain open.
 `Paragraph`, `ParagraphBuilder`, `Canvas::drawParagraph`, `TextSystem`
 (CoreText), the new `TextStyle` fields (decorations drawn by `Paragraph`;
 letter and word spacing and font features rasterized by CoreText), and

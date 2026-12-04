@@ -229,6 +229,8 @@ namespace systems::leal::campello_widgets
     {
         TextSpan span;
         Offset   origin;
+        /** @brief Gaussian sigma: > 0 draws it blurred (a text shadow, see TextStyle::shadows). */
+        float    blur_sigma = 0.0f;
     };
 
     /**

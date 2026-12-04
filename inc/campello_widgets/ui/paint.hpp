@@ -208,11 +208,12 @@ namespace systems::leal::campello_widgets
          * .normal, sigma)` -- the `solid`/`outer`/`inner` edge-clipping
          * styles are not implemented, only the default `normal` style.
          *
-         * Supported by `Canvas::drawRect()`/`drawCircle()`/`drawOval()`/
-         * `drawRRect()` only (fill or stroke, whichever `style` already
-         * says); NOT supported by `drawPath()`/`drawLine()`/`drawArc()`/
-         * `drawPoints()`/`drawImage()`/`drawTintedImage()`, and undefined
-         * if `shader` is also set on the same `Paint`. Implemented by
+         * Supported by every shape: `drawRect()`, `drawCircle()`,
+         * `drawOval()`, `drawRRect()`, `drawDRRect()`, `drawPath()` (holes
+         * and fill type kept), `drawLine()`, `drawArc()` and `drawPoints()`,
+         * fill or stroke, whichever `style` says. Not by `drawImage()` /
+         * `drawTintedImage()`, and undefined if `shader` is also set on the
+         * same `Paint`. Text has `TextStyle::shadows`. Implemented by
          * capturing the shape into a padded offscreen texture and running
          * the existing Gaussian blur pass over it (the same mechanism
          * `BoxShadow` rendering already uses) -- costs one offscreen

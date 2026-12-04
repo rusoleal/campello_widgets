@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-04
+
+### Added
+- **Blur on every shape**: `Paint::mask_blur_sigma` (Flutter's `MaskFilter.blur`) now works on `drawPath()` (multi-contour fills keep their holes and fill type), `drawLine()`, `drawArc()`, `drawPoints()` and `drawDRRect()`, as well as rects, circles, ovals and rounded rects. Stroked shapes are captured with their whole stroke (before, a thick stroke's outer half could be cut at the capture's edge). A glow is a blurred copy under a sharp one. See `TEXT_AND_PATHS_PROPOSAL.md` item 3.
+- **Text shadows**: `TextStyle::shadows` (`Shadow{color, offset, blur_radius}`, `inc/campello_widgets/ui/shadow.hpp`; Flutter's `TextStyle.shadows`). `Canvas::drawText()` draws each under the text, blurred, so `Paragraph`, `RichText` and `Text` all get them; a shadow with no offset in the text's colour is a glow. `DrawTextCmd::blur_sigma`. Not under text decorations yet.
+
+### Fixed
+- **`Canvas::drawDRRect()` painted the inner rounded rect opaque white** instead of leaving a hole (right only on a white background); it is now one even-odd path.
+- **Curves were flattened too coarsely**: cubic Béziers got a rough flatness estimate (an S curve 300 px wide came out as 17 visible straight pieces at 2x). Segment counts now come from Wang's formula with a 0.1 logical pixel tolerance, enough up to 2.5x scale; quadratic curves likewise.
+
 ## [0.25.1] - 2026-12-04
 
 ### Fixed

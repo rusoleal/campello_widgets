@@ -10,6 +10,7 @@
 #include <campello_widgets/widgets/raw_custom_paint.hpp>
 
 #include <functional>
+#include <optional>
 #include <limits>
 
 namespace cw  = systems::leal::campello_widgets;
@@ -210,4 +211,92 @@ TEST(PathPlatform, RoundedRectPathDrawsRoundCorners)
     EXPECT_GT(image->at(60, 12)[0], 192);   // the top edge is filled
     EXPECT_GT(image->at(25, 25)[0], 192);   // inside the corner's arc
     EXPECT_LT(image->at(107, 107)[0], 64);
+}
+
+namespace
+{
+    /// Brightness (red channel) along a row.
+    int red(const cwt::TestImage& image, int x, int y) { return image.at(static_cast<uint32_t>(x), static_cast<uint32_t>(y))[0]; }
+
+    std::optional<cwt::TestImage> paintOnBlack(cw::Size size, std::function<void(cw::Canvas&, cw::Size)> f)
+    {
+        cwt::WidgetTester tester(size);
+        tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>(std::move(f))));
+        auto image = tester.renderToImage(cw::Color::black());
+        if (!image) return std::nullopt;
+        return *image;
+    }
+}
+
+TEST(BlurPlatform, BlurredLineAndPathSpread)
+{
+    for (int kind = 0; kind < 3; ++kind)
+    {
+        auto image = paintOnBlack({200.0f, 100.0f}, [kind](cw::Canvas& canvas, cw::Size) {
+            cw::Paint p = cw::Paint::stroked(cw::Color::white(), 4.0f);
+            p.mask_blur_sigma = 6.0f;
+            if (kind == 0) canvas.drawLine({20, 50}, {180, 50}, p);
+            if (kind == 1)
+            {
+                cw::Path path;
+                path.moveTo(20, 50);
+                path.lineTo(180, 50);
+                canvas.drawPath(path, p);
+            }
+            if (kind == 2) canvas.drawArc(cw::Rect::fromLTWH(50, 20, 100, 60), 0.0f, 3.14159f, false, p);
+        });
+        if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+        // Where the stroke crosses x = 100 (the arc's lowest point): the brightest row.
+        int y = 0;
+        for (int row = 0; row < 100; ++row)
+            if (red(*image, 100, row) > red(*image, 100, y)) y = row;
+        // Soft: light well outside the 4 px stroke, fading out, nothing past ~3 sigma.
+        EXPECT_GT(red(*image, 100, y + 8), 20) << "kind " << kind;
+        EXPECT_LT(red(*image, 100, y + 8), red(*image, 100, y)) << "kind " << kind;
+        EXPECT_LT(red(*image, 100, y), 250) << "kind " << kind;  // the core is spread too
+        EXPECT_LT(red(*image, 100, std::max(0, y - 24)), 8) << "kind " << kind;
+    }
+}
+
+TEST(BlurPlatform, DRRectHasAHoleBlurredOrNot)
+{
+    for (const bool blurred : {false, true})
+    {
+        auto image = paintOnBlack({120.0f, 120.0f}, [blurred](cw::Canvas& canvas, cw::Size) {
+            cw::Paint p = cw::Paint::filled(cw::Color::white());
+            if (blurred) p.mask_blur_sigma = 3.0f;
+            canvas.drawDRRect(cw::RRect::fromRectAndRadius(cw::Rect::fromLTWH(10, 10, 100, 100), 12.0f),
+                              cw::RRect::fromRectAndRadius(cw::Rect::fromLTWH(35, 35, 50, 50), 6.0f), p);
+        });
+        if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+        EXPECT_LT(red(*image, 60, 60), 16) << (blurred ? "blurred" : "sharp");  // the hole shows the black
+        EXPECT_GT(red(*image, 22, 60), 200) << (blurred ? "blurred" : "sharp");  // the ring
+    }
+}
+
+TEST(BlurPlatform, TextGlowLightsAroundTheGlyphs)
+{
+    auto glyphsOnly = paintOnBlack({200.0f, 80.0f}, [](cw::Canvas& canvas, cw::Size) {
+        cw::TextStyle s;
+        s.font_size = 40.0f;
+        s.color = cw::Color::white();
+        canvas.drawText(cw::TextSpan{"I", s}, {90, 10});
+    });
+    auto glowing = paintOnBlack({200.0f, 80.0f}, [](cw::Canvas& canvas, cw::Size) {
+        cw::TextStyle s;
+        s.font_size = 40.0f;
+        s.color = cw::Color::white();
+        s.withShadow({cw::Color{1, 0, 0, 1}, {}, 12.0f});
+        canvas.drawText(cw::TextSpan{"I", s}, {90, 10});
+    });
+    if (!glyphsOnly || !glowing) GTEST_SKIP() << "no GPU device or draw backend";
+    // Find the glyph's column, then look a few pixels to its left.
+    int col = -1;
+    for (int x = 0; x < 200 && col < 0; ++x)
+        if (red(*glyphsOnly, x, 35) > 128) col = x;
+    ASSERT_GE(col, 0);
+    EXPECT_LT(red(*glyphsOnly, col - 5, 35), 8);
+    EXPECT_GT(red(*glowing, col - 5, 35), 30);                    // red glow around it
+    EXPECT_LT(glowing->at(static_cast<uint32_t>(col - 5), 35)[1], 8);  // and only red
+    EXPECT_GT(glowing->at(static_cast<uint32_t>(col + 1), 35)[1], 200);  // the white text on top
 }

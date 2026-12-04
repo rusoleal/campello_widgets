@@ -189,6 +189,28 @@ namespace systems::leal::campello_widgets
 
     void Canvas::drawText(const TextSpan& span, const Offset& origin)
     {
+        // Shadows first, under the text: copies in the shadow's colour,
+        // moved and blurred. The recorded spans carry no shadows, so the
+        // renderer's text cache shares one texture per look.
+        if (!span.style.shadows.empty())
+        {
+            for (const Shadow& shadow : span.style.shadows)
+            {
+                TextSpan s = span;
+                s.style.shadows.clear();
+                s.style.color = shadow.color;
+                s.style.color.a *= current_opacity_;
+                if (s.style.decoration_color) s.style.decoration_color = s.style.color;
+                commands_.push_back(DrawTextCmd{std::move(s),
+                                                Offset{origin.x + shadow.offset.x, origin.y + shadow.offset.y},
+                                                shadow.blurSigma()});
+            }
+            TextSpan s = span;
+            s.style.shadows.clear();
+            s.style.color.a *= current_opacity_;
+            commands_.push_back(DrawTextCmd{std::move(s), origin});
+            return;
+        }
         if (current_opacity_ >= 1.0f)
         {
             commands_.push_back(DrawTextCmd{span, origin});
@@ -336,12 +358,14 @@ namespace systems::leal::campello_widgets
 
     void Canvas::drawDRRect(const RRect& outer, const RRect& inner, const Paint& paint)
     {
-        drawRRect(outer, paint);
-        // Punch through the inner region with opaque white to produce the ring effect.
-        // This is correct when the background is white (as in all fidelity tests).
-        Paint clearPaint;
-        clearPaint.color = Color{1.0f, 1.0f, 1.0f, 1.0f};
-        drawRRect(inner, clearPaint);
+        // The area between the two: one even-odd path, so the middle is a
+        // real hole whatever is behind it (Flutter's drawDRRect fills; a
+        // stroke paint strokes both outlines).
+        Path ring;
+        ring.addRRect(outer);
+        ring.addRRect(inner);
+        ring.setFillType(Path::FillType::evenOdd);
+        drawPath(ring, paint);
     }
 
     void Canvas::drawPath(const Path& path, const Paint& paint)
