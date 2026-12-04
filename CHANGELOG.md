@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-04
+
 ### Fixed
 - **The universal test suite now completes on the web (Node).** The test binary gets a growable heap and a 1 MB stack (the fidelity tests ran out of memory); the `VisualFidelity.Canvas*` tests fall back to the CPU rasterizer without a GPU, like the other fidelity tests, through a shared `captureDrawListOrSoftware()`; and the tests that need a second thread (`RasterThread.*`, `ImageLoader.ConcurrentLoadsForSameKeyShareOneDecode`) skip on web builds without threads instead of aborting or hanging.
 - **Text ignored the canvas scale.** `Canvas::scale()`, a `Transform` with a scale, or any zoomed parent scaled shapes and images but left text at its unscaled size, because the text quad only followed the transform's position and rotation. Text is now rasterized at the scale it is drawn at, exactly, so it stays sharp and the right size; mirrored and rotated text keep working. Above a 1024 px font size the texture is capped and stretched. An app that scaled `TextStyle::font_size` itself to work around this must stop doing so, or its text will be scaled twice.
