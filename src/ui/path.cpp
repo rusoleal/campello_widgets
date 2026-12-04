@@ -291,8 +291,9 @@ namespace systems::leal::campello_widgets
     {
         for (auto& cmd : commands_) {
             auto transform_point = [&matrix](const Offset& p) -> Offset {
-                float x = matrix.data[0] * p.x + matrix.data[4] * p.y + matrix.data[12];
-                float y = matrix.data[1] * p.x + matrix.data[5] * p.y + matrix.data[13];
+                // vector_math is row-major: the translation is data[3], data[7].
+                float x = matrix.data[0] * p.x + matrix.data[1] * p.y + matrix.data[3];
+                float y = matrix.data[4] * p.x + matrix.data[5] * p.y + matrix.data[7];
                 return Offset{x, y};
             };
             
@@ -322,6 +323,16 @@ namespace systems::leal::campello_widgets
                     break;
             }
         }
+        if (has_current_point_)
+        {
+            const auto map = [&matrix](const Offset& p) {
+                return Offset{matrix.data[0] * p.x + matrix.data[1] * p.y + matrix.data[3],
+                              matrix.data[4] * p.x + matrix.data[5] * p.y + matrix.data[7]};
+            };
+            current_point_ = map(current_point_);
+            start_point_ = map(start_point_);
+        }
+        simple_rrect_shape_.reset();
     }
 
     Path Path::copy() const

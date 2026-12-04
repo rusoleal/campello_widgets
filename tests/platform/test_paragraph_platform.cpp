@@ -149,3 +149,49 @@ TEST(ParagraphPlatform, DrawsCentredTextWhereItsMetricsSay)
     EXPECT_GE(ink.top, 10);
     EXPECT_NEAR(ink.bottom, 10.0f + line.baseline, 2.0f);
 }
+
+TEST(CanvasPlatform, RotateTurnsClockwise)
+{
+    cwt::WidgetTester tester({200.0f, 200.0f});
+    tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([](cw::Canvas& canvas, cw::Size) {
+        canvas.translate(100.0f, 100.0f);
+        canvas.rotate(1.5707963f);  // a bar pointing right now points down
+        canvas.drawRect(cw::Rect::fromLTWH(0.0f, -2.0f, 40.0f, 4.0f), cw::Paint::filled(cw::Color::white()));
+    })));
+    auto image = tester.renderToImage(cw::Color::black());
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    const Ink ink = inkOf(*image);
+    ASSERT_TRUE(ink.any());
+    EXPECT_GE(ink.top, 98);
+    EXPECT_NEAR(ink.bottom, 139, 2);
+    EXPECT_NEAR(ink.left, 98, 2);
+    EXPECT_NEAR(ink.right, 101, 2);
+}
+
+TEST(ClipPathPlatform, ClipFollowsTheWidgetOffset)
+{
+    // A ClipPath with an offset: its path moves with it.
+    auto box = std::make_shared<cw::ColoredBox>();
+    box->color = cw::Color::white();
+    auto clipped = std::make_shared<cw::ClipPath>(
+        [](cw::Size size) {
+            cw::Path p;
+            p.addRect(cw::Rect::fromLTWH(0, 0, size.width, size.height));
+            return p;
+        },
+        box);
+    auto padded = cw::Padding::create(cw::EdgeInsets::only(60.0f, 30.0f),
+                                      cw::Align::create(cw::Alignment::topLeft(),
+                                                        cw::SizedBox::create(40.0f, 40.0f, clipped)));
+
+    cwt::WidgetTester tester({200.0f, 200.0f});
+    tester.pumpWidget(padded);
+    auto image = tester.renderToImage(cw::Color::black());
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    const Ink ink = inkOf(*image);
+    ASSERT_TRUE(ink.any());
+    EXPECT_EQ(ink.left, 60);
+    EXPECT_EQ(ink.top, 30);
+    EXPECT_EQ(ink.right, 99);
+    EXPECT_EQ(ink.bottom, 69);
+}

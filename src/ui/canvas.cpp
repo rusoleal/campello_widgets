@@ -22,9 +22,12 @@ namespace systems::leal::campello_widgets
     {
         float c = std::cos(radians);
         float s = std::sin(radians);
+        // Row-major (vector_math): x' = c x - s y, y' = s x + c y. Positive
+        // angles turn clockwise on screen (y down), as Flutter's
+        // Canvas.rotate and RenderTransform::rotation().
         Matrix4 m = Matrix4::identity();
-        m.data[0] = c;  m.data[1] = s;
-        m.data[4] = -s; m.data[5] = c;
+        m.data[0] = c;  m.data[1] = -s;
+        m.data[4] = s;  m.data[5] = c;
         return m;
     }
 

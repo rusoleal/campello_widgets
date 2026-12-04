@@ -1,0 +1,217 @@
+#include <gtest/gtest.h>
+#include <campello_widgets/ui/canvas.hpp>
+#include <campello_widgets/ui/path_metrics.hpp>
+
+#include <cmath>
+#include <numbers>
+
+namespace cw = systems::leal::campello_widgets;
+
+namespace
+{
+    constexpr float kPi = std::numbers::pi_v<float>;
+
+    cw::Offset endOf(const cw::Path& p) { return p.currentPoint(); }
+
+    float totalLength(const cw::Path& p)
+    {
+        float total = 0.0f;
+        for (const auto& m : cw::computeMetrics(p)) total += m.length();
+        return total;
+    }
+}
+
+TEST(PathMetrics, LineLengthAndTangent)
+{
+    cw::Path p;
+    p.moveTo(10, 10);
+    p.lineTo(40, 50);  // 3-4-5: length 50
+    const auto metrics = cw::computeMetrics(p);
+    ASSERT_EQ(metrics.size(), 1u);
+    EXPECT_FLOAT_EQ(metrics[0].length(), 50.0f);
+    EXPECT_FALSE(metrics[0].isClosed());
+
+    const auto t = metrics[0].getTangentForOffset(25.0f);
+    ASSERT_TRUE(t.has_value());
+    EXPECT_NEAR(t->position.x, 25.0f, 1e-4f);
+    EXPECT_NEAR(t->position.y, 30.0f, 1e-4f);
+    EXPECT_NEAR(t->vector.x, 0.6f, 1e-5f);
+    EXPECT_NEAR(t->vector.y, 0.8f, 1e-5f);
+    // Flutter: counter-clockwise on screen; going down-right is negative.
+    EXPECT_NEAR(t->angle(), -std::atan2(0.8f, 0.6f), 1e-5f);
+
+    // Clamped.
+    EXPECT_NEAR(metrics[0].getTangentForOffset(-5.0f)->position.x, 10.0f, 1e-5f);
+    EXPECT_NEAR(metrics[0].getTangentForOffset(500.0f)->position.y, 50.0f, 1e-5f);
+}
+
+TEST(PathMetrics, RectangleIsOneClosedContour)
+{
+    cw::Path p;
+    p.addRect(cw::Rect::fromLTWH(0, 0, 100, 50));
+    const auto metrics = cw::computeMetrics(p);
+    ASSERT_EQ(metrics.size(), 1u);
+    EXPECT_NEAR(metrics[0].length(), 300.0f, 1e-3f);
+    EXPECT_TRUE(metrics[0].isClosed());
+    // Halfway round: the opposite corner.
+    const auto t = metrics[0].getTangentForOffset(150.0f);
+    EXPECT_NEAR(t->position.x, 100.0f, 1e-3f);
+    EXPECT_NEAR(t->position.y, 50.0f, 1e-3f);
+}
+
+TEST(PathMetrics, CircleLengthIsTwoPiR)
+{
+    cw::Path oval;
+    oval.addOval(cw::Rect::fromLTWH(0, 0, 200, 200));  // four cubics
+    EXPECT_NEAR(cw::computeMetrics(oval).at(0).length(), 2.0f * kPi * 100.0f, 0.1f);  // cubic circle: ~0.03%
+
+    cw::Path arc;
+    arc.addArc(cw::Rect::fromLTWH(0, 0, 200, 200), 0.0f, 2.0f * kPi);
+    EXPECT_NEAR(cw::computeMetrics(arc).at(0).length(), 2.0f * kPi * 100.0f, 0.01f);
+
+    cw::Path quarter;
+    quarter.addArc(cw::Rect::fromLTWH(0, 0, 200, 200), 0.0f, kPi / 2.0f);
+    const auto m = cw::computeMetrics(quarter).at(0);
+    EXPECT_NEAR(m.length(), kPi * 50.0f, 0.01f);
+    const auto mid = m.getTangentForOffset(m.length() / 2.0f);
+    EXPECT_NEAR(mid->position.x, 100.0f + 100.0f * std::cos(kPi / 4.0f), 0.01f);
+    EXPECT_NEAR(mid->position.y, 100.0f + 100.0f * std::sin(kPi / 4.0f), 0.01f);
+    // Clockwise on screen (y down) from the right: heading down-left.
+    EXPECT_LT(mid->vector.x, 0.0f);
+    EXPECT_GT(mid->vector.y, 0.0f);
+}
+
+TEST(PathMetrics, CubicLengthMatchesAFineReference)
+{
+    cw::Path p;
+    p.moveTo(0, 0);
+    p.cubicTo(50, 200, 150, -200, 200, 0);
+    // Reference: the polyline through 100000 points.
+    double reference = 0.0;
+    cw::Offset prev{0, 0};
+    for (int i = 1; i <= 100000; ++i)
+    {
+        const double t = i / 100000.0, u = 1.0 - t;
+        const cw::Offset q{static_cast<float>(3 * u * u * t * 50 + 3 * u * t * t * 150 + t * t * t * 200),
+                           static_cast<float>(3 * u * u * t * 200 + 3 * u * t * t * -200)};
+        reference += std::hypot(q.x - prev.x, q.y - prev.y);
+        prev = q;
+    }
+    EXPECT_NEAR(cw::computeMetrics(p).at(0).length(), reference, 0.05);
+}
+
+TEST(PathMetrics, ExtractedPiecesAddUpAndKeepCurves)
+{
+    cw::Path p;
+    p.moveTo(0, 0);
+    p.lineTo(100, 0);
+    p.quadTo(150, 0, 150, 50);
+    p.cubicTo(150, 100, 100, 150, 50, 150);
+    p.arcTo(cw::Rect::fromLTWH(0, 100, 100, 100), kPi / 2.0f, kPi / 2.0f, false);
+    const auto m = cw::computeMetrics(p).at(0);
+
+    float pieces = 0.0f;
+    for (float d = 0.0f; d < m.length(); d += 37.0f)
+        pieces += totalLength(m.extractPath(d, std::min(d + 37.0f, m.length())));
+    EXPECT_NEAR(pieces, m.length(), 0.05f);
+
+    // A piece inside the cubic is one cubic, starting and ending on the curve.
+    const float cubicStart = 100.0f + cw::computeMetrics([] {
+        cw::Path q; q.moveTo(100, 0); q.quadTo(150, 0, 150, 50); return q; }()).at(0).length();
+    const cw::Path piece = m.extractPath(cubicStart + 10.0f, cubicStart + 40.0f);
+    ASSERT_EQ(piece.commands().size(), 2u);
+    EXPECT_EQ(piece.commands()[0].type, cw::Path::PathCommandType::moveTo);
+    EXPECT_EQ(piece.commands()[1].type, cw::Path::PathCommandType::cubicTo);
+    const auto a = m.getTangentForOffset(cubicStart + 10.0f)->position;
+    const auto b = m.getTangentForOffset(cubicStart + 40.0f)->position;
+    EXPECT_NEAR(piece.commands()[0].p1.x, a.x, 1e-3f);
+    EXPECT_NEAR(endOf(piece).x, b.x, 1e-3f);
+    EXPECT_NEAR(endOf(piece).y, b.y, 1e-3f);
+    EXPECT_NEAR(totalLength(piece), 30.0f, 0.02f);
+
+    // Inside the arc: an arc.
+    const cw::Path tail = m.extractPath(m.length() - 20.0f, m.length());
+    EXPECT_EQ(tail.commands().back().type, cw::Path::PathCommandType::arcTo);
+    EXPECT_NEAR(totalLength(tail), 20.0f, 0.01f);
+
+    // Nothing for an empty range.
+    EXPECT_TRUE(m.extractPath(10, 10).commands().empty());
+    EXPECT_TRUE(m.extractPath(20, 10).commands().empty());
+}
+
+TEST(PathMetrics, ContoursAndForceClosed)
+{
+    cw::Path p;
+    p.moveTo(0, 0);
+    p.lineTo(10, 0);
+    p.moveTo(50, 50);  // a lone moveTo: no contour
+    p.moveTo(0, 100);
+    p.lineTo(30, 100);
+    p.lineTo(30, 140);
+    auto metrics = cw::computeMetrics(p);
+    ASSERT_EQ(metrics.size(), 2u);
+    EXPECT_EQ(metrics[0].contourIndex(), 0);
+    EXPECT_EQ(metrics[1].contourIndex(), 1);
+    EXPECT_FLOAT_EQ(metrics[1].length(), 70.0f);
+
+    metrics = cw::computeMetrics(p, true);
+    EXPECT_TRUE(metrics[1].isClosed());
+    EXPECT_FLOAT_EQ(metrics[1].length(), 120.0f);  // + the 50 back to the start
+    EXPECT_FLOAT_EQ(metrics[0].length(), 20.0f);
+
+    // After close(), drawing on starts a new contour at the old start.
+    cw::Path q;
+    q.moveTo(0, 0);
+    q.lineTo(10, 0);
+    q.close();
+    q.lineTo(0, 10);
+    metrics = cw::computeMetrics(q);
+    ASSERT_EQ(metrics.size(), 2u);
+    EXPECT_FLOAT_EQ(metrics[0].length(), 20.0f);
+    EXPECT_FLOAT_EQ(metrics[1].length(), 10.0f);
+
+    EXPECT_TRUE(cw::computeMetrics(cw::Path{}).empty());
+    EXPECT_FALSE(cw::PathMetric{}.getTangentForOffset(0).has_value());
+}
+
+TEST(PathMetrics, DashPath)
+{
+    cw::Path p;
+    p.moveTo(0, 0);
+    p.lineTo(100, 0);
+    const cw::Path dashed = cw::dashPath(p, {10, 5});
+    const auto dashes = cw::computeMetrics(dashed);
+    ASSERT_EQ(dashes.size(), 7u);  // at 0, 15, 30, 45, 60, 75, 90
+    EXPECT_FLOAT_EQ(dashes[0].length(), 10.0f);
+    EXPECT_FLOAT_EQ(dashes[6].length(), 10.0f);
+    EXPECT_FLOAT_EQ(dashes[6].getTangentForOffset(0)->position.x, 90.0f);
+
+    // Phase moves the pattern along: 4 into it, the first dash is 6 long.
+    const auto shifted = cw::computeMetrics(cw::dashPath(p, {10, 5}, 4.0f));
+    EXPECT_FLOAT_EQ(shifted[0].length(), 6.0f);
+    EXPECT_FLOAT_EQ(shifted[1].getTangentForOffset(0)->position.x, 11.0f);
+
+    // Nothing to dash with: unchanged.
+    EXPECT_EQ(cw::dashPath(p, {}).commands().size(), p.commands().size());
+    EXPECT_EQ(cw::dashPath(p, {0, 0}).commands().size(), p.commands().size());
+}
+
+TEST(PathTransform, TranslatesAndRotatesClockwise)
+{
+    cw::Path p;
+    p.moveTo(10, 0);
+    p.lineTo(20, 0);
+    p.transform(cw::Matrix4::translate({100.0f, 50.0f, 0.0f}));
+    EXPECT_FLOAT_EQ(p.commands()[0].p1.x, 110.0f);
+    EXPECT_FLOAT_EQ(p.commands()[0].p1.y, 50.0f);
+    EXPECT_FLOAT_EQ(p.currentPoint().x, 120.0f);
+
+    // A canvas rotation of +90 degrees takes screen-right to screen-down.
+    cw::Canvas canvas(100, 100);
+    canvas.rotate(kPi / 2.0f);
+    cw::Path q;
+    q.moveTo(10, 0);
+    q.transform(canvas.getTransform());
+    EXPECT_NEAR(q.commands()[0].p1.x, 0.0f, 1e-5f);
+    EXPECT_NEAR(q.commands()[0].p1.y, 10.0f, 1e-5f);
+}

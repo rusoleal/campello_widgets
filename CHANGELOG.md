@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-04
+
+### Added
+- **Path metrics** (`inc/campello_widgets/ui/path_metrics.hpp`; Flutter's `PathMetrics`). `computeMetrics(path, force_closed)` gives one `PathMetric` per contour: `length()`, `isClosed()`, `contourIndex()`, `getTangentForOffset(distance)` (a `Tangent`: position, unit vector, `angle()` as Flutter's) and `extractPath(start, end)`, the piece between two distances. Lines, quadratic and cubic Béziers and arcs are measured analytically (Simpson's rule on a fine table), and extracted pieces stay curves of the same kind, not polylines. `dashPath(path, intervals, phase)` cuts a path into dashes. For strokes that draw themselves on, dashed lines, markers that travel along a route, ticks along an arc. See `TEXT_AND_PATHS_PROPOSAL.md` item 2.
+- The umbrella header includes `paragraph.hpp`, `text_system.hpp` and `path_metrics.hpp`.
+
+### Fixed
+- **`Canvas::rotate()` turned counter-clockwise**; it now turns clockwise for positive angles, as documented and as Flutter's `Canvas.rotate` and the `Transform` widget. Code that compensated by negating the angle must stop doing so.
+- **`Path::transform()` dropped translations** (it read the matrix as column-major; vector_math's is row-major), so `ClipPath` clipped at its parent's origin instead of its own offset, hiding children placed anywhere else. It also moves the path's current point now.
+
 ## [0.24.0] - 2026-12-04
 
 ### Added

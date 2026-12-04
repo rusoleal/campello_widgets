@@ -64,6 +64,9 @@
 #include <campello_widgets/ui/paint.hpp>
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/canvas.hpp>
+#include <campello_widgets/ui/paragraph.hpp>
+#include <campello_widgets/ui/text_system.hpp>
+#include <campello_widgets/ui/path_metrics.hpp>
 #include <campello_widgets/ui/paint_context.hpp>
 #include <campello_widgets/ui/renderer.hpp>
 

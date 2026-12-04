@@ -9,7 +9,7 @@ Status: **accepted** (2026-12-04), in progress. Decisions from review:
 3. **`RenderParagraph` moves onto `Paragraph` in this work.**
 4. **Order 1, 2, 3**, macOS first, each released when done.
 
-**Implemented: item 1 on macOS and iOS** (`feat/paragraph`).
+**Implemented: item 1 on macOS and iOS** (v0.24.0); **item 2** (v0.25.0).
 `Paragraph`, `ParagraphBuilder`, `Canvas::drawParagraph`, `TextSystem`
 (CoreText), the new `TextStyle` fields (decorations drawn by `Paragraph`;
 letter and word spacing and font features rasterized by CoreText), and
@@ -205,6 +205,13 @@ Built on the existing flattening (`src/gpu/path_tessellation`), at a
 tolerance fine enough that lengths match Flutter's to well under a pixel
 for ordinary sizes. Cubic and quadratic segments are kept as curves in
 `extractPath` (split with de Casteljau), not returned as polylines.
+*As built (v0.25.0):* segments are measured analytically (Simpson's rule
+on each curve's derivative) rather than through the tessellator, so lengths
+don't depend on a flattening tolerance; `Tangent::angle()` is a method; and
+`dashPath()` was added. Building it found two bugs, fixed in the same
+release: `Canvas::rotate()` turned the wrong way and `Path::transform()`
+dropped translations.
+
 What it enables: strokes that draw themselves on, dashed and dotted lines
 (as Flutter apps do, with `extractPath` in a loop), markers that travel
 along a route, text or ticks placed along an arc.
