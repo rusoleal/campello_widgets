@@ -34,17 +34,8 @@ bool renderCanvasToPng(cw::Canvas& canvas, const std::string& name,
 {
     std::string outputPath = getCppOutputPath(name + ".png");
 
-    // GPU path via the production Renderer/IDrawBackend, falling back to the
-    // CPU software rasterizer only when no GPU device is available.
-    if (cwt::captureDrawListToPng(canvas.commands(), kFidelityWidth, kFidelityHeight, clearColor, outputPath)) {
-        return true;
-    }
-
-    cwt::VisualRenderer renderer(static_cast<int>(kFidelityWidth),
-                                 static_cast<int>(kFidelityHeight));
-    renderer.clear(clearColor);
-    renderer.renderDrawList(canvas.commands());
-    return renderer.saveToPng(outputPath);
+    return cwt::captureDrawListOrSoftware(canvas.commands(), kFidelityWidth, kFidelityHeight,
+                                          clearColor, outputPath);
 }
 
 void compareWithFlutterGolden(const std::string& name)
