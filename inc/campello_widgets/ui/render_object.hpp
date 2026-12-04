@@ -7,6 +7,7 @@
 #include <campello_widgets/ui/draw_backend.hpp>
 #include <campello_widgets/diagnostics/diagnosticable.hpp>
 #include <atomic>
+#include <functional>
 #include <unordered_set>
 
 // On Windows, campello_widgets builds as a DLL with WINDOWS_EXPORT_ALL_SYMBOLS
@@ -35,6 +36,21 @@ namespace systems::leal::campello_widgets
     class TextInputManager;
 
     class FocusNode;
+    class RenderObject;
+    struct Rect;
+
+    namespace detail
+    {
+        /**
+         * Debugging and tests (WidgetTester): while set, RenderObject::paint()
+         * reports every object it paints with its on-screen bounds (logical
+         * pixels, through the canvas transform: Transform widgets, scrolling).
+         * Not owned; nullptr removes it. UI thread only.
+         */
+        using PaintObserver = std::function<void(const RenderObject&, const Rect& bounds)>;
+        void           setPaintObserver(PaintObserver* observer) noexcept;
+        PaintObserver* paintObserver() noexcept;
+    }
 
     /**
      * @brief Base class for objects that handle layout and painting.

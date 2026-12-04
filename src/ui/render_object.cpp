@@ -190,9 +190,20 @@ namespace systems::leal::campello_widgets
             markNeedsPaint();
     }
 
+    namespace detail
+    {
+        namespace { PaintObserver* g_paint_observer = nullptr; }
+        void           setPaintObserver(PaintObserver* observer) noexcept { g_paint_observer = observer; }
+        PaintObserver* paintObserver() noexcept { return g_paint_observer; }
+    }
+
     void RenderObject::paint(PaintContext& context, const Offset& offset)
     {
         const bool was_dirty = needs_paint_;
+
+        if (auto* observer = detail::paintObserver())
+            (*observer)(*this, projectedBounds(context.canvas().currentTransform(),
+                                               Rect::fromLTWH(offset.x, offset.y, size_.width, size_.height)));
 
         // Report this node's on-screen bounds as dirty this frame — see
         // Renderer::noteDirtyRegion(). Only nodes that were actually

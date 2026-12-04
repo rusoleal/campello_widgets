@@ -139,6 +139,9 @@ namespace systems::leal::campello_widgets
          */
         static void buildScope();
 
+        /// Whether some element is waiting to be rebuilt by the next buildScope().
+        static bool hasDirtyElements() noexcept { return !dirty_elements_.empty(); }
+
         // ------------------------------------------------------------------
         // Tree reconciliation
         // ------------------------------------------------------------------

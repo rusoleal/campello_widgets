@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/render_text_field.hpp>
+#include <campello_widgets/ui/gesture_constants.hpp>
 #include <campello_widgets/ui/focus_node.hpp>
 #include <campello_widgets/ui/text_editing_controller.hpp>
 #include <campello_widgets/ui/clipboard.hpp>
@@ -792,10 +793,7 @@ namespace systems::leal::campello_widgets
     void RenderTextField::resetCursorBlink()
     {
         cursor_visible_ = true;
-        auto now = std::chrono::steady_clock::now();
-        last_blink_ms_ = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                now.time_since_epoch()).count());
+        last_blink_ms_ = currentMonotonicMs();
         markNeedsPaint();
     }
 

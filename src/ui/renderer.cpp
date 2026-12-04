@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/renderer.hpp>
+#include <campello_widgets/ui/gesture_constants.hpp>
 #include <campello_widgets/ui/raster_thread.hpp>
 #include <campello_gpu/surface.hpp>
 #include <campello_widgets/ui/view.hpp>
@@ -174,9 +175,7 @@ namespace systems::leal::campello_widgets
     std::optional<FramePackage> Renderer::buildFrame(float viewport_width, float viewport_height)
     {
         ThreadChecker::instance().assertOnBoundThread("Renderer::buildFrame");
-        const auto now_tp = std::chrono::steady_clock::now().time_since_epoch();
-        const uint64_t now_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(now_tp).count();
+        const uint64_t now_ms = currentMonotonicMs();
 
         // With several windows (Phase 17) each one's frame runs here in
         // turn on the UI thread: make this window ambient, and make this

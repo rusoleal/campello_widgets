@@ -1946,6 +1946,19 @@ and Android.**
       `src/linux/`. Build, and run `OffscreenWindow.*` from the
       integration tests, on both.
 
+- [ ] **`WidgetTester` follow-ups** (`feat/widget-tester`, proposal item 5):
+      move the ad hoc harnesses (`test_modal_popup.cpp`'s `MpWindowing`,
+      `mpMount`, `mpPaint` and similar) onto it; golden-image helpers on
+      `renderToImage()`; `renderToImage()` on the web (its fence wait needs a
+      frame callback under ASYNCIFY).
+
+- [ ] **The universal suite does not finish on the web (Node)**, before and
+      after `feat/widget-tester`: `VisualFidelity*` aborts with OOM,
+      `RasterThread*` aborts (no threads in that build), and
+      `ImageLoader.ConcurrentLoadsForSameKeyShareOneDecode` hangs. The 626
+      tests before the hang pass. Skip or fix these so
+      `node build/<web>/tests/campello_widgets_tests.js` completes.
+
 - Accessibility (semantic tree, screen reader support)
 - Internationalisation (text direction, locale)
 - [x] Rich text / inline spans

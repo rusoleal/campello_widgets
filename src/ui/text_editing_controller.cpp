@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/text_editing_controller.hpp>
+#include <campello_widgets/ui/gesture_constants.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -10,8 +11,7 @@ namespace systems::leal::campello_widgets
         uint64_t nowMs()
         {
             using namespace std::chrono;
-            return static_cast<uint64_t>(
-                duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+            return currentMonotonicMs();
         }
     }
 

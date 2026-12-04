@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(BUILD_TESTS            "Build universal tests (no GPU required)"       OFF)
 option(BUILD_INTEGRATION_TESTS "Build platform-specific integration tests"   OFF)
 option(BUILD_EXAMPLES         "Build example applications"                    OFF)
+option(CAMPELLO_WIDGETS_TESTER "Build WidgetTester (headless widget tests, inc/campello_widgets/testing/) into the library; on with BUILD_TESTS" OFF)
 option(ENABLE_UNITY_BUILD     "Enable Unity Build for faster compilation"     ON)
 option(CAMPELLO_GPU_VALIDATION "Enable Vulkan validation layers (debug only)" OFF)
 
@@ -93,6 +94,14 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(linux.cmake)
 else()
     message(FATAL_ERROR "Unsupported platform: ${CMAKE_SYSTEM_NAME}")
+endif()
+
+# WidgetTester: for apps' test builds. Kept out of release builds of the
+# library (src/testing/ is excluded by every platform's source list).
+if(CAMPELLO_WIDGETS_TESTER OR BUILD_TESTS)
+    target_sources(campello_widgets PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/testing/widget_tester.cpp)
+    target_compile_definitions(campello_widgets PUBLIC CAMPELLO_WIDGETS_HAS_TESTER=1)
 endif()
 
 # Consumers compile and link with SIMD too (the link tells wasm-opt to accept it).
