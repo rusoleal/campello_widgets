@@ -94,18 +94,21 @@ namespace systems::leal::campello_widgets
     }
 
     /**
-     * @brief Milliseconds since std::chrono::steady_clock's epoch, right now.
+     * @brief The time, in milliseconds, of the timeline frames, animations,
+     *        gestures and text editing share: steady_clock's, unless a test
+     *        replaced it (setMonotonicClockForTesting()).
      *
-     * Shared by gesture recognizers that stamp a pointer-down time (tap/
-     * double-tap/long-press) — factored out so each recognizer doesn't
-     * repeat the same duration_cast boilerplate.
+     * Read it instead of steady_clock wherever the time is compared with
+     * frame ticks or event timestamps, so a test's fake clock moves all of
+     * them together.
      */
-    inline uint64_t currentMonotonicMs() noexcept
-    {
-        return static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now().time_since_epoch())
-                .count());
-    }
+    uint64_t currentMonotonicMs() noexcept;
+
+    /**
+     * @brief Replaces the clock behind currentMonotonicMs(); nullptr
+     *        restores steady_clock. For tests (WidgetTester's fake clock):
+     *        set it on the UI thread before frames run.
+     */
+    void setMonotonicClockForTesting(uint64_t (*clock)()) noexcept;
 
 } // namespace systems::leal::campello_widgets

@@ -403,6 +403,49 @@ Two modes:
 Uses: campello_fui editor tests (select, drag, keyframe toggles, undo), and
 campello_widgets' own tests, which today build these pieces ad hoc.
 
+### Implemented (campello_widgets branch `feat/widget-tester`)
+
+`inc/campello_widgets/testing/widget_tester.hpp`, `src/testing/widget_tester.cpp`.
+Differences from the sketch above:
+
+- **Part of `campello_widgets`, not a separate library** (as decided): the
+  CMake option `CAMPELLO_WIDGETS_TESTER` (off by default, on with
+  `BUILD_TESTS`) compiles it in and defines `CAMPELLO_WIDGETS_HAS_TESTER`.
+- **Finders return `Element*`**: `findByKey`, `findText`, `findWidget<W>()`,
+  `findWhere`/`findAllWhere`. Positions come from `rectOf(element)` /
+  `centerOf(element)` instead of `globalRect(RenderBox*)`: there is no general
+  `localToGlobal`, so the tester records where each render object was painted
+  (through transforms, clips and scroll offsets) with a new paint hook.
+- Input: `tap`, `longPress`, `drag` (by position or element), `hover`,
+  `scroll`, `sendPointerEvent`, `sendKey(KeyCode, modifiers)` /
+  `sendKeyEvent`, `enterText` (was `typeText`; returns false when no field has
+  focus). Touch by default (`pointer_kind`). Input does not pump, as in Flutter.
+- `pumpAndSettle(step, timeout)` returns whether it settled. It waits for
+  tickers, rebuilds, layout and posted tasks, not frame requests (a focused
+  field's blinking cursor requests frames forever).
+- `renderToImage(background)` uses its own `Renderer` and the item 4
+  `after_draw` copy plus fence, waited synchronously, not an
+  `OffscreenWindow`: a test wants this frame now, not a stream. Returns a
+  `TestImage` (RGBA8, tightly packed).
+
+Small library additions it needed:
+
+- `setMonotonicClockForTesting()`; `currentMonotonicMs()` is now defined in
+  the library. Frame ticks, text-edit undo coalescing, cursor blink and the
+  scroll views' wheel gating read it instead of `steady_clock`, so the fake
+  clock drives them.
+- `detail::setPaintObserver()` (called at the top of `RenderObject::paint`).
+- `TickerScheduler::hasListeners()`, `Element::hasDirtyElements()`.
+
+Verified: macOS (963 universal tests including 5 for the tester, 30
+integration tests including 3 GPU ones), Android/Vulkan (963 and 14), web
+(the tester's universal tests under Node).
+
+Not done: migrating the existing ad hoc harnesses (`test_modal_popup.cpp`
+and others) to the tester; golden-file helpers; `renderToImage()` on the web
+(the fence wait sleeps, which needs ASYNCIFY and a frame callback). One
+tester at a time, on one thread.
+
 ---
 
 ## Release plan

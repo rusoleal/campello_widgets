@@ -61,6 +61,9 @@ namespace systems::leal::campello_widgets
          */
         void unsubscribe(uint64_t id);
 
+        /// Whether anything is subscribed (a running animation, a ticker).
+        bool hasListeners() const noexcept { return !listeners_.empty(); }
+
     private:
         uint64_t next_id_ = 1;
         std::unordered_map<uint64_t, std::function<void(uint64_t)>> listeners_;

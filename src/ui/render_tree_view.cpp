@@ -514,9 +514,7 @@ namespace systems::leal::campello_widgets
             // (see gesture_constants.hpp's currentMonotonicMs() doc / the
             // plan this change came from) -- kept on its own independent
             // steady_clock::now() read, same as before.
-            last_scroll_event_ms_ = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now().time_since_epoch()).count());
+            last_scroll_event_ms_ = currentMonotonicMs();
             break;
         }
         }

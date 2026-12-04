@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <campello_widgets/ui/gesture_constants.hpp>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -534,9 +535,7 @@ namespace systems::leal::campello_widgets
                 // why trailing OS momentum trickle shouldn't count.
                 if (std::abs(delta) >= kSignificantScrollDelta)
                 {
-                    last_scroll_event_ms_ = static_cast<uint64_t>(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch()).count());
+                    last_scroll_event_ms_ = currentMonotonicMs();
                     // Phased gestures start their fling on `ended` instead.
                     wheel_momentum_pending_ = (event.scroll_phase == ScrollPhase::none);
                 }
