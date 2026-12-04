@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-04
+
 ### Fixed
 - **Text layout could call into a deleted draw backend.** A `Renderer` sets `RenderObject::activeBackend()` (a raw pointer, used to measure text) during layout and never cleared it, so after that renderer was destroyed, the next text layout or text-field hit test elsewhere called into freed memory and crashed. Seen when a `WidgetTester` that used `renderToImage()` was followed by another tester in the same process; an app closing a window whose renderer had laid out last was exposed the same way. `~Renderer()` and `Renderer::setDrawBackend()` now clear the pointer if it is still theirs (new `RenderObject::clearActiveBackend()`).
 
