@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-04
+
 ### Added
 - **`Paragraph`: text laid out, measured and drawn on any canvas, without widgets** (`inc/campello_widgets/ui/paragraph.hpp`; Flutter's `dart:ui` `Paragraph`). `ParagraphBuilder` takes styled text (`pushStyle()` / `addText()` / `pop()`); `Paragraph::layout(width)` breaks lines at spaces and newlines (a word wider than the line breaks between code points) and applies `ParagraphStyle`: `text_align` (left, right, centre, justify, start/end with `text_direction`), `max_lines`, `ellipsis`, line `height`. It then reports `width()`, `height()`, `longestLine()`, `min/maxIntrinsicWidth()`, `alphabeticBaseline()`, `didExceedMaxLines()`, `computeLineMetrics()`, `getBoxesForRange()` (highlights, hit areas) and `getPositionForOffset()` (caret). `Canvas::drawParagraph(paragraph, origin)` draws it. See `TEXT_AND_PATHS_PROPOSAL.md` item 1.
 - **`TextSystem`: text measured without a renderer** (`inc/campello_widgets/ui/text_system.hpp`). `TextSystem::instance().measure(span)` gives a run's width, ascent, descent and leading as `drawText()` draws it, from startup, in tests and in headless tools. CoreText on macOS and iOS; on other platforms, for now, the active draw backend while a renderer lays out and an estimate otherwise. `setForTesting()` and `FixedTextSystem` (fixed advances) make text layout deterministic in tests. The Metal backend's `measureText()` now forwards to it.
