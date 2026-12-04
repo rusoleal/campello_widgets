@@ -95,21 +95,28 @@ checking the glyph bounds double.
 `Texture::native` is private (an opaque backend handle struct). There is no
 way to give a texture to another API in the same process.
 
-### Proposal
+### Implemented (campello_gpu branch `feat/native-handles`)
+
+Named in campello_gpu's `get…` style:
 
 ```cpp
 // campello_gpu
 enum class Backend { metal, vulkan, directx12, webgpu };
-Backend Device::backend() const;
+Backend Device::getBackend();
 
-/// Borrowed, not retained: valid while this object lives.
-///   Metal: id<MTLTexture>   Vulkan: VkImage   D3D12: ID3D12Resource*   WebGPU: WGPUTexture
-void* Texture::nativeHandle() const;
-///   Metal: id<MTLDevice>    Vulkan: VkDevice  D3D12: ID3D12Device*     WebGPU: WGPUDevice
-void* Device::nativeHandle() const;
-///   Metal: id<MTLCommandQueue>  Vulkan: VkQueue  D3D12: ID3D12CommandQueue*
-void* Device::nativeQueueHandle() const;
+/// Borrowed, not retained: valid while the object lives.
+///   Metal: MTL::Device*        Vulkan: VkDevice  D3D12: ID3D12Device*        WebGPU: WGPUDevice
+void* Device::getNativeHandle();
+///   Metal: MTL::CommandQueue*  Vulkan: VkQueue   D3D12: ID3D12CommandQueue*  WebGPU: WGPUQueue
+void* Device::getNativeQueueHandle();
+///   Metal: MTL::Texture*       Vulkan: VkImage   D3D12: ID3D12Resource*      WebGPU: WGPUTexture
+/// uint64_t, not void*: a VkImage is a 64-bit integer on 32-bit platforms.
+uint64_t Texture::getNativeHandle();
 ```
+
+Verified on Metal, WebGPU (headless Chrome) and Vulkan (Android device).
+Direct3D 12 is written but not compiled; shareable textures for Spout
+(below) wait for the Windows machine. Both are in campello_gpu's `TODO.md`.
 
 Uses:
 
