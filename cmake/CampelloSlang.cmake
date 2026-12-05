@@ -58,7 +58,10 @@ function(campello_find_slangc out_var)
         return()
     endif()
 
-    set(dir "${CMAKE_BINARY_DIR}/_slang/${v}")
+    # Where fetched sources go (FetchContent's _deps/<name>-src): build
+    # checks that skip third-party trees (the web CI's side-module scan:
+    # slangc ships .so files) skip it too.
+    set(dir "${CMAKE_BINARY_DIR}/_deps/slang-src/${v}")
     # The host's suffix: CMAKE_EXECUTABLE_SUFFIX is the target's (".js" on the web).
     set(host_suffix "")
     if(CMAKE_HOST_WIN32)
@@ -66,7 +69,7 @@ function(campello_find_slangc out_var)
     endif()
     set(exe "${dir}/bin/slangc${host_suffix}")
     if(NOT EXISTS "${exe}")
-        set(archive "${CMAKE_BINARY_DIR}/_slang/slang-${v}-${os}-${arch}.tar.gz")
+        set(archive "${CMAKE_BINARY_DIR}/_deps/slang-src/slang-${v}-${os}-${arch}.tar.gz")
         message(STATUS "Downloading slangc ${v} (${os}-${arch})")
         file(DOWNLOAD
             "https://github.com/shader-slang/slang/releases/download/v${v}/slang-${v}-${os}-${arch}.tar.gz"
