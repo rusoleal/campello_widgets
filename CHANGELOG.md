@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI: a `CI result` job, green only when every other job passed: the one check `main`'s ruleset requires.
 - `.github/workflows/release.yml`: pushing a tag `vX.Y.Z` publishes its GitHub Release, only for a commit on `main` whose `CI result` passed and whose `CMakeLists.txt` version matches; notes from `CHANGELOG.md`.
 
+### Changed
+- CI is faster and uses fewer runners (macOS runners are limited in number):
+  - Every build compiles in parallel (`CMAKE_BUILD_PARALLEL_LEVEL=4`; on Windows also `CL=/MP`). Before this, they compiled one file at a time.
+  - Tests run 4 at a time. The suites that time gestures, scrolls and threads with the wall clock still run one at a time, afterwards.
+  - A push to `main` whose tree matches a merged pull request's head that already passed `CI result` builds nothing again: its `CI result` passes on the strength of that run.
+
 ## [0.28.1] - 2026-12-05
 
 ### Fixed

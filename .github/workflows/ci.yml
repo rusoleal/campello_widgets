@@ -11,12 +11,68 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Every `cmake --build` compiles in parallel: -j4 for Makefiles, /m:4 for
+# Visual Studio (Windows builds also set CL=/MP, so files inside one project
+# compile in parallel too). Without it builds compile one file at a time.
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
 jobs:
+  # ---------------------------------------------------------------------------
+  # A push to main after a pull request merges is the code that pull request's
+  # CI already tested: the ruleset requires the branch to be up to date, so
+  # the merged commit has the same tree as the pull request's head. Then no
+  # job builds again and "CI result" passes on the strength of that run (the
+  # release workflow needs "CI result" on the commit on main). Anything else
+  # (a direct push, a different tree, the head's CI not green, an API error)
+  # runs the full CI.
+  # ---------------------------------------------------------------------------
+  tested:
+    name: Already tested?
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tested=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2" 2>/dev/null || true; }
+            tree=$(api "git/commits/$GITHUB_SHA" .tree.sha)
+            heads=""
+            # The commit -> pull request index can lag the push by a few seconds.
+            for i in 1 2 3; do
+              heads=$(api "commits/$GITHUB_SHA/pulls" '.[] | select(.merged_at != null) | .head.sha')
+              [ -n "$heads" ] && break
+              sleep 10
+            done
+            for head in $heads; do
+              head_tree=$(api "git/commits/$head" .tree.sha)
+              result=$(api "commits/$head/check-runs?check_name=CI%20result&filter=latest" \
+                '[.check_runs[] | select(.status == "completed" and .app.slug == "github-actions")][0].conclusion // ""')
+              echo "pull request head $head: tree $head_tree, CI result '$result' (this commit: tree $tree)"
+              if [ -n "$tree" ] && [ "$head_tree" = "$tree" ] && [ "$result" = success ]; then
+                tested=true
+                break
+              fi
+            done
+          fi
+          echo "tested=$tested"
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+
   # ---------------------------------------------------------------------------
   # Desktop — build + test (Debug & Release, multiple archs where possible)
   # ---------------------------------------------------------------------------
   desktop:
     name: ${{ matrix.platform }} / ${{ matrix.arch }} / ${{ matrix.build_type }}
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -100,10 +156,18 @@ jobs:
 
       - name: Build
         shell: bash
+        env:
+          # MSVC: compile a project's files in parallel (MSBuild's /m only
+          # builds projects in parallel). /FS: those compilers share one PDB.
+          CL: ${{ runner.os == 'Windows' && '/MP /FS' || '' }}
         run: |
           cmake --build "build/${{ matrix.platform }}_${{ matrix.arch }}_${{ matrix.build_type }}_test" \
             --config "${{ matrix.build_type }}"
 
+      # Tests run 4 at a time, except the suites that drive gestures, scrolls
+      # and threads in real time (sleep_for between synthetic pointer events,
+      # wall-clock velocities): on a loaded runner their timing stretches and
+      # velocities dilute, so they run afterwards, one at a time.
       - name: Test
         if: matrix.test == true
         shell: bash
@@ -114,10 +178,14 @@ jobs:
             # this job runs both x86_64 and native arm64 Linux runners.
             export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           fi
-          ctest --test-dir "build/${{ matrix.platform }}_${{ matrix.arch }}_${{ matrix.build_type }}_test" \
-            --output-on-failure \
-            -C "${{ matrix.build_type }}" \
-            -E "campello_input"
+          dir="build/${{ matrix.platform }}_${{ matrix.arch }}_${{ matrix.build_type }}_test"
+          timing='^(GestureDetectorFixture|VerticalDragFixture|RealPipelineRefreshFixture|ScrollViewFixture|ScrollViewOverscrollFixture|RenderListView|RenderViewport|RasterThread)\.'
+          status=0
+          ctest --test-dir "$dir" --output-on-failure -C "${{ matrix.build_type }}" \
+            --parallel 4 -E "campello_input|$timing" || status=1
+          ctest --test-dir "$dir" --output-on-failure -C "${{ matrix.build_type }}" \
+            -R "$timing" -E "campello_input" || status=1
+          exit $status
 
   # ---------------------------------------------------------------------------
   # Linux — multi-window (Phase 17): the linux_multi_window example's
@@ -127,6 +195,8 @@ jobs:
   # ---------------------------------------------------------------------------
   linux-multi-window:
     name: Linux / multi-window (X11 + Wayland)
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -188,6 +258,8 @@ jobs:
   # ---------------------------------------------------------------------------
   ios:
     name: iOS / arm64 / ${{ matrix.build_type }}
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -219,6 +291,8 @@ jobs:
   # ---------------------------------------------------------------------------
   android:
     name: Android / ${{ matrix.arch }} / ${{ matrix.build_type }}
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -269,6 +343,8 @@ jobs:
   # ---------------------------------------------------------------------------
   windows-gdk:
     name: Windows / GDK Gaming.Desktop.x64
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -319,6 +395,8 @@ jobs:
 
       - name: Build
         shell: bash
+        env:
+          CL: /MP /FS
         run: cmake --build build_gdk --config Release --target campello_widgets
 
   # ---------------------------------------------------------------------------
@@ -331,6 +409,8 @@ jobs:
   # ---------------------------------------------------------------------------
   web:
     name: Web / WASM (emsdk ${{ matrix.emsdk }})
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -401,19 +481,25 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # One check for the branch ruleset to require: green only if every job
-  # above passed (a failed, cancelled or skipped job fails it). Add new jobs
-  # to `needs`.
+  # above passed (a failed, cancelled or skipped job fails it), or `tested`
+  # found this exact tree already passed CI in a merged pull request. Add new
+  # jobs to `needs`.
   # ---------------------------------------------------------------------------
   ci-result:
     name: CI result
     if: always()
-    needs: [desktop, linux-multi-window, ios, android, windows-gdk, web]
+    needs: [tested, desktop, linux-multi-window, ios, android, windows-gdk, web]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
         env:
+          TESTED: ${{ needs.tested.outputs.tested }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
+          if [ "$TESTED" = true ]; then
+            echo "Same tree as a merged pull request whose CI result passed: not built again."
+            exit 0
+          fi
           echo "Job results: $RESULTS"
           for r in $RESULTS; do
             if [ "$r" != "success" ]; then echo "::error::A CI job ended '$r'"; exit 1; fi
