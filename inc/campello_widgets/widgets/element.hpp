@@ -142,6 +142,27 @@ namespace systems::leal::campello_widgets
         /// Whether some element is waiting to be rebuilt by the next buildScope().
         static bool hasDirtyElements() noexcept { return !dirty_elements_.empty(); }
 
+        /**
+         * @brief Holds back synchronous rebuilds while it lives.
+         *
+         * With no frame callback (a WidgetTester), markNeedsBuild() rebuilds
+         * at once. Inside event delivery that destroys what is still running
+         * on the call stack: the handler's own render object, the recognizers
+         * it loops over, the closure being called. While a deferral is alive
+         * those rebuilds wait; the outermost one runs them when it ends, so
+         * a test still sees the tree rebuilt right after the event -- as a
+         * real app's frame callback rebuilds after the event, never during.
+         * PointerDispatcher holds one around every event and tick.
+         */
+        class SyncBuildDeferral
+        {
+        public:
+            SyncBuildDeferral() noexcept;
+            ~SyncBuildDeferral();
+            SyncBuildDeferral(const SyncBuildDeferral&)            = delete;
+            SyncBuildDeferral& operator=(const SyncBuildDeferral&) = delete;
+        };
+
         // ------------------------------------------------------------------
         // Tree reconciliation
         // ------------------------------------------------------------------
@@ -261,6 +282,7 @@ namespace systems::leal::campello_widgets
 
         static std::vector<Element*> dirty_elements_;
         static std::unordered_set<const Element*> s_alive_;
+        static int sync_build_deferrals_;
 
         void debugFillProperties(DiagnosticsPropertyBuilder& properties) const override;
         std::vector<std::shared_ptr<DiagnosticsNode>> debugDescribeChildren() const override;

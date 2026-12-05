@@ -177,3 +177,48 @@ TEST(WidgetTester, TypesIntoAFocusedTextField)
     // ignores that.
     EXPECT_TRUE(tester.pumpAndSettle());
 }
+
+TEST(WidgetTester, TappingAPopupMenuItemClosesTheMenu)
+{
+    // Choosing an item closes the menu at once (a WidgetTester rebuilds
+    // synchronously), destroying the recognizers the tap's arena still
+    // holds: the arena must not call them afterwards.
+    std::string chosen;
+    auto menu = std::make_shared<cw::PopupMenuButton>();
+    menu->child = cw::SizedBox::create(80.0f, 30.0f, std::make_shared<cw::Text>("Menu"));
+    for (const char* name : {"One", "Two"})
+        menu->items.push_back(cw::PopupMenuItem{name, {}, true, false, [&chosen, name] { chosen = name; }});
+    auto entry = std::make_shared<cw::OverlayEntry>();
+    entry->child = cw::Align::create(cw::Alignment::topLeft(), menu);
+    cwt::WidgetTester tester({400.0f, 300.0f});
+    tester.pumpWidget(std::make_shared<cw::Overlay>(std::vector<std::shared_ptr<cw::OverlayEntry>>{entry}));
+
+    ASSERT_TRUE(tester.tap(tester.findText("Menu")));
+    tester.pump();
+    ASSERT_NE(tester.findText("Two"), nullptr);
+    ASSERT_TRUE(tester.tap(tester.findText("Two")));
+    tester.pump();
+    EXPECT_EQ(chosen, "Two");
+    EXPECT_EQ(tester.findText("Two"), nullptr);
+}
+
+TEST(WidgetTester, ChoosingADropdownItemClosesItAndReportsIt)
+{
+    int chosen = 0;
+    auto dropdown = std::make_shared<cw::DropdownButton<int>>();
+    dropdown->value = 1;
+    dropdown->items = {cw::DropdownMenuItem<int>{1, std::make_shared<cw::Text>("One")},
+                       cw::DropdownMenuItem<int>{2, std::make_shared<cw::Text>("Two")}};
+    dropdown->on_changed = [&chosen](int v) { chosen = v; };
+    auto entry = std::make_shared<cw::OverlayEntry>();
+    entry->child = cw::Align::create(cw::Alignment::topLeft(), cw::SizedBox::create(120.0f, 40.0f, dropdown));
+    cwt::WidgetTester tester({400.0f, 300.0f});
+    tester.pumpWidget(std::make_shared<cw::Overlay>(std::vector<std::shared_ptr<cw::OverlayEntry>>{entry}));
+
+    ASSERT_TRUE(tester.tap(tester.findText("One")));
+    tester.pump();
+    ASSERT_NE(tester.findText("Two"), nullptr);
+    ASSERT_TRUE(tester.tap(tester.findText("Two")));
+    tester.pump();
+    EXPECT_EQ(chosen, 2);
+}

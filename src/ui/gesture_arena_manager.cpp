@@ -41,9 +41,36 @@ namespace systems::leal::campello_widgets
         if (state.members.empty())
             return;
 
-        state.members.front()->acceptGesture(pointer_id);
+        std::vector<Call> calls;
+        calls.reserve(state.members.size());
+        calls.push_back({ state.members.front(), true });
         for (size_t i = 1; i < state.members.size(); ++i)
-            state.members[i]->rejectGesture(pointer_id);
+            calls.push_back({ state.members[i], false });
+        deliver(pointer_id, std::move(calls));
+    }
+
+    void GestureArenaManager::deliver(int32_t pointer_id, std::vector<Call> calls)
+    {
+        // Registered while delivering, so a member destroyed by an earlier
+        // callback (removeMember() from its destructor) is skipped, not
+        // called through a dangling pointer.
+        struct Registration
+        {
+            std::vector<std::vector<Call>*>& list;
+            ~Registration() { list.pop_back(); }
+        } registration{ delivering_ };
+        delivering_.push_back(&calls);
+
+        for (size_t i = 0; i < calls.size(); ++i)
+        {
+            GestureArenaMember* member = calls[i].member;
+            if (!member) continue;
+            calls[i].member = nullptr;  // delivered
+            if (calls[i].accept)
+                member->acceptGesture(pointer_id);
+            else
+                member->rejectGesture(pointer_id);
+        }
     }
 
     void GestureArenaManager::resolve(int32_t pointer_id, GestureArenaMember* member, GestureDisposition disposition)
@@ -94,7 +121,7 @@ namespace systems::leal::campello_widgets
         {
             GestureArenaMember* winner = state.members.front();
             arenas_.erase(pointer_id);
-            winner->acceptGesture(pointer_id);
+            deliver(pointer_id, { { winner, true } });
         }
         else if (state.members.empty())
         {
@@ -113,21 +140,24 @@ namespace systems::leal::campello_widgets
             if (state.eager_winner == member)
                 state.eager_winner = nullptr;
         }
+        for (auto* calls : delivering_)
+            for (auto& call : *calls)
+                if (call.member == member)
+                    call.member = nullptr;
     }
 
     void GestureArenaManager::resolveInFavorOf(int32_t pointer_id, ArenaState& state, GestureArenaMember* member)
     {
-        std::vector<GestureArenaMember*> losers;
-        losers.reserve(state.members.size());
+        std::vector<Call> calls;
+        calls.reserve(state.members.size() + 1);
         for (auto* m : state.members)
             if (m != member)
-                losers.push_back(m);
+                calls.push_back({ m, false });
+        calls.push_back({ member, true });
 
         arenas_.erase(pointer_id);
 
-        for (auto* loser : losers)
-            loser->rejectGesture(pointer_id);
-        member->acceptGesture(pointer_id);
+        deliver(pointer_id, std::move(calls));
     }
 
 } // namespace systems::leal::campello_widgets

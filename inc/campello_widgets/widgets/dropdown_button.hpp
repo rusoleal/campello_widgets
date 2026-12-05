@@ -260,9 +260,12 @@ namespace systems::leal::campello_widgets
                     if (item.enabled) {
                         auto g  = std::make_shared<GestureDetector>();
                         g->on_tap = [this, val = item.value]() {
+                            // close() can destroy this closure (see
+                            // PopupMenuButton): copy the value out first.
+                            const auto value = val;
                             close();
                             const auto& ww = this->widget();
-                            if (ww.on_changed) ww.on_changed(val);
+                            if (ww.on_changed) ww.on_changed(value);
                         };
                         g->child = padded;
 

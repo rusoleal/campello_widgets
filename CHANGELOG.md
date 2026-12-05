@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-05
+
+### Fixed
+- **A `WidgetTester` rebuilt in the middle of delivering an event**: with no frame callback, `setState()` rebuilds at once, so a tap handler's `setState()` could destroy what was still running on the call stack (the handler's render object, the recognizers it loops over, the closure being called). Pointer events and ticks now hold an `Element::SyncBuildDeferral`: rebuilds asked for during delivery run when it ends, as a real app's frame callback rebuilds after the event. Tests still see the rebuilt tree right after `tap()`.
+- **A tap could call a gesture recognizer that was already destroyed**: when an arena resolves (on pointer up, or a member's accept), it delivers accept and reject calls from a copy of its members, after taking the arena out of the manager. If one of those calls destroyed another member (a callback that rebuilds the tree synchronously, as in a `WidgetTester`, or a menu closing), that member's `removeMember()` didn't reach the copy, and the arena called it anyway. `GestureArenaManager` now tracks the calls it is delivering, and `removeMember()` clears a dying member from them too. Tests: `tests/universal/test_gesture_arena_manager.cpp`.
+- **Choosing a `PopupMenuButton` or `DropdownButton` item read freed memory**: the item's tap handler closed the menu first, which can destroy the handler's own closure, and then called the item's callbacks from it. It now copies them out before closing. Tests: `tests/universal/test_widget_tester.cpp` (a menu and a dropdown in a `WidgetTester`, which crashed before).
+
 ## [0.28.2] - 2026-12-05
 
 ### Fixed
