@@ -335,6 +335,11 @@ namespace systems::leal::campello_widgets
                 auto path = it->second.path;
                 const Offset delta_since_down = stamped.position - it->second.down_position;
                 active_pointers_.erase(it);
+                // Who holds the pointer now: it gets the up; it may release
+                // the capture while handling it.
+                RenderBox* capturer = nullptr;
+                if (auto c = captured_pointers_.find(stamped.pointer_id); c != captured_pointers_.end())
+                    capturer = c->second;
 
                 path.erase(
                     std::remove_if(path.begin(), path.end(),
@@ -349,6 +354,30 @@ namespace systems::leal::campello_widgets
                         adjusted.push_back({entry.target, entry.local_position + delta_since_down});
 
                     dispatch(adjusted, stamped);
+
+                    // A box that captured the pointer while the down was
+                    // still going up the path (a TextField) left the boxes
+                    // above it with a down and no end: a scroll view then
+                    // thought the button was still held and panned on hover.
+                    // Every box that saw the down gets a cancel instead.
+                    if (capturer)
+                    {
+                        PointerEvent cancel_event = stamped;
+                        cancel_event.kind = PointerEventKind::cancel;
+                        for (const auto& entry : adjusted)
+                        {
+                            if (entry.target == capturer || !isBoxAlive(entry.target))
+                                continue;
+                            auto handler = handlers_.find(entry.target);
+                            if (handler == handlers_.end())
+                                continue;
+                            PointerEvent local_event = cancel_event;
+                            local_event.local_position = entry.local_position;
+                            // A copy: a handler may remove handlers.
+                            auto call = handler->second;
+                            call(local_event);
+                        }
+                    }
                 }
             }
 

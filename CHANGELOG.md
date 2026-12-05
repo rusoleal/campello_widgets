@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-05
+
+### Added
+- **`FocusNode::addListener()` / `removeListener()`**: any number of watchers hear a node's focus changes, after `on_focus_changed`, like Flutter's `FocusNode.addListener`. `TextField` takes the node's single `on_focus_changed`, so an app that hands it a node had no way to hear it lose focus (to commit what was typed when the user clicks elsewhere). A listener may remove itself or others while being called. Tests: `FocusNodeListeners.*`.
+
+### Fixed
+- **A scroll view panned with the mouse's hover after a click on a `TextField` in it.** The field captures the pointer on down, so the down still went up the path to the scroll view, but the up went only to the field: the scroll view thought the button was still held. On up or cancel of a captured pointer, every other box that saw the down now gets a cancel. Tests: `PointerCapture.*`.
+- **Typing went nowhere after a form rebuilt around the focused field.** A `TextField` disposed or rebuilt while another field had focus (rows shifting after an edit) released the window's text input target, the focused field's; a field now releases it only if it is its own. Test: `TextFieldInputTarget.*`.
+- `FocusManager` clears its current focus before telling the node it lost it, so a focus callback that moves focus elsewhere isn't undone.
+
 ## [0.29.0] - 2026-12-05
 
 ### Added
