@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-05
+
+### Fixed
+- **The web CI failed on v0.28.0**: slangc, downloaded into `build/_slang`, ships `.so` libraries, which the side-module check rejects. It now goes where fetched sources go, `_deps/slang-src/<version>`, which that check (and others) skip.
+
+### Changed
+- `AGENTS.md`: never commit to `main` (branch, pull request, merge); never release before CI is green.
+
 ## [0.28.0] - 2026-12-05
 
 ### Added

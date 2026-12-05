@@ -11,3 +11,8 @@
 - Layout protocol, key subsystems, and code style
 
 Always consult `CLAUDE.md` before making changes to understand conventions, namespace rules (`systems::leal::campello_widgets`), and where to place new files.
+
+## Branches, pull requests and releases
+
+- **Never commit to `main` directly.** Work on a branch (`feature/*`, `fix/*`), push it, open a pull request and merge it; version and dependency bumps too.
+- **Never publish a release before CI is green.** The release commit reaches `main` through a pull request; once CI on it passes (every job), tag it `vX.Y.Z` and publish a GitHub Release: title the tag, notes that version's `CHANGELOG.md` section, marked latest. Local checks don't replace CI. If CI fails after a tag is public, fix forward with a patch release; never move a tag.
