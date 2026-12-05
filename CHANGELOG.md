@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-05
+
+### Added
+- **`ImageFilter::bloom(threshold, sigma, intensity)`**: the layer's parts brighter than `threshold` (the brightest channel, soft knee) are blurred and added back `intensity` times; the glow may light transparent pixels in the layer. `sigma` is in the layer's logical pixels, so the glow keeps its size at any pixel ratio or zoom. Built from two fragment programs of campello_widgets' own (`src/shaders/bloom/`, generated headers committed) and the backend's blur, on halved textures until the blur reaches. Where fragment programs don't run (D3D12 for now) the layer is drawn without it.
+- **Fragment programs on Vulkan and WebGPU**: `VulkanDrawBackend` runs the SPIR-V (WGSL on the web) that `campello_widgets_add_fragment_program()` already generated, with a bind group layout from slangc's reflection.
+- `campello_widgets_add_fragment_program(... DEPENDS <files>)`: files the program includes, so editing one recompiles it.
+- `CAMPELLO_WIDGETS_REGENERATE_SHADERS` (CMake option, on when campello_widgets is the top-level project): recompile the built-in programs with slangc; consumers use the committed headers.
+
+### Fixed
+- **Web builds never found the downloaded slangc**: its path used the target's executable suffix (`.js`), so fragment programs fell back to committed headers (or had no binaries at all). The host's suffix is used.
+- The integration tests didn't build on Linux and the web (a unity-build name clash in `test_fragment_program.cpp`), which failed CI's Linux multi-window job. Two text tests failed there too since v0.26.0: `ParagraphPlatform.DrawsCentredTextWhereItsMetricsSay` now skips where there is no text system (its metrics are estimates there, like the other real-font tests), and `BlurPlatform.TextGlowLightsAroundTheGlyphs` asks for a glow above 20 (Vulkan and WebGPU give 29-30).
+
 ## [0.27.1] - 2026-12-04
 
 ### Fixed

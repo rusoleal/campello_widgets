@@ -8,7 +8,8 @@
 #       TARGET     my_app                        # gets the dependency and include dir
 #       NAME       scanlines                     # a C++ identifier
 #       SLANG      shaders/scanlines.slang       # defines shade()
-#       OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders/generated)  # optional
+#       OUTPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders/generated   # optional
+#       DEPENDS    shaders/common.slang)         # optional: files it #includes
 #
 #   #include "scanlines_program.h"
 #   auto program = cw::FragmentProgram::fromDesc(scanlines_program::desc());
@@ -26,7 +27,7 @@ set(CAMPELLO_WIDGETS_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../inc" CACHE
 set(CAMPELLO_WIDGETS_IOS_SHADER_TARGET "16.0" CACHE STRING "iOS deployment target for app fragment programs")
 
 function(campello_widgets_add_fragment_program)
-    cmake_parse_arguments(ARG "" "TARGET;NAME;SLANG;OUTPUT_DIR" "" ${ARGN})
+    cmake_parse_arguments(ARG "" "TARGET;NAME;SLANG;OUTPUT_DIR" "DEPENDS" ${ARGN})
     if(NOT ARG_TARGET OR NOT ARG_NAME OR NOT ARG_SLANG)
         message(FATAL_ERROR "campello_widgets_add_fragment_program: TARGET, NAME and SLANG are required")
     endif()
@@ -51,6 +52,10 @@ function(campello_widgets_add_fragment_program)
         "#include \"${source}\"\n#include \"campello_widgets/shaders/fragment_entry.slang\"\n")
     set(slang_args "${entry}" -I "${inc}" -entry vertexMain -stage vertex -entry fragmentMain -stage fragment)
     set(deps "${source}" ${contract} "${embed}")
+    foreach(dep IN LISTS ARG_DEPENDS)
+        get_filename_component(dep "${dep}" ABSOLUTE)
+        list(APPEND deps "${dep}")
+    endforeach()
 
     campello_find_slangc(slangc)
     set(outputs "")

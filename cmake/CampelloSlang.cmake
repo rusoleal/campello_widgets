@@ -59,7 +59,12 @@ function(campello_find_slangc out_var)
     endif()
 
     set(dir "${CMAKE_BINARY_DIR}/_slang/${v}")
-    set(exe "${dir}/bin/slangc${CMAKE_EXECUTABLE_SUFFIX}")
+    # The host's suffix: CMAKE_EXECUTABLE_SUFFIX is the target's (".js" on the web).
+    set(host_suffix "")
+    if(CMAKE_HOST_WIN32)
+        set(host_suffix ".exe")
+    endif()
+    set(exe "${dir}/bin/slangc${host_suffix}")
     if(NOT EXISTS "${exe}")
         set(archive "${CMAKE_BINARY_DIR}/_slang/slang-${v}-${os}-${arch}.tar.gz")
         message(STATUS "Downloading slangc ${v} (${os}-${arch})")

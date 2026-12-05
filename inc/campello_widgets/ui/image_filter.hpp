@@ -15,6 +15,7 @@ namespace systems::leal::campello_widgets
         liquidGlass,
         shader,   ///< a FragmentShader over the layer (input 0)
         compose,  ///< `inner`, then `outer` over its result
+        bloom,    ///< the layer's bright parts, blurred, added back
     };
 
     /**
@@ -33,9 +34,10 @@ namespace systems::leal::campello_widgets
      * ImageFilter::liquidGlass(16.0f)                   // rounded-rect glass, corner radius 16px
      * ImageFilter::shader(scanlines)                    // an app's fragment program
      * ImageFilter::compose(ImageFilter::shader(crt), ImageFilter::blur(2.0f))  // blur, then crt
+     * ImageFilter::bloom(0.6f, 12.0f, 1.0f)            // glow above 60% brightness, 12 logical px
      * @endcode
      *
-     * `shader` and `compose` filter a layer (`Paint::image_filter` on
+     * `shader`, `compose` and `bloom` filter a layer (`Paint::image_filter` on
      * `saveLayer()`, the `ImageFiltered` widget); BackdropFilter blurs and
      * makes glass only. A backend without fragment programs draws the
      * layer unfiltered and says so once.
@@ -69,6 +71,17 @@ namespace systems::leal::campello_widgets
 
         /// Intensity ([0, 1]) of the specular rim highlight.
         float specular_intensity = 0.5f;
+
+        // --- bloom ---------------------------------------------------------
+
+        /// bloom: brightness (0-1, the brightest channel) above which a pixel
+        /// glows, with a soft knee; 0 makes everything glow.
+        float threshold = 0.6f;
+        /// bloom: how much of the glow is added (0 is none).
+        float intensity = 1.0f;
+        /// bloom: the glow's Gaussian sigma, in the layer's *logical*
+        /// pixels (so it looks the same at any pixel ratio or zoom).
+        float glow_sigma = 12.0f;
 
         // --- shader / compose ----------------------------------------------
 
@@ -135,6 +148,23 @@ namespace systems::leal::campello_widgets
             ImageFilter f{};
             f.kind            = ImageFilterKind::shader;
             f.fragment_shader = std::move(shader);
+            return f;
+        }
+
+        /**
+         * @brief Bloom: the parts brighter than `threshold` are blurred by
+         * `sigma` (logical pixels) and added back `intensity` times; the
+         * glow may spill onto transparent pixels inside the layer.
+         * Built into campello_widgets (a fragment program); a backend
+         * without fragment programs draws the layer unfiltered.
+         */
+        static ImageFilter bloom(float threshold, float sigma, float intensity = 1.0f) noexcept
+        {
+            ImageFilter f{};
+            f.kind       = ImageFilterKind::bloom;
+            f.threshold  = threshold;
+            f.glow_sigma = sigma;
+            f.intensity  = intensity;
             return f;
         }
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project(campello_widgets VERSION 0.27.1 LANGUAGES CXX)
+project(campello_widgets VERSION 0.28.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -94,6 +94,25 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(linux.cmake)
 else()
     message(FATAL_ERROR "Unsupported platform: ${CMAKE_SYSTEM_NAME}")
+endif()
+
+# Built-in fragment programs (ImageFilter::bloom), compiled like an app's
+# (cmake/CampelloWidgetsShaders.cmake). The generated headers are committed:
+# a consumer builds without slangc; this repo's own build regenerates them.
+option(CAMPELLO_WIDGETS_REGENERATE_SHADERS
+       "Recompile the built-in fragment programs with slangc" ${PROJECT_IS_TOP_LEVEL})
+set(CAMPELLO_WIDGETS_BUILTIN_PROGRAMS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/bloom)
+if(CAMPELLO_WIDGETS_REGENERATE_SHADERS)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/CampelloWidgetsShaders.cmake)
+    foreach(program bloom_down bloom_combine)
+        campello_widgets_add_fragment_program(
+            TARGET     campello_widgets
+            NAME       ${program}
+            SLANG      ${CAMPELLO_WIDGETS_BUILTIN_PROGRAMS_DIR}/${program}.slang
+            OUTPUT_DIR ${CAMPELLO_WIDGETS_BUILTIN_PROGRAMS_DIR}/generated)
+    endforeach()
+else()
+    target_include_directories(campello_widgets PRIVATE ${CAMPELLO_WIDGETS_BUILTIN_PROGRAMS_DIR}/generated)
 endif()
 
 # WidgetTester: for apps' test builds. Kept out of release builds of the

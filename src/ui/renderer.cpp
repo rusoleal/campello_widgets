@@ -38,7 +38,12 @@
 #include <campello_gpu/constants/texture_usage.hpp>
 #include <campello_gpu/descriptors/begin_render_pass_descriptor.hpp>
 
+#include <algorithm>
 #include <atomic>
+
+// The built-in fragment programs (CMakeLists.txt: src/shaders/bloom/generated).
+#include "bloom_combine_program.h"
+#include "bloom_down_program.h"
 #include <variant>
 
 namespace GPU = systems::leal::campello_gpu;
@@ -2188,13 +2193,13 @@ namespace systems::leal::campello_widgets
     }
 
     std::shared_ptr<campello_gpu::Texture> Renderer::runFragmentShader(
-        const FragmentShader&                   shader,
-        std::shared_ptr<campello_gpu::Texture>  like,
-        std::shared_ptr<campello_gpu::Texture>  input0,
-        std::shared_ptr<campello_gpu::Texture>  mask,
+        const FragmentShader&                                       shader,
+        std::uint32_t width, std::uint32_t height,
+        const std::vector<std::shared_ptr<campello_gpu::Texture>>&  inputs,
+        std::shared_ptr<campello_gpu::Texture>                      mask,
         float logical_w, float logical_h, float dpr)
     {
-        if (!draw_backend_ || !frame_encoder_ || !like)
+        if (!draw_backend_ || !frame_encoder_ || width == 0 || height == 0)
             return nullptr;
         const FragmentProgram& program = shader.program();
         if (!draw_backend_->supportsFragmentProgram(program))
@@ -2206,14 +2211,9 @@ namespace systems::leal::campello_widgets
                     program.name().c_str());
             return nullptr;
         }
-        auto out = draw_backend_->createOffscreenTexture(
-            static_cast<uint32_t>(like->getWidth()), static_cast<uint32_t>(like->getHeight()));
+        auto out = draw_backend_->createOffscreenTexture(width, height);
         if (!out)
             return nullptr;
-
-        std::vector<std::shared_ptr<campello_gpu::Texture>> inputs;
-        if (input0)
-            inputs.push_back(std::move(input0));
 
         FragmentBuiltins builtins;
         builtins.size[0]     = logical_w;
@@ -2245,10 +2245,14 @@ namespace systems::leal::campello_widgets
         {
             if (!filter.fragment_shader)
                 return layer;
-            auto out = runFragmentShader(*filter.fragment_shader, layer, layer, nullptr,
-                                         logical_w, logical_h, dpr);
+            auto out = runFragmentShader(*filter.fragment_shader,
+                                         static_cast<std::uint32_t>(layer->getWidth()),
+                                         static_cast<std::uint32_t>(layer->getHeight()),
+                                         {layer}, nullptr, logical_w, logical_h, dpr);
             return out ? out : layer;
         }
+        case ImageFilterKind::bloom:
+            return bloomLayer(filter, std::move(layer), logical_w, logical_h, dpr);
         case ImageFilterKind::compose:
         {
             if (filter.inner)
@@ -2259,6 +2263,80 @@ namespace systems::leal::campello_widgets
         }
         }
         return layer;
+    }
+
+    namespace
+    {
+        // The built-in programs behind ImageFilter::bloom (src/shaders/bloom/).
+        struct BloomPrograms
+        {
+            std::shared_ptr<FragmentProgram> down    = FragmentProgram::fromDesc(bloom_down_program::desc());
+            std::shared_ptr<FragmentProgram> combine = FragmentProgram::fromDesc(bloom_combine_program::desc());
+        };
+        const BloomPrograms& bloomPrograms()
+        {
+            static const BloomPrograms programs;
+            return programs;
+        }
+    }
+
+    // Bloom, all on the GPU with fragment programs and the backend's blur:
+    //   1. halve the layer, keeping what is brighter than the threshold;
+    //   2. halve again until the glow's sigma is at most ~4 texels there
+    //      (the blur kernel's reach), each step a 16-texel tent;
+    //   3. blur that small texture with what is left of the sigma;
+    //   4. add it back over the layer, upscaled with a tent.
+    // The sigma is in logical pixels: texels = sigma * (layer texels per
+    // logical pixel), so the glow keeps its size at any zoom.
+    std::shared_ptr<campello_gpu::Texture> Renderer::bloomLayer(
+        const ImageFilter&                      filter,
+        std::shared_ptr<campello_gpu::Texture>  layer,
+        float logical_w, float logical_h, float dpr)
+    {
+        const BloomPrograms& programs = bloomPrograms();
+        if (!programs.down || !programs.combine || filter.intensity <= 0.0f || logical_w <= 0.0f)
+            return layer;
+
+        const auto lw = static_cast<std::uint32_t>(layer->getWidth());
+        const auto lh = static_cast<std::uint32_t>(layer->getHeight());
+        const float texels_per_logical = static_cast<float>(lw) / logical_w;
+        const float sigma = std::max(filter.glow_sigma, 0.0f) * texels_per_logical;
+
+        constexpr float kMaxSigmaPerLevel = 4.0f;  // blurTexture() reaches 12 texels: 3 sigma
+        int levels = 1;
+        while (levels < 8 && sigma / static_cast<float>(1 << levels) > kMaxSigmaPerLevel &&
+               (lw >> (levels + 1)) >= 2 && (lh >> (levels + 1)) >= 2)
+            ++levels;
+
+        auto down = programs.down->fragmentShader();
+        const float threshold = std::clamp(filter.threshold, 0.0f, 1.0f);
+        down->setFloat("threshold", threshold);
+        down->setFloat("knee", std::max(threshold * 0.5f, 0.05f));
+
+        std::shared_ptr<campello_gpu::Texture> glow = layer;
+        for (int level = 1; level <= levels; ++level)
+        {
+            down->setFloat("prefilter", level == 1 ? 1.0f : 0.0f);
+            const std::uint32_t w = std::max<std::uint32_t>(lw >> level, 1);
+            const std::uint32_t h = std::max<std::uint32_t>(lh >> level, 1);
+            glow = runFragmentShader(*down, w, h, {glow}, nullptr, logical_w, logical_h,
+                                     dpr / static_cast<float>(1 << level));
+            if (!glow)
+                return layer;  // the backend can't (logged once)
+        }
+
+        const float level_sigma = sigma / static_cast<float>(1 << levels);
+        if (level_sigma > 0.25f)
+        {
+            auto blurred = draw_backend_->blurTexture(glow, level_sigma, level_sigma, *frame_encoder_);
+            if (blurred)
+                glow = std::move(blurred);
+        }
+
+        auto combine = programs.combine->fragmentShader();
+        combine->setFloat("intensity", filter.intensity);
+        auto out = runFragmentShader(*combine, lw, lh, {layer, glow}, nullptr, logical_w, logical_h, dpr);
+        return out ? out : layer;
     }
 
     void Renderer::compositeFragmentShaderMask(
@@ -2272,8 +2350,10 @@ namespace systems::leal::campello_widgets
         const Rect&    clip)
     {
         rpe->end();
-        auto shaded = runFragmentShader(*shader, child_tex, nullptr, child_tex,
-                                        cmd.bounds.width, cmd.bounds.height, dpr);
+        auto shaded = runFragmentShader(*shader,
+                                        static_cast<std::uint32_t>(child_tex->getWidth()),
+                                        static_cast<std::uint32_t>(child_tex->getHeight()),
+                                        {}, child_tex, cmd.bounds.width, cmd.bounds.height, dpr);
         rpe = restartRenderPass(target_view);
         if (!shaded)
             return;

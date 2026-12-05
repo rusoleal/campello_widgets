@@ -12,6 +12,7 @@
 #include <campello_gpu/device.hpp>
 #include <campello_gpu/command_encoder.hpp>
 #include <campello_gpu/render_pipeline.hpp>
+#include <campello_gpu/shader_module.hpp>
 #include <campello_gpu/bind_group_layout.hpp>
 #include <campello_gpu/pipeline_layout.hpp>
 #include <campello_gpu/sampler.hpp>
@@ -20,6 +21,9 @@
 #include <campello_gpu/render_pass_encoder.hpp>
 #include <campello_gpu/buffer.hpp>
 #include <campello_gpu/constants/buffer_usage.hpp>
+#include <campello_gpu/descriptors/bind_group_descriptor.hpp>
+#include <campello_gpu/descriptors/bind_group_layout_descriptor.hpp>
+#include <campello_gpu/descriptors/pipeline_layout_descriptor.hpp>
 #include <campello_gpu/constants/texture_type.hpp>
 #include <campello_gpu/constants/texture_usage.hpp>
 #include <campello_gpu/constants/shader_stage.hpp>
@@ -37,6 +41,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <numeric>
@@ -2501,6 +2506,216 @@ std::shared_ptr<GPU::Texture> VulkanDrawBackend::blurTexture(
     runBlurPass(blur_h_tex_, blur_v_tex_, sigma_y, /*horizontal=*/false, encoder);
 
     return blur_v_tex_;
+}
+
+// ---------------------------------------------------------------------------
+// Fragment programs (FragmentProgram): an app's Slang program compiled to
+// SPIR-V (WGSL on the web) by campello_widgets_add_fragment_program(). One
+// full-target triangle; one bind group (set 0) laid out from slangc's
+// reflection.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+#if defined(__EMSCRIPTEN__)
+constexpr FragmentTarget kVulkanFragmentTarget = FragmentTarget::wgsl;
+#else
+constexpr FragmentTarget kVulkanFragmentTarget = FragmentTarget::spirv;
+#endif
+
+GPU::EntryObject fragmentEntry(const FragmentBinding& binding)
+{
+    GPU::EntryObject e{};
+    e.binding    = binding.slot;
+    e.visibility = static_cast<GPU::ShaderStage>(
+        static_cast<int>(GPU::ShaderStage::vertex) | static_cast<int>(GPU::ShaderStage::fragment));
+    switch (binding.kind)
+    {
+    case FragmentBinding::Kind::buffer:
+        e.type = GPU::EntryObjectType::buffer;
+        e.data.buffer.hasDinamicOffaset = false;
+        e.data.buffer.minBindingSize    = 0;
+        e.data.buffer.type              = GPU::EntryObjectBufferType::uniform;
+        break;
+    case FragmentBinding::Kind::texture:
+        e.type = GPU::EntryObjectType::texture;
+        e.data.texture.multisampled  = false;
+        e.data.texture.sampleType    = GPU::EntryObjectTextureType::ttFloat;
+        e.data.texture.viewDimension = GPU::TextureType::tt2d;
+        break;
+    case FragmentBinding::Kind::sampler:
+    case FragmentBinding::Kind::none:
+        e.type = GPU::EntryObjectType::sampler;
+        e.data.sampler.type = GPU::EntryObjectSamplerType::filtering;
+        break;
+    }
+    return e;
+}
+} // namespace
+
+bool VulkanDrawBackend::supportsFragmentProgram(const FragmentProgram& program) const
+{
+    return program.binary(kVulkanFragmentTarget) != nullptr;
+}
+
+const VulkanDrawBackend::FragmentPipeline* VulkanDrawBackend::fragmentPipeline(const FragmentProgram& program)
+{
+    auto it = fragment_pipelines_.find(program.id());
+    if (it != fragment_pipelines_.end())
+        return it->second.pipeline ? &it->second : nullptr;
+
+    FragmentPipeline& entry = fragment_pipelines_[program.id()];  // a failure is cached too
+    const FragmentProgramBinary* binary = program.binary(kVulkanFragmentTarget);
+    if (!binary)
+        return nullptr;
+#if defined(__EMSCRIPTEN__)
+    entry.module = device_->createShaderModule(reinterpret_cast<const char*>(binary->data));  // NUL-terminated
+#else
+    entry.module = device_->createShaderModule(binary->data, static_cast<uint64_t>(binary->size));
+#endif
+    if (!entry.module)
+    {
+        std::fprintf(stderr, "[campello_widgets] fragment program '%s': the shader module didn't load\n",
+                     program.name().c_str());
+        return nullptr;
+    }
+
+    GPU::BindGroupLayoutDescriptor bgl_desc{};
+    for (const FragmentBinding* b : {&binary->builtins, &binary->uniforms, &binary->sampler, &binary->mask})
+        if (b->used())
+            bgl_desc.entries.push_back(fragmentEntry(*b));
+    for (const FragmentBinding& b : binary->inputs)
+        if (b.used())
+            bgl_desc.entries.push_back(fragmentEntry(b));
+    entry.bgl = device_->createBindGroupLayout(bgl_desc);
+    if (!entry.bgl)
+        return nullptr;
+    GPU::PipelineLayoutDescriptor layout_desc{};
+    layout_desc.bindGroupLayouts = {entry.bgl};
+    entry.layout = device_->createPipelineLayout(layout_desc);
+    if (!entry.layout)
+        return nullptr;
+
+    GPU::RenderPipelineDescriptor desc{};
+    desc.layout            = entry.layout;
+    desc.topology          = GPU::PrimitiveTopology::triangleList;
+    desc.cullMode          = GPU::CullMode::none;
+    desc.frontFace         = GPU::FrontFace::ccw;
+    desc.vertex.module     = entry.module;
+    desc.vertex.entryPoint = "vertexMain";
+    GPU::FragmentDescriptor frag{};
+    frag.module     = entry.module;
+    frag.entryPoint = "fragmentMain";
+    GPU::ColorState cs{};
+    cs.format    = pixel_format_;
+    cs.writeMask = GPU::ColorWrite::all;  // no blending: the target is cleared and replaced
+    frag.targets = {cs};
+    desc.fragment = frag;
+    entry.pipeline = device_->createRenderPipeline(desc);
+    if (!entry.pipeline)
+    {
+        std::fprintf(stderr, "[campello_widgets] fragment program '%s': no pipeline\n",
+                     program.name().c_str());
+        return nullptr;
+    }
+    return &entry;
+}
+
+bool VulkanDrawBackend::runFragmentProgram(
+    const FragmentShader&                               shader,
+    std::shared_ptr<GPU::Texture>                       target,
+    const std::vector<std::shared_ptr<GPU::Texture>>&   inputs,
+    std::shared_ptr<GPU::Texture>                       mask,
+    const FragmentBuiltins&                             builtins,
+    GPU::CommandEncoder&                                encoder)
+{
+    if (!target || !linear_sampler_)
+        return false;
+    const FragmentProgram& program = shader.program();
+    const FragmentProgramBinary* binary = program.binary(kVulkanFragmentTarget);
+    const FragmentPipeline* fp = binary ? fragmentPipeline(program) : nullptr;
+    if (!fp)
+        return false;
+
+    if (!fragment_blank_tex_)
+    {
+        const uint8_t clear[4] = {0, 0, 0, 0};
+        fragment_blank_tex_ = device_->createTexture(
+            GPU::TextureType::tt2d, pixel_format_, 1, 1, 1, 1, 1,
+            static_cast<GPU::TextureUsage>(
+                static_cast<int>(GPU::TextureUsage::textureBinding) |
+                static_cast<int>(GPU::TextureUsage::copyDst)));
+        if (!fragment_blank_tex_)
+            return false;
+        fragment_blank_tex_->upload(0, 4, const_cast<uint8_t*>(clear));
+    }
+
+    // Buffers live until the GPU is done with this frame (frame_buffers_).
+    std::vector<GPU::BindGroupEntryDescriptor> entries;
+    if (binary->builtins.used())
+    {
+        auto buf = device_->createBuffer(sizeof(FragmentBuiltins), GPU::BufferUsage::uniform,
+                                         const_cast<FragmentBuiltins*>(&builtins));
+        if (!buf) return false;
+        frame_buffers_.push_back(buf);
+        entries.push_back({binary->builtins.slot, GPU::BufferBinding{buf, 0, sizeof(FragmentBuiltins)}});
+    }
+    if (binary->uniforms.used() && binary->uniform_bytes > 0)
+    {
+        std::vector<uint8_t> bytes = shader.packUniforms(*binary);
+        auto buf = device_->createBuffer(bytes.size(), GPU::BufferUsage::uniform, bytes.data());
+        if (!buf) return false;
+        frame_buffers_.push_back(buf);
+        entries.push_back({binary->uniforms.slot, GPU::BufferBinding{buf, 0, bytes.size()}});
+    }
+    if (binary->sampler.used())
+        entries.push_back({binary->sampler.slot, linear_sampler_});
+    if (binary->mask.used())
+        entries.push_back({binary->mask.slot, mask ? mask : fragment_blank_tex_});
+    for (std::size_t i = 0; i < binary->inputs.size(); ++i)
+    {
+        if (!binary->inputs[i].used())
+            continue;
+        std::shared_ptr<GPU::Texture> tex;
+        if (i < inputs.size() && inputs[i])
+            tex = inputs[i];
+        else if (i < shader.images().size() && shader.images()[i])
+            tex = shader.images()[i];
+        else
+            tex = fragment_blank_tex_;
+        entries.push_back({binary->inputs[i].slot, tex});
+    }
+
+    GPU::BindGroupDescriptor bg_desc{};
+    bg_desc.layout  = fp->bgl;
+    bg_desc.entries = std::move(entries);
+    auto bg = device_->createBindGroup(bg_desc);
+    if (!bg)
+        return false;
+
+    auto view = target->createView(pixel_format_, 1);
+    if (!view)
+        return false;
+    frame_views_.push_back(view);
+    GPU::ColorAttachment ca{};
+    ca.view          = view;
+    ca.loadOp        = GPU::LoadOp::clear;
+    ca.storeOp       = GPU::StoreOp::store;
+    ca.clearValue[0] = 0.0f; ca.clearValue[1] = 0.0f;
+    ca.clearValue[2] = 0.0f; ca.clearValue[3] = 0.0f;
+    GPU::BeginRenderPassDescriptor rp{};
+    rp.colorAttachments = {ca};
+    auto rpe = encoder.beginRenderPass(rp);
+    if (!rpe)
+        return false;
+    const float tw = static_cast<float>(target->getWidth());
+    const float th = static_cast<float>(target->getHeight());
+    rpe->setViewport(0.0f, 0.0f, tw, th, 0.0f, 1.0f);
+    rpe->setPipeline(fp->pipeline);
+    rpe->setBindGroup(0, bg);
+    rpe->draw(3);
+    rpe->end();
+    return true;
 }
 
 void VulkanDrawBackend::drawBackdropFilter(

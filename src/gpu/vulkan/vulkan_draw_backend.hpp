@@ -7,6 +7,7 @@
 #include <campello_gpu/texture_view.hpp>
 #include <array>
 #include <map>
+#include <unordered_map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -15,6 +16,7 @@ namespace systems::leal::campello_gpu
 {
     class Device;
     class RenderPipeline;
+    class ShaderModule;
     class BindGroupLayout;
     class BindGroup;
     class PipelineLayout;
@@ -221,6 +223,16 @@ public:
         std::shared_ptr<campello_gpu::Texture> source,
         float sigma_x, float sigma_y,
         campello_gpu::CommandEncoder& encoder) override;
+
+    bool supportsFragmentProgram(const FragmentProgram& program) const override;
+
+    bool runFragmentProgram(
+        const FragmentShader&                                       shader,
+        std::shared_ptr<campello_gpu::Texture>                      target,
+        const std::vector<std::shared_ptr<campello_gpu::Texture>>&  inputs,
+        std::shared_ptr<campello_gpu::Texture>                      mask,
+        const FragmentBuiltins&                                     builtins,
+        campello_gpu::CommandEncoder&                               encoder) override;
 
     void drawBackdropFilter(
         const DrawBackdropFilterBeginCmd&             cmd,
@@ -477,6 +489,20 @@ private:
     std::shared_ptr<campello_gpu::Texture>         blur_v_tex_;
     uint32_t                                        blur_tex_w_ = 0;
     uint32_t                                        blur_tex_h_ = 0;
+    // Apps' fragment programs (FragmentProgram), by program id: SPIR-V
+    // (WGSL on the web), a bind group layout from slangc's reflection, and
+    // the pipeline for pixel_format_, built on first use (a failure too).
+    struct FragmentPipeline
+    {
+        std::shared_ptr<campello_gpu::ShaderModule>    module;
+        std::shared_ptr<campello_gpu::BindGroupLayout> bgl;
+        std::shared_ptr<campello_gpu::PipelineLayout>  layout;
+        std::shared_ptr<campello_gpu::RenderPipeline>  pipeline;
+    };
+    std::unordered_map<uint64_t, FragmentPipeline> fragment_pipelines_;
+    // Bound to inputs nobody set: 1x1, transparent.
+    std::shared_ptr<campello_gpu::Texture>         fragment_blank_tex_;
+    const FragmentPipeline* fragmentPipeline(const FragmentProgram& program);
     std::shared_ptr<campello_gpu::BindGroupLayout> quad_bgl_;
     std::shared_ptr<campello_gpu::BindGroupLayout> shader_mask_bgl_;
     std::shared_ptr<campello_gpu::PipelineLayout>  rect_layout_;

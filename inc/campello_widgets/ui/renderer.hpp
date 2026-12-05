@@ -732,15 +732,23 @@ namespace systems::leal::campello_widgets
             std::shared_ptr<campello_gpu::Texture>  layer,
             float logical_w, float logical_h, float dpr);
 
-        // Runs `shader` into a new texture the size of `like`, with
-        // `input0` as its input 0 (if set) and `mask`'s alpha cutting the
-        // result (if set). Outside any render pass. Null if the backend
-        // can't (logged once).
+        // Runs `shader` into a new `width` x `height` texture, with `inputs`
+        // as its inputs 0.. (unset ones: the shader's own images) and
+        // `mask`'s alpha cutting the result (if set). The area is
+        // `logical_w` x `logical_h` at `dpr`. Outside any render pass. Null
+        // if the backend can't (logged once).
         std::shared_ptr<campello_gpu::Texture> runFragmentShader(
-            const FragmentShader&                   shader,
-            std::shared_ptr<campello_gpu::Texture>  like,
-            std::shared_ptr<campello_gpu::Texture>  input0,
-            std::shared_ptr<campello_gpu::Texture>  mask,
+            const FragmentShader&                                       shader,
+            std::uint32_t width, std::uint32_t height,
+            const std::vector<std::shared_ptr<campello_gpu::Texture>>&  inputs,
+            std::shared_ptr<campello_gpu::Texture>                      mask,
+            float logical_w, float logical_h, float dpr);
+
+        // ImageFilter::bloom over `layer`; `layer` itself where the backend
+        // can't. See the comment at its definition.
+        std::shared_ptr<campello_gpu::Texture> bloomLayer(
+            const ImageFilter&                      filter,
+            std::shared_ptr<campello_gpu::Texture>  layer,
             float logical_w, float logical_h, float dpr);
 
         // Draws `cmd`'s fragment shader masked by `child_tex` at

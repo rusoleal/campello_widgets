@@ -1976,15 +1976,21 @@ and Android.**
       `ImageFilter::shader()` / `compose()`, `Paint::image_filter` on
       `saveLayer()`, `ImageFiltered`, `Paint::shader` with a FragmentShader.
 
-- [ ] **Fragment programs, next** (`USER_SHADERS_PROPOSAL.md` steps 3-4):
-      `ImageFilter::bloom()`; Vulkan and WebGPU `runFragmentProgram()`
-      (the SPIR-V and WGSL are already generated: bindings and offsets
-      are in the headers); DXIL through dxc and D3D12 on the Windows
-      machine; shader and compose kinds on `BackdropFilter` (blur and
-      glass only today); a FragmentShader in `ShaderMask` is `srcIn`
-      whatever the blend mode; a layer's filter output is the layer's
-      size (a blur is cut at its edges, Flutter grows the bounds); a
-      performance check of Slang output on the UHD 630 against
+- [x] **Bloom; fragment programs on Vulkan and WebGPU**
+      (`USER_SHADERS_PROPOSAL.md` step 3), v0.28.0: `ImageFilter::bloom()`
+      (two built-in programs plus the backend's blur), `VulkanDrawBackend`
+      runs SPIR-V / WGSL, the helper's `DEPENDS`. Checked on Metal (UHD
+      630), Vulkan (llvmpipe in docker/) and WebGPU (headless Chrome).
+
+- [ ] **Fragment programs, next** (`USER_SHADERS_PROPOSAL.md` step 4):
+      DXIL through dxc and D3D12 on the Windows machine (bloom included:
+      it is fragment programs); shader, compose and bloom kinds on
+      `BackdropFilter` (blur and glass only today); a FragmentShader in
+      `ShaderMask` is `srcIn` whatever the blend mode; a layer's filter
+      output is the layer's size (a blur or a bloom is cut at its edges,
+      Flutter grows the bounds); bloom's threshold is on the brightest
+      channel with a fixed knee (half the threshold); a performance check
+      of Slang output and of bloom at 1920x1080 on the UHD 630 against
       hand-written Metal (campello_renderer's PBR finding).
 
 - [ ] **Displays and full-screen windows on Windows and Linux**

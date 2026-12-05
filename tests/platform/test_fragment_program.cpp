@@ -1,7 +1,8 @@
 // App fragment programs (FragmentProgram / FragmentShader), compiled from
 // tests/platform/shaders/*.slang by campello_widgets_add_fragment_program(),
-// drawn on the GPU and read back. Needs BUILD_INTEGRATION_TESTS; runs where
-// the backend has fragment programs (Metal for now).
+// drawn on the GPU and read back; and ImageFilter::bloom, built on them.
+// Needs BUILD_INTEGRATION_TESTS; runs where the backend has fragment
+// programs (Metal, Vulkan, WebGPU).
 
 #include <gtest/gtest.h>
 #include <campello_widgets/campello_widgets.hpp>
@@ -14,6 +15,7 @@
 #include "test_invert_program.h"
 #include "test_uniforms_program.h"
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <optional>
@@ -21,12 +23,12 @@
 namespace cw  = systems::leal::campello_widgets;
 namespace cwt = systems::leal::campello_widgets::testing;
 
-namespace
+namespace fragment_program_tests
 {
-#if defined(__APPLE__)
-    constexpr bool kBackendRunsPrograms = true;
+#if defined(_WIN32)
+    constexpr bool kBackendRunsPrograms = false;  // D3D12: later
 #else
-    constexpr bool kBackendRunsPrograms = false;  // Vulkan, WebGPU, D3D12: later
+    constexpr bool kBackendRunsPrograms = true;   // Metal, Vulkan, WebGPU
 #endif
 
     class Painter final : public cw::CustomPainter
@@ -73,14 +75,26 @@ namespace
         });
     }
 
+    /// A 20x20 `color` square at (40,40) in a 100x100 layer filtered by
+    /// `filter`, everything drawn `scale` times bigger.
+    std::optional<cwt::TestImage> bloomed(float scale, cw::Color color, const cw::ImageFilter& filter)
+    {
+        return paint({100.0f * scale, 100.0f * scale}, [=](cw::Canvas& canvas, cw::Size) {
+            canvas.scale(scale, scale);
+            cw::Paint layer;
+            layer.image_filter = filter;
+            canvas.saveLayer(cw::Rect::fromLTWH(0, 0, 100, 100), layer);
+            canvas.drawRect(cw::Rect::fromLTWH(40, 40, 20, 20), cw::Paint::filled(color));
+            canvas.restore();
+        });
+    }
+
     float floatAt(const std::vector<std::uint8_t>& bytes, std::uint32_t offset)
     {
         float v;
         std::memcpy(&v, bytes.data() + offset, sizeof v);
         return v;
     }
-}
-
 #define REQUIRE_PROGRAMS()                                                      \
     if (!kBackendRunsPrograms) GTEST_SKIP() << "no fragment programs on this backend yet"
 
@@ -262,3 +276,44 @@ TEST(FragmentProgram, ScaledUpLayersStaySharp)
     EXPECT_GT(image->at(98, 50)[0], 251);
     EXPECT_LT(image->at(101, 50)[0], 4);
 }
+
+TEST(FragmentProgram, BloomGlowsAroundBrightShapes)
+{
+    REQUIRE_PROGRAMS();
+    auto image = bloomed(1.0f, cw::Color{1, 1, 1, 1}, cw::ImageFilter::bloom(0.5f, 6.0f, 1.0f));
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_GT(image->at(50, 50)[0], 251);  // the square itself
+    const int near = image->at(63, 50)[0];  // 3 px outside: the glow
+    const int far = image->at(95, 50)[0];
+    EXPECT_GT(near, 12);
+    EXPECT_LT(far, 4);
+    EXPECT_GT(image->at(61, 50)[0], near);  // fading outwards
+    EXPECT_GT(near, image->at(66, 50)[0]);
+}
+
+TEST(FragmentProgram, BloomLeavesWhatIsDarkerThanItsThreshold)
+{
+    REQUIRE_PROGRAMS();
+    auto image = bloomed(1.0f, cw::Color{0.3f, 0.3f, 0.3f, 1}, cw::ImageFilter::bloom(0.6f, 6.0f, 1.0f));
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_NEAR(image->at(50, 50)[0], 0.3 * 255, 3);
+    EXPECT_LT(image->at(63, 50)[0], 3);
+}
+
+TEST(FragmentProgram, BloomSigmaIsInLogicalPixels)
+{
+    REQUIRE_PROGRAMS();
+    const auto filter = cw::ImageFilter::bloom(0.5f, 6.0f, 1.0f);
+    auto small = bloomed(1.0f, cw::Color{1, 1, 1, 1}, filter);
+    auto big = bloomed(2.0f, cw::Color{1, 1, 1, 1}, filter);
+    if (!small || !big) GTEST_SKIP() << "no GPU device or draw backend";
+    // The same logical point, 6 px outside the square: the same glow.
+    for (const uint32_t d : {3u, 6u, 9u})
+    {
+        const int a = small->at(60 + d, 50)[0];
+        const int b = big->at(2 * (60 + d), 100)[0];
+        EXPECT_NEAR(a, b, std::max(8, a / 4)) << d << " px outside";
+    }
+}
+
+} // namespace fragment_program_tests

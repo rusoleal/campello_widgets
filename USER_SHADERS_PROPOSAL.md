@@ -2,7 +2,8 @@
 
 Status: **accepted** (2026-12-04); step 1 done in v0.27.0 (see the
 CHANGELOG; as built, apps write `float4 shade(CampelloFragment f)` and
-the engine wraps it in the entry points). Decided in discussion and review:
+the engine wraps it in the entry points); step 3 (bloom, Vulkan, WebGPU)
+in v0.28.0. Left: D3D12. Decided in discussion and review:
 
 - Shaders are compiled **at build time** (Flutter's model, and
   campello_renderer's). No shader compiler in apps; shaders written by users
