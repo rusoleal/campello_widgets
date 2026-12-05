@@ -161,7 +161,7 @@ namespace systems::leal::campello_widgets
                 {
                     if (has_focus)
                     {
-                        tim->registerInputTarget(makeInputTarget());
+                        registerTarget(*tim);
                     }
                     else
                     {
@@ -170,7 +170,7 @@ namespace systems::leal::campello_widgets
                         {
                             ctrl_->commitComposing();
                         }
-                        tim->unregisterInputTarget();
+                        releaseTarget(*tim);
                     }
                 }
                 // TextInputManager not available - IME won't work
@@ -205,7 +205,7 @@ namespace systems::leal::campello_widgets
                 {
                     ctrl_->commitComposing();
                 }
-                tim->unregisterInputTarget();
+                releaseTarget(*tim);
             }
 
             // Clear callbacks BEFORE unregistering from FocusManager.
@@ -276,7 +276,7 @@ namespace systems::leal::campello_widgets
                     {
                         ctrl_->commitComposing();
                     }
-                    tim->unregisterInputTarget();
+                    releaseTarget(*tim);
                 }
 
                 // Clear callbacks BEFORE unregistering — same reason as in dispose().
@@ -302,7 +302,7 @@ namespace systems::leal::campello_widgets
                     {
                         if (has_focus)
                         {
-                            tim->registerInputTarget(makeInputTarget());
+                            registerTarget(*tim);
                         }
                         else
                         {
@@ -310,7 +310,7 @@ namespace systems::leal::campello_widgets
                             {
                                 ctrl_->commitComposing();
                             }
-                            tim->unregisterInputTarget();
+                            releaseTarget(*tim);
                         }
                     }
                 };
@@ -329,7 +329,7 @@ namespace systems::leal::campello_widgets
                 {
                     if (auto* tim = TextInputManager::activeManager())
                     {
-                        tim->registerInputTarget(makeInputTarget());
+                        registerTarget(*tim);
                     }
                 }
             }
@@ -636,6 +636,24 @@ namespace systems::leal::campello_widgets
          * Traverses from this State's element down to the RenderTextField to
          * provide character-rect and point-to-character queries.
          */
+        // The window has one text input target, the focused field's. A
+        // field releases it only if it is still its own: one disposed or
+        // rebuilt while another field has focus (rows of a form shifting
+        // after an edit) used to clear the focused field's target, and
+        // typing then went nowhere.
+        void registerTarget(TextInputManager& tim)
+        {
+            registered_ctrl_ = ctrl_.get();
+            tim.registerInputTarget(makeInputTarget());
+        }
+
+        void releaseTarget(TextInputManager& tim)
+        {
+            if (registered_ctrl_ != nullptr && tim.activeController() == registered_ctrl_)
+                tim.unregisterInputTarget();
+            registered_ctrl_ = nullptr;
+        }
+
         TextInputManager::InputTarget makeInputTarget()
         {
             TextInputManager::InputTarget target;
@@ -681,6 +699,8 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<TextEditingController> ctrl_;
         std::shared_ptr<TextEditingController> own_ctrl_;   ///< null if controller provided
         uint64_t ctrl_listener_id_ = 0;
+        /// The controller this field made the window's text input target, if any.
+        TextEditingController* registered_ctrl_ = nullptr;
 
         std::shared_ptr<FocusNode> focus_node_;
         std::shared_ptr<FocusNode> own_focus_node_;         ///< null if focus_node provided

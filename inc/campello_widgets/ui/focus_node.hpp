@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 #include <campello_widgets/ui/key_event.hpp>
 #include <campello_widgets/ui/rect.hpp>
 
@@ -35,8 +36,27 @@ namespace systems::leal::campello_widgets
          *  Return true to consume the event, false to propagate. */
         std::function<bool(const KeyEvent&)> on_key;
 
-        /** @brief Called with the new focus state whenever focus changes. */
+        /** @brief Called with the new focus state whenever focus changes.
+         *
+         *  One callback, which the widget that owns the node usually takes
+         *  (TextField does): to watch a node you hand to a widget, use
+         *  addListener() instead. */
         std::function<void(bool has_focus)> on_focus_changed;
+
+        /**
+         * @brief Calls `listener` with the new focus state whenever focus
+         * changes, after on_focus_changed, until removeListener(id).
+         *
+         * Any number of listeners; one may remove itself (or another) while
+         * being called. Like Flutter's FocusNode.addListener, e.g. to commit
+         * a text field's value when it loses focus.
+         *
+         * @return An id for removeListener().
+         */
+        int addListener(std::function<void(bool has_focus)> listener);
+
+        /** @brief Stops calling the listener addListener() returned `id` for. */
+        void removeListener(int id);
 
         // ------------------------------------------------------------------
         // Focus control
@@ -176,7 +196,12 @@ namespace systems::leal::campello_widgets
         friend class RenderFocus;
         friend class RenderGestureDetector;
 
+        /// Sets focused_ and tells on_focus_changed, then the listeners.
+        void setFocused(bool focused);
+
         bool focused_ = false;
+        std::vector<std::pair<int, std::function<void(bool)>>> listeners_;
+        int next_listener_id_ = 1;
         Rect bounds_;
         RenderObject* owner_ = nullptr;
         bool is_scope_ = false;

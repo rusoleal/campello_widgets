@@ -159,9 +159,8 @@ namespace systems::leal::campello_widgets
 
         if (current_focus_ == node)
         {
-            node->focused_ = false;
-            if (node->on_focus_changed) node->on_focus_changed(false);
             current_focus_ = nullptr;
+            node->setFocused(false);
         }
 
         if (wasFocusWithinThisScope)
@@ -187,24 +186,18 @@ namespace systems::leal::campello_widgets
 
         // Unfocus current.
         if (current_focus_)
-        {
-            current_focus_->focused_ = false;
-            if (current_focus_->on_focus_changed)
-                current_focus_->on_focus_changed(false);
-        }
+            current_focus_->setFocused(false);
 
         current_focus_ = node;
-        node->focused_ = true;
-        if (node->on_focus_changed) node->on_focus_changed(true);
+        node->setFocused(true);
     }
 
     void FocusManager::unfocus(FocusNode* node)
     {
         if (!node || node != current_focus_) return;
 
-        node->focused_ = false;
-        if (node->on_focus_changed) node->on_focus_changed(false);
         current_focus_ = nullptr;
+        node->setFocused(false);
     }
 
     // -------------------------------------------------------------------------
