@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- CI: a `CI result` job, green only when every other job passed: the one check `main`'s ruleset requires.
+- `.github/workflows/release.yml`: pushing a tag `vX.Y.Z` publishes its GitHub Release, only for a commit on `main` whose `CI result` passed and whose `CMakeLists.txt` version matches; notes from `CHANGELOG.md`.
+
 ## [0.28.1] - 2026-12-05
 
 ### Fixed
