@@ -7,6 +7,7 @@
 #include <campello_widgets/ui/render_box.hpp>
 #include <campello_widgets/ui/render_object.hpp>
 #include <campello_widgets/ui/thread_checker.hpp>
+#include <campello_widgets/widgets/element.hpp>
 
 #include <algorithm>
 #include <iostream>
@@ -128,6 +129,7 @@ namespace systems::leal::campello_widgets
 
     void PointerDispatcher::tick(uint64_t now_ms)
     {
+        Element::SyncBuildDeferral defer_builds;  // see handlePointerEvent()
         DispatchScope dispatch_scope(this);
         // Snapshot alive handlers to avoid iterator invalidation if a callback
         // mutates tick_handlers_ (e.g. calls removeTickHandler).
@@ -196,6 +198,10 @@ namespace systems::leal::campello_widgets
     void PointerDispatcher::handlePointerEvent(const PointerEvent& event)
     {
         ThreadChecker::instance().assertOnBoundThread("PointerDispatcher::handlePointerEvent");
+        // Rebuilds a handler asks for run after the whole event (a WidgetTester
+        // would otherwise rebuild in the middle of it); declared first, so it
+        // ends last.
+        Element::SyncBuildDeferral defer_builds;
         DispatchScope dispatch_scope(this);
 
         // Stamp a real dispatch-time timestamp onto every event that didn't

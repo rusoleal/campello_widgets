@@ -16,6 +16,18 @@ namespace systems::leal::campello_widgets
 {
 
     std::vector<Element*> Element::dirty_elements_;
+    int Element::sync_build_deferrals_ = 0;
+
+    Element::SyncBuildDeferral::SyncBuildDeferral() noexcept
+    {
+        ++sync_build_deferrals_;
+    }
+
+    Element::SyncBuildDeferral::~SyncBuildDeferral()
+    {
+        if (--sync_build_deferrals_ == 0 && !FrameScheduler::hasCallback() && hasDirtyElements())
+            buildScope();
+    }
     std::unordered_set<const Element*> Element::s_alive_;
 
     Element::Element(WidgetRef widget)
@@ -108,7 +120,9 @@ namespace systems::leal::campello_widgets
         // In test environments where no frame callback is registered, rebuild
         // synchronously so tests that inspect the tree after setState() continue
         // to work. In real apps the Renderer drives buildScope() before layout.
-        if (!FrameScheduler::hasCallback())
+        // Not while an event is being delivered (SyncBuildDeferral): its end
+        // rebuilds instead.
+        if (!FrameScheduler::hasCallback() && sync_build_deferrals_ == 0)
             buildScope();
     }
 
