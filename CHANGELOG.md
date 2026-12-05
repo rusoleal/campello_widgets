@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-05
+
+### Fixed
+- **Drops inside scrolled content landed on the wrong target**: `DragTarget` registered its bounds from the paint offset alone, missing a scrolled ancestor's canvas translation, so a drop hit the target that would be there unscrolled. It now uses `RenderBox::computeGlobalRect()`, like focus and gesture detection; so does `Draggable`'s grab point, which had the same gap. Test: `tests/universal/test_drag_and_drop.cpp`.
+
 ### Added
 - CI: a `CI result` job, green only when every other job passed: the one check `main`'s ruleset requires.
 - `.github/workflows/release.yml`: pushing a tag `vX.Y.Z` publishes its GitHub Release, only for a commit on `main` whose `CI result` passed and whose `CMakeLists.txt` version matches; notes from `CHANGELOG.md`.
