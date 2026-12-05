@@ -1066,6 +1066,19 @@ namespace systems::leal::campello_widgets
 
         std::unordered_map<TextSpan, TextTextureCacheEntry, TextSpanHash> text_texture_cache_;
 
+        // Device-free images (Canvas::drawPixelImage()) on this renderer's
+        // device: one texture per image, dropped once the image is gone or
+        // hasn't been drawn for kTextTextureCacheMaxAgeFrames. Owned here,
+        // so the textures go before the device.
+        struct PixelTextureEntry
+        {
+            std::weak_ptr<const PixelImage>        image;
+            std::shared_ptr<campello_gpu::Texture> texture;
+            uint64_t last_used_frame = 0;
+        };
+        std::unordered_map<const PixelImage*, PixelTextureEntry> pixel_texture_cache_;
+        std::shared_ptr<campello_gpu::Texture> pixelTexture(const std::shared_ptr<const PixelImage>& image);
+
         // ------------------------------------------------------------------
         // Deferred GPU-resource retirement
         // ------------------------------------------------------------------

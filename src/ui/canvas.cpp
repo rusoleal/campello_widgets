@@ -1,5 +1,6 @@
 #include <campello_widgets/ui/canvas.hpp>
 #include <campello_widgets/ui/paragraph.hpp>
+#include <campello_widgets/ui/pixel_image.hpp>
 #include <campello_gpu/texture.hpp>
 #include <vector_math/vector4.hpp>
 
@@ -235,6 +236,18 @@ namespace systems::leal::campello_widgets
         FilterQuality filter_quality)
     {
         commands_.push_back(DrawImageCmd{std::move(texture), src_rect, dst_rect, current_opacity_, filter_quality});
+    }
+
+    void Canvas::drawPixelImage(
+        std::shared_ptr<const PixelImage> image,
+        const Rect& src_rect,
+        const Rect& dst_rect,
+        FilterQuality filter_quality)
+    {
+        if (!image) return;
+        DrawImageCmd cmd{nullptr, src_rect, dst_rect, current_opacity_, filter_quality};
+        cmd.pixels = std::move(image);
+        commands_.push_back(std::move(cmd));
     }
 
     void Canvas::drawImageNine(

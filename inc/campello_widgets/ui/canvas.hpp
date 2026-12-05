@@ -159,6 +159,25 @@ namespace systems::leal::campello_widgets
             FilterQuality filter_quality = FilterQuality::high);
 
         /**
+         * @brief Draws a device-free image into a destination rectangle.
+         *
+         * Like drawImage(texture, ...), for a painter that doesn't know
+         * which GPU device its canvas is drawn with (an output window, an
+         * offscreen window, a test): the renderer uploads `image` to its own
+         * device on first use and reuses that texture afterwards.
+         *
+         * Named apart from drawImage() so `drawImage(nullptr, ...)` stays
+         * unambiguous.
+         *
+         * @param src_rect Normalised source rect [0,1]×[0,1].
+         */
+        void drawPixelImage(
+            std::shared_ptr<const PixelImage> image,
+            const Rect& src_rect,
+            const Rect& dst_rect,
+            FilterQuality filter_quality = FilterQuality::high);
+
+        /**
          * @brief Draws a 9-slice-scaled texture: `center` splits it into a
          * 3x3 grid of patches, the 4 corners keep their source pixel size
          * unscaled, the 4 edges stretch along one axis, and the middle

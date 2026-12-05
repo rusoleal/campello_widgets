@@ -107,3 +107,66 @@ TEST(WidgetTesterGpu, TheNextTesterLaysOutTextAfterOneRendered)
     EXPECT_NE(next.findText("measured"), nullptr);
     EXPECT_EQ(cw::RenderObject::activeBackend(), nullptr);
 }
+
+namespace
+{
+    // Paints `image` over its whole size.
+    class PaintImage : public cw::CustomPainter
+    {
+    public:
+        explicit PaintImage(std::shared_ptr<const cw::PixelImage> image) : image_(std::move(image)) {}
+        void paint(cw::Canvas& canvas, cw::Size size) override
+        {
+            canvas.drawPixelImage(image_, cw::Rect::fromLTWH(0, 0, 1, 1), cw::Rect::fromLTWH(0, 0, size.width, size.height),
+                             cw::FilterQuality::none);
+        }
+        bool shouldRepaint(const cw::CustomPainter&) const override { return true; }
+    private:
+        std::shared_ptr<const cw::PixelImage> image_;
+    };
+
+    // Left half red, right half blue.
+    std::shared_ptr<const cw::PixelImage> redBlue()
+    {
+        return cw::PixelImage::fromRgba(2, 1, {255, 0, 0, 255, 0, 0, 255, 255});
+    }
+
+    cw::WidgetRef imageBox(std::shared_ptr<const cw::PixelImage> image)
+    {
+        return cw::Align::create(cw::Alignment::topLeft(),
+            cw::SizedBox::create(32.0f, 16.0f, cw::RawCustomPaint::create(std::make_shared<PaintImage>(std::move(image)))));
+    }
+} // namespace
+
+TEST(WidgetTesterGpu, APixelImageDrawsWithoutATexture)
+{
+    cwt::WidgetTester tester({64.0f, 32.0f});
+    tester.pumpWidget(imageBox(redBlue()));
+    auto image = tester.renderToImage();
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_TRUE(near(image->at(4, 8), 255, 0, 0));
+    EXPECT_TRUE(near(image->at(28, 8), 0, 0, 255));
+}
+
+TEST(WidgetTesterGpu, OnePixelImageDrawsOnTwoDevices)
+{
+    // Each tester has its own GPU device: the same image is uploaded to each,
+    // and drawn again on one device from its cached texture.
+    auto shared = redBlue();
+    {
+        cwt::WidgetTester first({64.0f, 32.0f});
+        first.pumpWidget(imageBox(shared));
+        auto a = first.renderToImage();
+        if (!a) GTEST_SKIP() << "no GPU device or draw backend";
+        EXPECT_TRUE(near(a->at(28, 8), 0, 0, 255));
+        a = first.renderToImage();
+        ASSERT_TRUE(a);
+        EXPECT_TRUE(near(a->at(4, 8), 255, 0, 0));
+    }
+    cwt::WidgetTester second({64.0f, 32.0f});
+    second.pumpWidget(imageBox(shared));
+    auto b = second.renderToImage();
+    ASSERT_TRUE(b);
+    EXPECT_TRUE(near(b->at(4, 8), 255, 0, 0));
+    EXPECT_TRUE(near(b->at(28, 8), 0, 0, 255));
+}
