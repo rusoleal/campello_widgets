@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 #include <campello_widgets/ui/gesture_arena_manager.hpp>
 
+#include <functional>
+#include <memory>
+
 namespace cw = systems::leal::campello_widgets;
 
 namespace
@@ -238,4 +241,67 @@ TEST_F(GestureArenaFixture, ArenasForDifferentPointersAreIndependent)
 
     mgr.close(2);
     EXPECT_EQ(b.accepted, 1);
+}
+
+// -----------------------------------------------------------------------
+// Members that go away while the arena is calling them back
+// -----------------------------------------------------------------------
+
+namespace
+{
+    // A member that, like a recognizer, leaves the arena when destroyed;
+    // `on_accept` / `on_reject` may destroy other members (a tap whose
+    // callback rebuilds the tree synchronously, as in a WidgetTester).
+    class DyingMember : public cw::GestureArenaMember
+    {
+    public:
+        explicit DyingMember(cw::GestureArenaManager& m) : manager(m) {}
+        ~DyingMember() override { manager.removeMember(this); }
+
+        void acceptGesture(int32_t) override { ++accepted; if (on_accept) on_accept(); }
+        void rejectGesture(int32_t) override { ++rejected; if (on_reject) on_reject(); }
+
+        cw::GestureArenaManager& manager;
+        std::function<void()> on_accept;
+        std::function<void()> on_reject;
+        int accepted = 0;
+        int rejected = 0;
+    };
+} // namespace
+
+TEST_F(GestureArenaFixture, SweepSkipsMembersTheWinnerDestroyed)
+{
+    auto a = std::make_unique<DyingMember>(mgr);
+    auto b = std::make_unique<DyingMember>(mgr);
+    auto c = std::make_unique<DyingMember>(mgr);
+    mgr.add(1, a.get());
+    mgr.add(1, b.get());
+    mgr.add(1, c.get());
+    mgr.close(1);
+    a->on_accept = [&] { b.reset(); };
+
+    mgr.sweep(1);  // must not call b after it's gone
+
+    EXPECT_EQ(a->accepted, 1);
+    EXPECT_EQ(b, nullptr);
+    EXPECT_EQ(c->rejected, 1);
+}
+
+TEST_F(GestureArenaFixture, ResolutionSkipsMembersALoserDestroyed)
+{
+    auto a = std::make_unique<DyingMember>(mgr);
+    auto b = std::make_unique<DyingMember>(mgr);
+    auto c = std::make_unique<DyingMember>(mgr);
+    auto entry_a = mgr.add(1, a.get());
+    mgr.add(1, b.get());
+    mgr.add(1, c.get());
+    mgr.close(1);
+    // b loses first and takes c and the winner with it.
+    b->on_reject = [&] { c.reset(); a.reset(); };
+
+    entry_a.resolve(cw::GestureDisposition::accepted);
+
+    EXPECT_EQ(b->rejected, 1);
+    EXPECT_EQ(a, nullptr);
+    EXPECT_EQ(c, nullptr);
 }

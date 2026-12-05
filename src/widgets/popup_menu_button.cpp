@@ -182,9 +182,15 @@ namespace systems::leal::campello_widgets
                     auto selected_fn = w.on_selected;
                     auto g    = std::make_shared<GestureDetector>();
                     g->on_tap = [this, i, tap_fn, selected_fn]() {
+                        // close() can destroy this closure (the menu's tree
+                        // goes; a WidgetTester rebuilds synchronously): copy
+                        // what's needed after it first.
+                        const auto tap      = tap_fn;
+                        const auto selected = selected_fn;
+                        const int  index    = i;
                         close();
-                        if (tap_fn)      tap_fn();
-                        if (selected_fn) selected_fn(i);
+                        if (tap)      tap();
+                        if (selected) selected(index);
                     };
                     g->child  = row;
 

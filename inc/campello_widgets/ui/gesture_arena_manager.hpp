@@ -124,7 +124,9 @@ namespace systems::leal::campello_widgets
          * @brief Removes a member from every active arena without firing any
          * callbacks on it.  Called from the member's destructor or detach() so
          * that a dying render object is never called back into via sweep() or
-         * resolve().
+         * resolve() -- including when it dies during one of those calls (a
+         * winner's callback that rebuilds the tree synchronously): members
+         * still waiting for their accept/reject in that call are skipped.
          */
         void removeMember(GestureArenaMember* member) noexcept;
 
@@ -141,11 +143,24 @@ namespace systems::leal::campello_widgets
             GestureArenaMember*              eager_winner = nullptr;
         };
 
+        /// One accept or reject the arena is about to deliver.
+        struct Call
+        {
+            GestureArenaMember* member;
+            bool                accept;
+        };
+
         void resolve(int32_t pointer_id, GestureArenaMember* member, GestureDisposition disposition);
+        /// Delivers `calls` in order, skipping members removed meanwhile.
+        void deliver(int32_t pointer_id, std::vector<Call> calls);
         void tryToResolveArena(int32_t pointer_id, ArenaState& state);
         void resolveInFavorOf(int32_t pointer_id, ArenaState& state, GestureArenaMember* member);
 
         std::unordered_map<int32_t, ArenaState> arenas_;
+        /// Calls being delivered right now (nested: a callback can resolve
+        /// another arena). Their arena is already gone from `arenas_`, so
+        /// removeMember() clears dying members here too.
+        std::vector<std::vector<Call>*> delivering_;
 
         inline static GestureArenaManager* s_instance_ = nullptr;
     };
