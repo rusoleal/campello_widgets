@@ -683,6 +683,26 @@ namespace systems::leal::campello_widgets
         last_ms = now_ms;
     }
 
+    std::shared_ptr<campello_gpu::Texture> Renderer::pixelTexture(const std::shared_ptr<const PixelImage>& image)
+    {
+        auto it = pixel_texture_cache_.find(image.get());
+        // The same address can be a new image once the old one is gone.
+        if (it != pixel_texture_cache_.end() && it->second.image.lock() != image)
+        {
+            retireTexture(std::move(it->second.texture));
+            pixel_texture_cache_.erase(it);
+            it = pixel_texture_cache_.end();
+        }
+        if (it == pixel_texture_cache_.end())
+        {
+            auto texture = image->createTexture(device_.get());
+            if (!texture) return nullptr;
+            it = pixel_texture_cache_.emplace(image.get(), PixelTextureEntry{image, std::move(texture), 0}).first;
+        }
+        it->second.last_used_frame = frame_counter_;
+        return it->second.texture;
+    }
+
     bool Renderer::renderFrame(
         std::shared_ptr<campello_gpu::TextureView> target,
         float viewport_width,
@@ -1118,7 +1138,7 @@ namespace systems::leal::campello_widgets
                     {
                         // A device-free image: this renderer's texture of it.
                         DrawImageCmd resolved = c;
-                        resolved.texture = c.pixels->textureFor(device_);
+                        resolved.texture = pixelTexture(c.pixels);
                         if (resolved.texture)
                             timeDraw(image_stats, [&] { draw_backend_->drawImage(resolved, current_transform, current_clip, *rpe); });
                     }
@@ -2476,6 +2496,18 @@ namespace systems::leal::campello_widgets
         sweep(save_layer_gpu_cache_, kClipShapeCacheMaxAgeFrames);
         sweep(mask_blur_gpu_cache_, kClipShapeCacheMaxAgeFrames);
         sweep(path_fill_gpu_cache_, kClipShapeCacheMaxAgeFrames);
+
+        for (auto it = pixel_texture_cache_.begin(); it != pixel_texture_cache_.end(); )
+        {
+            if (it->second.image.expired() ||
+                frame_counter_ - it->second.last_used_frame > kTextTextureCacheMaxAgeFrames)
+            {
+                retireTexture(std::move(it->second.texture));
+                it = pixel_texture_cache_.erase(it);
+            }
+            else
+                ++it;
+        }
 
         for (auto it = text_texture_cache_.begin(); it != text_texture_cache_.end(); )
         {

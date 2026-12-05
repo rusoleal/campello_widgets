@@ -42,7 +42,7 @@ TEST(PixelImage, FromDecodedExpandsToRgba)
 TEST(PixelImage, NoDeviceNoTexture)
 {
     auto img = cw::PixelImage::fromRgba(1, 1, {1, 2, 3, 4});
-    EXPECT_EQ(img->textureFor(nullptr), nullptr);
+    EXPECT_EQ(img->createTexture(nullptr), nullptr);
 }
 
 TEST(PixelImage, CanvasRecordsItWithoutATexture)

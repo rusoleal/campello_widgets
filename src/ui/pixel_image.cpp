@@ -4,7 +4,6 @@
 #include <campello_gpu/device.hpp>
 #include <campello_gpu/texture.hpp>
 
-#include <algorithm>
 
 namespace systems::leal::campello_widgets
 {
@@ -38,12 +37,9 @@ namespace systems::leal::campello_widgets
         return fromRgba(w, h, std::move(rgba));
     }
 
-    std::shared_ptr<campello_gpu::Texture> PixelImage::textureFor(const std::shared_ptr<campello_gpu::Device>& device) const
+    std::shared_ptr<campello_gpu::Texture> PixelImage::createTexture(campello_gpu::Device* device) const
     {
         if (!device) return nullptr;
-        std::erase_if(textures_, [](const auto& entry) { return entry.first.expired(); });
-        for (const auto& [owner, texture] : textures_)
-            if (owner.lock() == device) return texture;
 
         auto texture = device->createTexture(
             campello_gpu::TextureType::tt2d,
@@ -55,7 +51,6 @@ namespace systems::leal::campello_widgets
         if (!texture) return nullptr;
         // upload() only reads; it takes a non-const pointer.
         if (!texture->upload(0, rgba_.size(), const_cast<uint8_t*>(rgba_.data()))) return nullptr;
-        textures_.emplace_back(device, texture);
         return texture;
     }
 

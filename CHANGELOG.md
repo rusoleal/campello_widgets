@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.29.0] - 2026-12-05
 
 ### Added
-- **`PixelImage` and `Canvas::drawPixelImage()`: images not tied to a GPU device.** `Canvas::drawImage()` takes a texture, made on one device, so a painter that runs on any canvas (several windows, an `OffscreenWindow`, a `WidgetTester`) had no texture it could pass. A `PixelImage` holds RGBA pixels (`fromRgba()`, or `fromDecoded()` from `ImageLoader` / `ImageProvider` output, expanding RGB and grey); `drawPixelImage()` records it, and each renderer uploads it to its own device the first time it draws it and reuses that texture while both live (`PixelImage::textureFor()`). Tests: `tests/universal/test_pixel_image.cpp`; drawn on the GPU, and the same image on two devices, in `tests/platform/test_widget_tester_gpu.cpp`.
+- **`PixelImage` and `Canvas::drawPixelImage()`: images not tied to a GPU device.** `Canvas::drawImage()` takes a texture, made on one device, so a painter that runs on any canvas (several windows, an `OffscreenWindow`, a `WidgetTester`) had no texture it could pass. A `PixelImage` holds RGBA pixels (`fromRgba()`, or `fromDecoded()` from `ImageLoader` / `ImageProvider` output, expanding RGB and grey); `drawPixelImage()` records it, and each renderer uploads it to its own device the first time it draws it and keeps that texture while the image lives and is drawn (the renderer owns it, so no texture outlives its device). Tests: `tests/universal/test_pixel_image.cpp`; drawn on the GPU, and the same image on two devices, in `tests/platform/test_widget_tester_gpu.cpp`.
 
 ## [0.28.3] - 2026-12-05
 

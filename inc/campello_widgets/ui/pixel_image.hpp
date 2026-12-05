@@ -22,10 +22,11 @@ namespace systems::leal::campello_widgets
      * an `OffscreenWindow`, a `WidgetTester` -- without the painter knowing
      * which GPU device its canvas ends up on. Each renderer uploads the
      * pixels to its own device the first time it draws the image and keeps
-     * that texture while both live; later draws on that device reuse it.
+     * that texture while the image lives (and is drawn); the renderer owns
+     * it, so no texture outlives its device.
      *
      * Immutable once made: share it (`std::shared_ptr<const PixelImage>`)
-     * between frames and threads. textureFor() runs on the UI thread.
+     * between frames and threads.
      *
      * @code
      * auto img = PixelImage::fromRgba(w, h, std::move(rgba));
@@ -48,12 +49,11 @@ namespace systems::leal::campello_widgets
         const std::vector<uint8_t>& rgba() const noexcept { return rgba_; }
 
         /**
-         * @brief This image's texture on `device`, uploaded the first time.
-         *
-         * Null if the device can't make it. Textures for devices that are
-         * gone are dropped. UI thread only.
+         * @brief A new texture on `device` with these pixels. Null if the
+         * device can't make it (or is null). Not cached: renderers keep the
+         * one they draw.
          */
-        std::shared_ptr<campello_gpu::Texture> textureFor(const std::shared_ptr<campello_gpu::Device>& device) const;
+        std::shared_ptr<campello_gpu::Texture> createTexture(campello_gpu::Device* device) const;
 
         PixelImage(int width, int height, std::vector<uint8_t> rgba)
             : width_(width), height_(height), rgba_(std::move(rgba)) {}
@@ -62,8 +62,6 @@ namespace systems::leal::campello_widgets
         int                  width_  = 0;
         int                  height_ = 0;
         std::vector<uint8_t> rgba_;
-        mutable std::vector<std::pair<std::weak_ptr<campello_gpu::Device>,
-                                      std::shared_ptr<campello_gpu::Texture>>> textures_;
     };
 
 } // namespace systems::leal::campello_widgets

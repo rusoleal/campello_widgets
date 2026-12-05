@@ -251,7 +251,7 @@ namespace systems::leal::campello_widgets
         FilterQuality filter_quality = FilterQuality::high;
         /// Set instead of `texture` for a device-free image
         /// (Canvas::drawPixelImage()): the renderer drawing it uploads
-        /// it to its own device (PixelImage::textureFor()) and fills
+        /// it to its own device (and keeps that texture) and fills
         /// `texture` before the backend sees the command.
         std::shared_ptr<const PixelImage> pixels;
     };
