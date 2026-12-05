@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 # Every `cmake --build` compiles in parallel: -j4 for Makefiles, /m:4 for
-# Visual Studio (Windows builds also set CL=/MP, so files inside one project
+# Visual Studio (Windows builds also set CL=-MP, so files inside one project
 # compile in parallel too). Without it builds compile one file at a time.
 env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
@@ -158,8 +158,9 @@ jobs:
         shell: bash
         env:
           # MSVC: compile a project's files in parallel (MSBuild's /m only
-          # builds projects in parallel). /FS: those compilers share one PDB.
-          CL: ${{ runner.os == 'Windows' && '/MP /FS' || '' }}
+          # builds projects in parallel). -FS: those compilers share one PDB.
+          # Dashes, not slashes: Git Bash rewrites /MP into C:/Program Files/Git/MP.
+          CL: ${{ runner.os == 'Windows' && '-MP -FS' || '' }}
         run: |
           cmake --build "build/${{ matrix.platform }}_${{ matrix.arch }}_${{ matrix.build_type }}_test" \
             --config "${{ matrix.build_type }}"
@@ -396,7 +397,7 @@ jobs:
       - name: Build
         shell: bash
         env:
-          CL: /MP /FS
+          CL: -MP -FS
         run: cmake --build build_gdk --config Release --target campello_widgets
 
   # ---------------------------------------------------------------------------

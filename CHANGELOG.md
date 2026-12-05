@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - CI is faster and uses fewer runners (macOS runners are limited in number):
-  - Every build compiles in parallel (`CMAKE_BUILD_PARALLEL_LEVEL=4`; on Windows also `CL=/MP`). Before this, they compiled one file at a time.
+  - Every build compiles in parallel (`CMAKE_BUILD_PARALLEL_LEVEL=4`; on Windows also `CL=-MP`). Before this, they compiled one file at a time.
   - Tests run 4 at a time. The suites that time gestures, scrolls and threads with the wall clock still run one at a time, afterwards.
   - A push to `main` whose tree matches a merged pull request's head that already passed `CI result` builds nothing again: its `CI result` passes on the strength of that run.
 
