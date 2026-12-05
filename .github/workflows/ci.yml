@@ -398,3 +398,23 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome)"
           "$CHROME_PATH" --version
           node tests/web/gallery_smoke.mjs build/web
+
+  # ---------------------------------------------------------------------------
+  # One check for the branch ruleset to require: green only if every job
+  # above passed (a failed, cancelled or skipped job fails it). Add new jobs
+  # to `needs`.
+  # ---------------------------------------------------------------------------
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [desktop, linux-multi-window, ios, android, windows-gdk, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then echo "::error::A CI job ended '$r'"; exit 1; fi
+          done
