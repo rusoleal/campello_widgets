@@ -140,6 +140,7 @@
 #include <campello_widgets/ui/image_provider.hpp>
 #include <campello_widgets/ui/image_cache.hpp>
 #include <campello_widgets/ui/image_loader.hpp>
+#include <campello_widgets/ui/pixel_image.hpp>
 #include <campello_widgets/ui/http_client.hpp>
 #include <campello_widgets/widgets/image_widget.hpp>
 

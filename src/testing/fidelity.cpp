@@ -342,7 +342,8 @@ std::vector<cwt::DrawCommandSnapshot> cwt::serializeDrawList(const cw::DrawList&
             else if constexpr (std::is_same_v<T, cw::DrawImageCmd>) {
                 snapshot.type = "image";
                 // Texture ID is not directly accessible, use pointer value as identifier
-                snapshot.image_texture_id = std::to_string(reinterpret_cast<uintptr_t>(c.texture.get()));
+                snapshot.image_texture_id = std::to_string(c.texture ? reinterpret_cast<uintptr_t>(c.texture.get())
+                                                                     : reinterpret_cast<uintptr_t>(c.pixels.get()));
                 snapshot.image_src_left = c.src_rect.left();
                 snapshot.image_src_top = c.src_rect.top();
                 snapshot.image_src_right = c.src_rect.right();

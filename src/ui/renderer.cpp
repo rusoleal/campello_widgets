@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/renderer.hpp>
+#include <campello_widgets/ui/pixel_image.hpp>
 #include <campello_widgets/ui/text_system.hpp>
 #include <campello_widgets/ui/gesture_constants.hpp>
 #include <campello_widgets/ui/raster_thread.hpp>
@@ -1113,7 +1114,18 @@ namespace systems::leal::campello_widgets
                 }
                 else if constexpr (std::is_same_v<T, DrawImageCmd>)
                 {
-                    timeDraw(image_stats, [&] { draw_backend_->drawImage(c, current_transform, current_clip, *rpe); });
+                    if (!c.texture && c.pixels)
+                    {
+                        // A device-free image: this renderer's texture of it.
+                        DrawImageCmd resolved = c;
+                        resolved.texture = c.pixels->textureFor(device_);
+                        if (resolved.texture)
+                            timeDraw(image_stats, [&] { draw_backend_->drawImage(resolved, current_transform, current_clip, *rpe); });
+                    }
+                    else
+                    {
+                        timeDraw(image_stats, [&] { draw_backend_->drawImage(c, current_transform, current_clip, *rpe); });
+                    }
                 }
                 else if constexpr (std::is_same_v<T, DrawTintedImageCmd>)
                 {

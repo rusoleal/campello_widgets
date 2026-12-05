@@ -18,6 +18,7 @@
 // campello_gpu forward declaration — avoids pulling the full GPU headers
 // into every widget translation unit.
 namespace systems::leal::campello_gpu { class Texture; }
+namespace systems::leal::campello_widgets { class PixelImage; }
 
 namespace systems::leal::campello_widgets
 {
@@ -248,6 +249,11 @@ namespace systems::leal::campello_widgets
         Rect  dst_rect;
         float opacity = 1.0f;
         FilterQuality filter_quality = FilterQuality::high;
+        /// Set instead of `texture` for a device-free image
+        /// (Canvas::drawPixelImage()): the renderer drawing it uploads
+        /// it to its own device (PixelImage::textureFor()) and fills
+        /// `texture` before the backend sees the command.
+        std::shared_ptr<const PixelImage> pixels;
     };
 
     /**
