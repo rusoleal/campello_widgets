@@ -166,11 +166,8 @@ namespace systems::leal::campello_widgets
          * with the same context/offset it received, and store the result into
          * your own field if needed outside the paint pass -- this is not cached.
          *
-         * The shared recipe RenderFocus/RenderGestureDetector each independently
-         * implemented before this existed. Note RenderDraggable's own
-         * global-offset tracking deliberately does NOT use this -- it only
-         * subtracts the paint-origin inset, skipping the ambient-transform
-         * projection below, a real pre-existing divergence left as-is here.
+         * The shared recipe of RenderFocus, RenderGestureDetector,
+         * RenderDraggable and RenderDragTarget.
          */
         Rect computeGlobalRect(PaintContext& context, const Offset& offset) const noexcept
         {

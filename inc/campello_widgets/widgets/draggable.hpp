@@ -81,13 +81,12 @@ namespace systems::leal::campello_widgets
 
         void performPaint(PaintContext& ctx, const Offset& offset) override
         {
-            // Convert to tree-local space (subtract the safe-area inset baked
-            // into `offset` — see RenderObject::setActivePaintOriginOffset's
-            // doc comment) so grab_offset's subtraction against down_pos_
-            // (already tree-local, from PointerDispatcher) isn't off by that
-            // inset.
-            const Offset paint_origin = RenderObject::activePaintOriginOffset();
-            global_offset_ = { offset.x - paint_origin.x, offset.y - paint_origin.y };
+            // Where this box is on screen, in the tree-local space of
+            // down_pos_ (from PointerDispatcher), so the grab offset is
+            // right even under a safe-area inset or inside scrolled content
+            // (see RenderBox::computeGlobalRect()).
+            const Rect bounds = computeGlobalRect(ctx, offset);
+            global_offset_ = { bounds.x, bounds.y };
             if (child_) paintChild(ctx, offset);
         }
 

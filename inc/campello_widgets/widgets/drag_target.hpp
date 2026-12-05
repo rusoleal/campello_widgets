@@ -64,23 +64,20 @@ namespace systems::leal::campello_widgets
 
         void performPaint(PaintContext& ctx, const Offset& offset) override
         {
-            // Convert to tree-local space (subtract the safe-area inset baked
-            // into `offset` — see RenderObject::setActivePaintOriginOffset's
-            // doc comment) so these bounds are in the same coordinate space
-            // as the drag position DragManager::updatePosition() receives
-            // (tree-local, from PointerDispatcher), not offset from it by
-            // the inset.
-            const Offset paint_origin = RenderObject::activePaintOriginOffset();
-            global_offset_ = { offset.x - paint_origin.x, offset.y - paint_origin.y };
+            // On-screen bounds, in the same tree-local space as the drag
+            // position DragManager::updatePosition() receives (from
+            // PointerDispatcher): without the safe-area inset baked into
+            // `offset`, and with any ambient canvas transform applied (a
+            // scrolled ancestor's canvas.translate(), which `offset` doesn't
+            // carry). See RenderBox::computeGlobalRect().
+            const Rect bounds = computeGlobalRect(ctx, offset);
+            global_offset_ = { bounds.x, bounds.y };
 
             // Update bounds with DragManager
             if (auto* mgr = DragManager::active())
             {
                 if (!registered_)
                     registerWithManager(mgr);
-
-                Rect bounds = Rect::fromLTWH(
-                    global_offset_.x, global_offset_.y, size_.width, size_.height);
                 mgr->updateTargetBounds(this, bounds);
             }
 
