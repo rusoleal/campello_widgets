@@ -1261,6 +1261,31 @@ static float macosScreenRefreshHz(NSScreen* screen)
 
 
 
+// The close button on the main window. When that quits the app, it is a
+// quit: ask through terminate: (applicationShouldTerminate:, below), which
+// closes every window if the app agrees; the window stays if it doesn't.
+- (BOOL)windowShouldClose:(NSWindow*)sender
+{
+    if (sender != _window) return YES;
+    if (Widgets::WindowController::mainWindowClosePolicy() !=
+        Widgets::WindowController::MainWindowClose::quit_app) return YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+    return NO;
+}
+
+// Quit, ⌘Q, the Dock's Quit, the last window closing: the app may cancel
+// (WindowController::setQuitRequestHandler(), say to save first). Not asked
+// when the system logs out or shuts down: macOS asks apps itself then and
+// a modal dialog would hold it up.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
+{
+    (void)sender;
+    NSAppleEventDescriptor* event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
+    const bool system_quit = event && [event attributeDescriptorForKeyword:kAEQuitReason] != nil;
+    if (system_quit) return NSTerminateNow;
+    return Widgets::WindowController::confirmQuit() ? NSTerminateNow : NSTerminateCancel;
+}
+
 // The main window closed: by default the app quits, closing every window
 // (WindowController::setMainWindowClosePolicy(): keep_running leaves the
 // others open; then the app quits after the last one).

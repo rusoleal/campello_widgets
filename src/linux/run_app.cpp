@@ -474,7 +474,7 @@ int runApp(const std::string& title, int width, int height, WidgetRef root_widge
     bool main_hidden = false;
     main_window->on_close = [&] {
         if (WindowController::mainWindowClosePolicy() == WindowController::MainWindowClose::quit_app) {
-            running = false;
+            if (WindowController::confirmQuit()) running = false;  // else: the app said no (unsaved work)
             return;
         }
         main_window->hide();

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The app can cancel a quit** (`WindowController::setQuitRequestHandler()`), to ask "Save changes?" first. It is asked when the user quits:
+  - macOS: Quit, ⌘Q, the Dock's Quit, the main window's close button (with `MainWindowClose::quit_app`), and the last window closing.
+  - Windows, Linux (X11 and Wayland): the main window's close button (with `MainWindowClose::quit_app`).
+  - Returning false keeps the app and its windows as they were. Without a handler the app quits, as before.
+  - Not asked when the system logs out or shuts down, or for Ctrl+C or a signal. A second request while the handler is still deciding (⌘Q again during its dialog) is refused.
+  - On macOS the main window's close button now goes through `terminate:`, so it asks once, like Quit.
+  - Tests: `QuitRequest.*`.
+
 ## [0.31.0] - 2026-12-06
 
 ### Added

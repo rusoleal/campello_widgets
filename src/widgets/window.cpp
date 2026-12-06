@@ -24,6 +24,8 @@ namespace systems::leal::campello_widgets
         }
 
         WindowController::MainWindowClose g_main_window_close = WindowController::MainWindowClose::quit_app;
+        WindowController::QuitRequestHandler g_quit_request_handler;
+        bool g_asking_to_quit = false;
     }
 
     WindowController* WindowController::forView(const View* view) noexcept
@@ -42,6 +44,25 @@ namespace systems::leal::campello_widgets
     WindowController::MainWindowClose WindowController::mainWindowClosePolicy() noexcept
     {
         return g_main_window_close;
+    }
+
+    void WindowController::setQuitRequestHandler(QuitRequestHandler handler)
+    {
+        g_quit_request_handler = std::move(handler);
+    }
+
+    bool WindowController::confirmQuit()
+    {
+        if (!g_quit_request_handler) return true;
+        if (g_asking_to_quit) return false;
+        struct Asking
+        {
+            Asking() { g_asking_to_quit = true; }
+            ~Asking() { g_asking_to_quit = false; }
+        } asking;
+        // A copy: the handler may replace itself.
+        const QuitRequestHandler handler = g_quit_request_handler;
+        return handler();
     }
 
     std::shared_ptr<WindowController> WindowController::create(const WindowOptions& options)
