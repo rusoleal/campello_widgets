@@ -54,6 +54,9 @@ TEST(QuitRequest, ASecondRequestWhileDecidingIsRefused)
 
 TEST(QuitRequest, AHandlerThatThrowsDoesNotBlockLaterRequests)
 {
+#ifdef __EMSCRIPTEN__
+    GTEST_SKIP() << "the web build doesn't catch C++ exceptions";
+#endif
     ClearHandler clear;
     cw::WindowController::setQuitRequestHandler([]() -> bool { throw 1; });
     EXPECT_THROW(cw::WindowController::confirmQuit(), int);
