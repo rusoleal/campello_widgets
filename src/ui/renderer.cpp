@@ -2586,13 +2586,13 @@ namespace systems::leal::campello_widgets
             span = &scaled;
         }
 
-        // Glyph textures are 8-bit: in a float target, a colour above white
-        // is rasterized at colour / brightness and drawn back up. Every
+        // Glyph textures are 8-bit. In a float target, a colour above white
+        // is rasterized at colour / brightness and drawn back up; every
         // colour of the span scales together, so they keep their ratio. An
-        // 8-bit target caps it at white as before (scaling the anti-aliased
-        // edges back up there would clip them: bolder text).
+        // 8-bit target caps each channel at white (as CoreText does; other
+        // rasterizers wrapped around instead). Scaling there would clip the
+        // anti-aliased edges back up: bolder text.
         float brightness = 1.0f;
-        if (unboundedFormat(draw_backend_->offscreenPixelFormat()))
         {
             const auto peak = [](const Color& c) { return std::max(c.r, std::max(c.g, c.b)); };
             const TextStyle& style = span->style;
@@ -2601,16 +2601,22 @@ namespace systems::leal::campello_widgets
             for (const Shadow& s : style.shadows) brightness = std::max(brightness, peak(s.color));
             if (!std::isfinite(brightness)) brightness = 1.0f;
         }
-        TextSpan dimmed;
+        TextSpan limited;
         if (brightness > 1.0f)
         {
-            dimmed = *span;
-            const float k = 1.0f / brightness;
-            const auto dim = [k](Color& c) { c.r *= k; c.g *= k; c.b *= k; };
-            dim(dimmed.style.color);
-            if (dimmed.style.decoration_color) dim(*dimmed.style.decoration_color);
-            for (Shadow& s : dimmed.style.shadows) dim(s.color);
-            span = &dimmed;
+            const bool unbounded = unboundedFormat(draw_backend_->offscreenPixelFormat());
+            const float k = unbounded ? 1.0f / brightness : 1.0f;
+            const auto limit = [k](Color& c) {
+                c.r = std::min(c.r * k, 1.0f);
+                c.g = std::min(c.g * k, 1.0f);
+                c.b = std::min(c.b * k, 1.0f);
+            };
+            limited = *span;
+            limit(limited.style.color);
+            if (limited.style.decoration_color) limit(*limited.style.decoration_color);
+            for (Shadow& s : limited.style.shadows) limit(s.color);
+            span = &limited;
+            if (!unbounded) brightness = 1.0f;
         }
 
         auto it = text_texture_cache_.find(*span);
