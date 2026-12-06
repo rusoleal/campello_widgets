@@ -152,6 +152,11 @@ namespace systems::leal::campello_widgets
          *
          * `quad_scale` stretches the quad (1 normally): the Renderer passes
          * more than 1 only when it capped the raster size of scaled text.
+         *
+         * `brightness` (1 normally) multiplies the colour, not the alpha:
+         * text whose colour is above white (channels over 1, kept by float
+         * targets) is rasterized at colour / brightness, since glyph
+         * textures are 8-bit, and brought back up here.
          */
         virtual std::shared_ptr<campello_gpu::BindGroup> drawTextTexture(
             std::shared_ptr<campello_gpu::Texture>   /*texture*/,
@@ -161,7 +166,8 @@ namespace systems::leal::campello_widgets
             const Matrix4&                    /*transform*/,
             const Rect&                       /*clip*/,
             campello_gpu::RenderPassEncoder&  /*encoder*/,
-            float                             /*quad_scale*/ = 1.0f) { return nullptr; }
+            float                             /*quad_scale*/ = 1.0f,
+            float                             /*brightness*/ = 1.0f) { return nullptr; }
 
         /**
          * @brief Draw a GPU texture into a destination rectangle.

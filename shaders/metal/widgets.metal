@@ -184,15 +184,16 @@ struct QuadVertexIn {
 };
 
 struct QuadUniforms {
-    float2 viewport;  // width, height (pixels)
-    float  opacity;   // [0, 1] — multiplied into every pixel
-    float  _pad;
+    float2 viewport;    // width, height (pixels)
+    float  opacity;     // [0, 1] — multiplied into every pixel
+    float  brightness;  // RGB gain for text above white (float targets); below 1 (0, unset) means 1
 };
 
 struct QuadVertOut {
     float4 pos     [[position]];
     float2 uv;
-    float  opacity; // passed from vertex uniforms
+    float  opacity;    // passed from vertex uniforms
+    float  brightness;
 };
 
 vertex QuadVertOut quadVertex(
@@ -224,6 +225,7 @@ vertex QuadVertOut quadVertex(
     out.pos     = float4(clip_x, clip_y, 0.0, in.posw.z);
     out.uv      = in.uv;
     out.opacity = u.opacity;
+    out.brightness = max(u.brightness, 1.0);
     return out;
 }
 
@@ -234,7 +236,10 @@ fragment float4 quadFragment(
 {
     // The texture is already premultiplied-alpha; scaling all channels by
     // opacity preserves premultiplication and produces correct blending.
-    return tex.sample(smp, in.uv) * in.opacity;
+    // Brightness scales colour only: text drawn above white (values over 1
+    // in a float target) is rasterized at 1/brightness (Renderer).
+    const float4 c = tex.sample(smp, in.uv) * in.opacity;
+    return float4(c.rgb * in.brightness, c.a);
 }
 
 // ---------------------------------------------------------------------------

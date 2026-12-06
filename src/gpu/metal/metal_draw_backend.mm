@@ -76,7 +76,7 @@ struct alignas(16) VerticesUniforms {
 struct alignas(16) QuadUniforms {
     float viewport[2];  // width, height (pixels)
     float opacity;      // [0, 1] — scales all pixel channels
-    float _pad;
+    float brightness;   // RGB gain for text above white; below 1 (0) means 1
 };
 
 // Real per-vertex data for the quad pipeline — see QuadVertexIn's doc
@@ -1848,7 +1848,8 @@ std::shared_ptr<GPU::BindGroup> MetalDrawBackend::drawTextTexture(
     const Matrix4&           transform,
     const Rect&              clip,
     GPU::RenderPassEncoder&  encoder,
-    float                    quad_scale)
+    float                    quad_scale,
+    float                    brightness)
 {
     if (!quad_pipeline_ || !quad_bgl_ || !quad_sampler_) return nullptr;
     if (!texture) return nullptr;
@@ -1867,7 +1868,9 @@ std::shared_ptr<GPU::BindGroup> MetalDrawBackend::drawTextTexture(
         ProjectedCorner{c[2].x, c[2].y, 1.0f, 0.0f, 1.0f}, ProjectedCorner{c[3].x, c[3].y, 1.0f, 1.0f, 1.0f},
         1.0f,  // text colour alpha is already baked into the glyph texture
         encoder,
-        cached_bind_group);
+        cached_bind_group,
+        nullptr,
+        brightness);
 }
 
 // ---------------------------------------------------------------------------
@@ -2014,7 +2017,8 @@ std::shared_ptr<GPU::BindGroup> MetalDrawBackend::drawTexturedQuad(
     float opacity,
     GPU::RenderPassEncoder&        encoder,
     std::shared_ptr<GPU::BindGroup> cached_bind_group,
-    std::shared_ptr<GPU::Sampler>   sampler)
+    std::shared_ptr<GPU::Sampler>   sampler,
+    float                           brightness)
 {
     if (!quad_pipeline_) { std::cerr << "[MetalDrawBackend] No pipeline!\n"; return nullptr; }
     if (!quad_bgl_) { std::cerr << "[MetalDrawBackend] No bind group layout!\n"; return nullptr; }
@@ -2055,6 +2059,7 @@ std::shared_ptr<GPU::BindGroup> MetalDrawBackend::drawTexturedQuad(
     u.viewport[0] = vp_w_;
     u.viewport[1] = vp_h_;
     u.opacity     = opacity;
+    u.brightness  = brightness;
 
     auto ubuf = quad_uniform_pool_.acquire(*device_, sizeof(QuadUniforms), &u);
     if (!ubuf) return bindGroup;

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Float offscreen targets keep light above white** (`OffscreenWindowOptions::format = rgba16float`, for HDR renders such as OpenEXR). Shapes, strokes and paths already kept colour channels above 1 there. Two things capped them:
+  - **Text** is rasterized into 8-bit glyph textures with its colour, so a colour above white came out white. In a float target the renderer now rasterizes it at colour ÷ its brightest channel (every colour of the span: text, decoration, shadows) and draws the quad with that factor back on the colour, not the alpha. `IDrawBackend::drawTextTexture()` gains a `brightness` argument (default 1). The quad shaders of every backend (Metal, Vulkan, WebGPU, Direct3D 12) multiply colour by it, read from the uniform slot that was padding, where 0 means 1.
+  - **`ImageFilter::bloom`** capped colour at alpha in its combine step, so one bloom over a screen capped all of it at white. On float targets it no longer does; on 8-bit targets it still does (valid premultiplied, at most white).
+  - 8-bit targets draw as before. Text above white draws as white on every backend: the renderer caps its colours at 1 before rasterizing (CoreText already clamped; the Linux rasterizer stored colour × coverage into a byte unclamped, which overflowed and drew it dim or speckled).
+  - **Direct3D 12:** `shaders/dx12/quad.hlsl` has the change, but `src/shaders/dx12_widgets.h` needs regenerating on Windows (`build_dx12_shaders.bat`). Until then, text above white in a D3D float target draws as white; nothing else changes, since the old shader doesn't read the new value.
+  - Tests: `OffscreenWindow.AFloatTargetKeepsShapesAndTextAboveWhite`, `BloomKeepsLightAboveWhiteOnlyInAFloatTarget`, `TextAboveWhiteDrawsAsWhiteInAnEightBitTarget`.
+
 ## [0.30.0] - 2026-12-05
 
 ### Added

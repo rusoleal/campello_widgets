@@ -143,7 +143,8 @@ public:
         const Matrix4&                    transform,
         const Rect&                       clip,
         campello_gpu::RenderPassEncoder&  encoder,
-        float                             quad_scale = 1.0f) override;
+        float                             quad_scale = 1.0f,
+        float                             brightness = 1.0f) override;
 
     Size measureText(const TextSpan& span) const override;
 
@@ -421,7 +422,8 @@ private:
         campello_gpu::RenderPassEncoder&          encoder,
         std::shared_ptr<campello_gpu::BindGroup>  cached_bind_group = nullptr,
         bool                                      persistent        = false,
-        std::shared_ptr<campello_gpu::Sampler>    sampler            = nullptr);
+        std::shared_ptr<campello_gpu::Sampler>    sampler            = nullptr,
+        float                                     brightness         = 1.0f);  // RGB gain (text above white)
 
     // Mirrors drawTexturedQuad() (the non-axis-aligned, vertex-buffer path
     // only — icons are drawn few-per-frame, so the axis-aligned push-

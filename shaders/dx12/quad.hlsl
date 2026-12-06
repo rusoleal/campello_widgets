@@ -30,8 +30,8 @@
 cbuffer QuadUniforms : register(b0)
 {
     float2 viewport;  // width, height (pixels)
-    float  opacity;   // [0, 1] — multiplied into every pixel
-    float  _pad;
+    float  opacity;     // [0, 1] — multiplied into every pixel
+    float  brightness;  // RGB gain for text above white (float targets); below 1 means 1
 };
 
 Texture2D    gTex : register(t0, space1);
@@ -48,6 +48,7 @@ struct QuadVertOut
     float4 pos     : SV_POSITION;
     float2 uv      : TEXCOORD0;
     float  opacity : TEXCOORD1;
+    float  brightness : TEXCOORD2;
 };
 
 QuadVertOut QuadVS(QuadVertexIn input)
@@ -60,6 +61,7 @@ QuadVertOut QuadVS(QuadVertexIn input)
     o.pos     = float4(clip_x, clip_y, 0.0, input.posw.z);
     o.uv      = input.uv;
     o.opacity = opacity;
+    o.brightness = max(brightness, 1.0);
     return o;
 }
 
@@ -67,5 +69,7 @@ float4 QuadPS(QuadVertOut input) : SV_TARGET
 {
     // The texture is already premultiplied-alpha; scaling all channels by
     // opacity preserves premultiplication and produces correct blending.
-    return gTex.Sample(gSmp, input.uv) * input.opacity;
+    // Brightness scales colour only (text above white in float targets).
+    float4 c = gTex.Sample(gSmp, input.uv) * input.opacity;
+    return float4(c.rgb * input.brightness, c.a);
 }
