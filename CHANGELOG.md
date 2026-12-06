@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-07
+
 ### Added
 - **The app can cancel a quit** (`WindowController::setQuitRequestHandler()`), to ask "Save changes?" first. It is asked when the user quits:
   - macOS: Quit, ⌘Q, the Dock's Quit, the main window's close button (with `MainWindowClose::quit_app`), and the last window closing.
