@@ -86,6 +86,24 @@ namespace systems::leal::campello_widgets
         };
         static void            setMainWindowClosePolicy(MainWindowClose policy) noexcept;
         static MainWindowClose mainWindowClosePolicy() noexcept;
+
+        /**
+         * Asked before the app quits at the user's request, on desktop
+         * platforms: Quit or ⌘Q (macOS), and closing the main window when
+         * that quits the app (MainWindowClose::quit_app; on macOS also the
+         * last window closing). Return false to cancel: the app and its
+         * windows stay as they were. This is where an editor asks "Save
+         * changes?" (it may run a modal dialog). Without a handler the app
+         * quits, as before. Not asked when the process is told to stop
+         * (Ctrl+C, a signal, the system shutting down).
+         */
+        using QuitRequestHandler = std::function<bool()>;
+        static void setQuitRequestHandler(QuitRequestHandler handler);
+
+        /// For platform layers: asks the handler. True to go ahead (also
+        /// without a handler). A request that arrives while the handler is
+        /// still deciding (⌘Q again during its dialog) is refused.
+        static bool confirmQuit();
         PlatformWindow* platformWindow() const noexcept { return window_.get(); }
         View*           view() const noexcept;
         WindowMetrics   metrics() const;

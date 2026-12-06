@@ -222,7 +222,7 @@ int runApp(const std::string& title, int width, int height, WidgetRef root_widge
     main_window->on_close = [&] {
         if (WindowController::mainWindowClosePolicy() == WindowController::MainWindowClose::quit_app)
         {
-            PostQuitMessage(0);
+            if (WindowController::confirmQuit()) PostQuitMessage(0);  // else: the app said no (unsaved work)
             return;
         }
         ShowWindow(main_window->hwnd(), SW_HIDE);
