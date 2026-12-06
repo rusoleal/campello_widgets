@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-06
+
 ### Added
 - **Float offscreen targets keep light above white** (`OffscreenWindowOptions::format = rgba16float`, for HDR renders such as OpenEXR). Shapes, strokes and paths already kept colour channels above 1 there. Two things capped them:
   - **Text** is rasterized into 8-bit glyph textures with its colour, so a colour above white came out white. In a float target the renderer now rasterizes it at colour ÷ its brightest channel (every colour of the span: text, decoration, shadows) and draws the quad with that factor back on the colour, not the alpha. `IDrawBackend::drawTextTexture()` gains a `brightness` argument (default 1). The quad shaders of every backend (Metal, Vulkan, WebGPU, Direct3D 12) multiply colour by it, read from the uniform slot that was padding, where 0 means 1.
