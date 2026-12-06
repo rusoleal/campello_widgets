@@ -2320,6 +2320,25 @@ namespace systems::leal::campello_widgets
     //   4. add it back over the layer, upscaled with a tent.
     // The sigma is in logical pixels: texels = sigma * (layer texels per
     // logical pixel), so the glow keeps its size at any zoom.
+    namespace
+    {
+        /// Float formats keep values above 1 (and below 0): what is drawn
+        /// above white stays there instead of being capped.
+        bool unboundedFormat(campello_gpu::PixelFormat format) noexcept
+        {
+            using F = campello_gpu::PixelFormat;
+            switch (format)
+            {
+            case F::r16float: case F::rg16float: case F::rgba16float:
+            case F::r32float: case F::rg32float: case F::rgba32float:
+            case F::rg11b10ufloat: case F::rgb9e5ufloat:
+                return true;
+            default:
+                return false;
+            }
+        }
+    }
+
     std::shared_ptr<campello_gpu::Texture> Renderer::bloomLayer(
         const ImageFilter&                      filter,
         std::shared_ptr<campello_gpu::Texture>  layer,
@@ -2367,6 +2386,10 @@ namespace systems::leal::campello_widgets
 
         auto combine = programs.combine->fragmentShader();
         combine->setFloat("intensity", filter.intensity);
+        // 8-bit targets cap colour at alpha (valid premultiplied, at most
+        // white); float ones keep the glow's light above white.
+        combine->setFloat("unbounded",
+                          draw_backend_ && unboundedFormat(draw_backend_->offscreenPixelFormat()) ? 1.0f : 0.0f);
         auto out = runFragmentShader(*combine, lw, lh, {layer, glow}, nullptr, logical_w, logical_h, dpr);
         return out ? out : layer;
     }
@@ -2563,6 +2586,33 @@ namespace systems::leal::campello_widgets
             span = &scaled;
         }
 
+        // Glyph textures are 8-bit: in a float target, a colour above white
+        // is rasterized at colour / brightness and drawn back up. Every
+        // colour of the span scales together, so they keep their ratio. An
+        // 8-bit target caps it at white as before (scaling the anti-aliased
+        // edges back up there would clip them: bolder text).
+        float brightness = 1.0f;
+        if (unboundedFormat(draw_backend_->offscreenPixelFormat()))
+        {
+            const auto peak = [](const Color& c) { return std::max(c.r, std::max(c.g, c.b)); };
+            const TextStyle& style = span->style;
+            brightness = std::max(brightness, peak(style.color));
+            if (style.decoration_color) brightness = std::max(brightness, peak(*style.decoration_color));
+            for (const Shadow& s : style.shadows) brightness = std::max(brightness, peak(s.color));
+            if (!std::isfinite(brightness)) brightness = 1.0f;
+        }
+        TextSpan dimmed;
+        if (brightness > 1.0f)
+        {
+            dimmed = *span;
+            const float k = 1.0f / brightness;
+            const auto dim = [k](Color& c) { c.r *= k; c.g *= k; c.b *= k; };
+            dim(dimmed.style.color);
+            if (dimmed.style.decoration_color) dim(*dimmed.style.decoration_color);
+            for (Shadow& s : dimmed.style.shadows) dim(s.color);
+            span = &dimmed;
+        }
+
         auto it = text_texture_cache_.find(*span);
         if (it != text_texture_cache_.end())
         {
@@ -2570,7 +2620,7 @@ namespace systems::leal::campello_widgets
             entry.last_used_frame = frame_counter_;
             entry.bind_group = draw_backend_->drawTextTexture(
                 entry.texture, entry.bind_group, entry.width, entry.height,
-                cmd.origin, transform, clip, encoder, quad_scale);
+                cmd.origin, transform, clip, encoder, quad_scale, brightness);
             return;
         }
 
@@ -2579,7 +2629,7 @@ namespace systems::leal::campello_widgets
         if (!texture) return;
 
         auto bind_group = draw_backend_->drawTextTexture(
-            texture, nullptr, w, h, cmd.origin, transform, clip, encoder, quad_scale);
+            texture, nullptr, w, h, cmd.origin, transform, clip, encoder, quad_scale, brightness);
 
         TextTextureCacheEntry entry;
         entry.texture         = std::move(texture);

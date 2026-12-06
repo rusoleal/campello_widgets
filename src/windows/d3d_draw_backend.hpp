@@ -132,7 +132,8 @@ public:
         const Matrix4&                    transform,
         const Rect&                       clip,
         campello_gpu::RenderPassEncoder&  encoder,
-        float                             quad_scale = 1.0f) override;
+        float                             quad_scale = 1.0f,
+        float                             brightness = 1.0f) override;
 
     void drawImage(
         const DrawImageCmd&              cmd,
@@ -357,7 +358,8 @@ private:
         float opacity,
         campello_gpu::RenderPassEncoder&        encoder,
         std::shared_ptr<campello_gpu::BindGroup> cached_bind_group = nullptr,
-        std::shared_ptr<campello_gpu::Sampler>   sampler = nullptr);
+        std::shared_ptr<campello_gpu::Sampler>   sampler = nullptr,
+        float brightness = 1.0f);  // RGB gain (text above white)
 
     // Mirrors drawTexturedQuad() exactly, but binds icon_pipeline_ (which
     // samples only the source texture's alpha channel and recolors with

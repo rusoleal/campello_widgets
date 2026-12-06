@@ -14,6 +14,8 @@
 #include <campello_gpu/device.hpp>
 #include <campello_gpu/texture.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace cw  = systems::leal::campello_widgets;
@@ -403,4 +405,165 @@ TEST(OffscreenWindow, PixelsFollowAResize)
     EXPECT_GT(received[1].top_left.r, 240);
     EXPECT_GT(received[1].top_right.b, 240);  // white quarter reaches the new right edge
     EXPECT_LT(received[1].bottom.a, 15);
+}
+
+// ---------------------------------------------------------------------------
+// Float targets: what is drawn above white stays above white
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    float halfToFloat(uint16_t h)
+    {
+        const uint32_t sign = h >> 15, exponent = (h >> 10) & 31, mantissa = h & 1023;
+        float v = exponent == 0  ? std::ldexp(static_cast<float>(mantissa), -24)
+                : exponent == 31 ? 65504.0f
+                                 : std::ldexp(static_cast<float>(mantissa | 1024), static_cast<int>(exponent) - 25);
+        return sign ? -v : v;
+    }
+
+    struct FloatPixel { float r, g, b, a; };
+
+    // Reads an rgba16float texture back.
+    std::vector<FloatPixel> readBackFloat(const cw::OffscreenFrame& frame)
+    {
+        std::vector<uint16_t> halves(static_cast<size_t>(frame.width) * frame.height * 4);
+        if (!frame.texture->download(0, 0, halves.data(), halves.size() * 2)) return {};
+        std::vector<FloatPixel> pixels(static_cast<size_t>(frame.width) * frame.height);
+        for (size_t i = 0; i < pixels.size(); ++i)
+            pixels[i] = {halfToFloat(halves[i * 4]), halfToFloat(halves[i * 4 + 1]),
+                         halfToFloat(halves[i * 4 + 2]), halfToFloat(halves[i * 4 + 3])};
+        return pixels;
+    }
+
+    float peakOf(const std::vector<FloatPixel>& pixels, uint32_t width, uint32_t x0, uint32_t x1, uint32_t y0, uint32_t y1)
+    {
+        float peak = 0.0f;
+        for (uint32_t y = y0; y < y1; ++y)
+            for (uint32_t x = x0; x < x1; ++x)
+            {
+                const FloatPixel& p = pixels[static_cast<size_t>(y) * width + x];
+                peak = std::max(peak, std::max(p.r, std::max(p.g, p.b)));
+            }
+        return peak;
+    }
+
+    // Left: a box four times white. Right: text three times white (and,
+    // with `bloom`, all of it under a bloom).
+    class BrightBox : public cw::RenderBox
+    {
+    public:
+        cw::Color text_color{3.0f, 3.0f, 3.0f, 1.0f};
+        bool      bloom = false;
+
+        void performLayout() override { size_ = cw::Size{constraints_.max_width, constraints_.max_height}; }
+
+        void performPaint(cw::PaintContext& context, const cw::Offset& offset) override
+        {
+            cw::Canvas& canvas = context.canvas();
+            if (bloom)
+            {
+                cw::Paint layer;
+                layer.image_filter = cw::ImageFilter::bloom(0.5f, 4.0f, 1.0f);
+                canvas.saveLayer(cw::Rect::fromLTWH(offset.x, offset.y, size_.width, size_.height), layer);
+            }
+            canvas.drawRect(cw::Rect::fromLTWH(offset.x + 4, offset.y + 4, 24, 24),
+                            cw::Paint::filled(cw::Color{4.0f, 2.0f, 0.5f, 1.0f}));
+            cw::TextSpan span;
+            span.text = "HI";
+            span.style.font_size = 22.0f;
+            span.style.color = text_color;
+            canvas.drawText(span, {offset.x + 36, offset.y + 2});
+            if (bloom) canvas.restore();
+        }
+    };
+
+    std::shared_ptr<cw::WindowController> makeFloatWindow(std::shared_ptr<gpu::Device> device,
+                                                          gpu::PixelFormat format = gpu::PixelFormat::rgba16float)
+    {
+        cw::OffscreenWindowOptions options;
+        options.size   = {64.0f, 32.0f};
+        options.format = format;
+        options.frames = cw::OffscreenWindowOptions::Frames::manual;
+        return cw::OffscreenWindow::create(options, std::move(device));
+    }
+} // namespace
+
+TEST(OffscreenWindow, AFloatTargetKeepsShapesAndTextAboveWhite)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeFloatWindow(device);
+    ASSERT_NE(controller, nullptr);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    window->setRootRenderBox(std::make_shared<BrightBox>());
+    ASSERT_TRUE(window->renderFrame());
+    const auto pixels = readBackFloat(*window->lastFrame());
+    ASSERT_FALSE(pixels.empty());
+
+    const FloatPixel box = pixels[16 * 64 + 16];
+    EXPECT_NEAR(box.r, 4.0f, 0.01f);
+    EXPECT_NEAR(box.g, 2.0f, 0.01f);
+    EXPECT_NEAR(box.b, 0.5f, 0.01f);
+    EXPECT_NEAR(box.a, 1.0f, 0.01f);
+    // Glyph textures are 8-bit; the text is drawn at a third and brought back up.
+    EXPECT_NEAR(peakOf(pixels, 64, 36, 64, 0, 32), 3.0f, 0.05f);
+}
+
+TEST(OffscreenWindow, BloomKeepsLightAboveWhiteOnlyInAFloatTarget)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto controller = makeFloatWindow(device);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    auto box = std::make_shared<BrightBox>();
+    box->bloom = true;
+    window->setRootRenderBox(box);
+    ASSERT_TRUE(window->renderFrame());
+    const auto pixels = readBackFloat(*window->lastFrame());
+    ASSERT_FALSE(pixels.empty());
+    // The box (4x white) plus its own glow.
+    EXPECT_GT(pixels[16 * 64 + 16].r, 4.0f);
+    EXPECT_LE(pixels[16 * 64 + 16].a, 1.0f);
+    // The glow spills past the box, over nothing.
+    EXPECT_GT(pixels[16 * 64 + 30].r, 0.05f);
+
+    // An 8-bit target: at most white, valid premultiplied.
+    auto narrow = makeFloatWindow(device, gpu::PixelFormat::bgra8unorm);
+    auto* window8 = cw::OffscreenWindow::of(*narrow);
+    window8->setRootRenderBox(box);
+    ASSERT_TRUE(window8->renderFrame());
+    const auto pixels8 = readBack(*window8->lastFrame());
+    ASSERT_FALSE(pixels8.empty());
+    for (const Pixel& p : pixels8)
+    {
+        ASSERT_LE(p.r, p.a);
+        ASSERT_LE(p.g, p.a);
+        ASSERT_LE(p.b, p.a);
+    }
+}
+
+TEST(OffscreenWindow, TextAboveWhiteDrawsAsWhiteInAnEightBitTarget)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    std::vector<Pixel> drawn[2];
+    for (int i = 0; i < 2; ++i)
+    {
+        auto controller = makeWindow(device);
+        auto* window = cw::OffscreenWindow::of(*controller);
+        auto box = std::make_shared<BrightBox>();
+        box->text_color = i == 0 ? cw::Color::white() : cw::Color{3.0f, 3.0f, 3.0f, 1.0f};
+        window->setRootRenderBox(box);
+        ASSERT_TRUE(window->renderFrame());
+        drawn[i] = readBack(*window->lastFrame());
+        ASSERT_FALSE(drawn[i].empty());
+    }
+    // Same coverage, same white: only the colour's range differs.
+    for (size_t i = 0; i < drawn[0].size(); ++i)
+    {
+        const Pixel a = drawn[0][i], b = drawn[1][i];
+        ASSERT_NEAR(a.r, b.r, 1) << i;
+        ASSERT_NEAR(a.a, b.a, 1) << i;
+    }
 }

@@ -102,7 +102,7 @@ struct alignas(16) QuadUniforms
 {
     float viewport[2];  // w, h (physical pixels)
     float opacity;
-    float _pad;
+    float brightness;   // RGB gain for text above white; below 1 (0) means 1
 };
 
 // drawVertices() -- no shared color (each vertex carries its own), so just
@@ -131,7 +131,7 @@ struct alignas(16) QuadAAUniforms
 {
     float viewport[2];  // physical pixel size
     float opacity;
-    float _pad;
+    float brightness;  // as QuadUniforms
     float pos[4];       // pixel-space rect: x, y, w, h
     float uv[4];        // texture UV rect: u0, v0, u1, v1
 };
@@ -2094,7 +2094,8 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTexturedQuad(
     GPU::RenderPassEncoder&         encoder,
     std::shared_ptr<GPU::BindGroup> cached_bind_group,
     bool                            persistent,
-    std::shared_ptr<GPU::Sampler>   sampler)
+    std::shared_ptr<GPU::Sampler>   sampler,
+    float                           brightness)
 {
     if (!quad_pipeline_ || !quad_bgl_ || !linear_sampler_) return nullptr;
     if (!texture) return nullptr;
@@ -2142,6 +2143,7 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTexturedQuad(
         u.viewport[0] = vp_w_;
         u.viewport[1] = vp_h_;
         u.opacity     = opacity;
+        u.brightness  = brightness;
         u.pos[0] = std::min(c00.x, c01.x);
         u.pos[1] = std::min(c00.y, c10.y);
         u.pos[2] = std::max(c10.x, c11.x) - u.pos[0];
@@ -2171,6 +2173,7 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTexturedQuad(
     u.viewport[0] = vp_w_;
     u.viewport[1] = vp_h_;
     u.opacity     = opacity;
+    u.brightness  = brightness;
     encoder.setPipeline(quad_pipeline_);
     encoder.setBindGroup(0, bind_group);
     encoder.setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(QuadUniforms), &u);
@@ -2376,7 +2379,8 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTextTexture(
     const Matrix4&           transform,
     const Rect&              clip,
     GPU::RenderPassEncoder&  encoder,
-    float                    quad_scale)
+    float                    quad_scale,
+    float                    brightness)
 {
     if (!texture) return nullptr;
 
@@ -2396,7 +2400,9 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTextTexture(
         clip,
         encoder,
         cached_bind_group,
-        /*persistent=*/true);
+        /*persistent=*/true,
+        nullptr,
+        brightness);
 }
 
 // ---------------------------------------------------------------------------

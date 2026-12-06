@@ -310,18 +310,20 @@ static const char kquad_frag_wgsl[] = R"WGSL(
 @group(0) @binding(1) var u_texture: texture_2d<f32>;
 @group(0) @binding(2) var u_sampler: sampler;
 
-@fragment fn main(@location(0) uv: vec2f, @location(1) opacity: f32) -> @location(0) vec4f {
-    return textureSample(u_texture, u_sampler, uv) * opacity;
+@fragment fn main(@location(0) uv: vec2f, @location(1) opacity: f32, @location(2) brightness: f32) -> @location(0) vec4f {
+    // Brightness scales colour only (text above white in float targets).
+    let c = textureSample(u_texture, u_sampler, uv) * opacity;
+    return vec4f(c.rgb * brightness, c.a);
 }
 )WGSL";
 
 static const char kquad_vert_wgsl[] = R"WGSL(
 // WGSL port of shaders/vulkan/quad.vert (y-up clip space). The layout has
 // one bind group (the texture), so the push constants are in group 1.
-struct QuadUniforms { viewport: vec2f, opacity: f32, _pad: f32 };
+struct QuadUniforms { viewport: vec2f, opacity: f32, brightness: f32 };
 @group(1) @binding(0) var<uniform> u: QuadUniforms;
 
-struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) opacity: f32 };
+struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) opacity: f32, @location(2) brightness: f32 };
 
 @vertex fn main(@location(0) posw: vec3f, @location(1) uv: vec2f) -> VSOut {
     var out: VSOut;
@@ -329,16 +331,17 @@ struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(
                     posw.z - 2.0 * posw.y / u.viewport.y, 0.0, posw.z);
     out.uv = uv;
     out.opacity = u.opacity;
+    out.brightness = max(u.brightness, 1.0);
     return out;
 }
 )WGSL";
 
 static const char kquad_aa_vert_wgsl[] = R"WGSL(
 // WGSL port of shaders/vulkan/quad_aa.vert (y-up clip space).
-struct QuadAAUniforms { viewport: vec2f, opacity: f32, _pad: f32, pos: vec4f, uv: vec4f };
+struct QuadAAUniforms { viewport: vec2f, opacity: f32, brightness: f32, pos: vec4f, uv: vec4f };
 @group(1) @binding(0) var<uniform> u: QuadAAUniforms;
 
-struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) opacity: f32 };
+struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) opacity: f32, @location(2) brightness: f32 };
 
 @vertex fn main(@builtin(vertex_index) vi: u32) -> VSOut {
     var corners = array<vec2f, 6>(vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 1.0),
@@ -350,6 +353,7 @@ struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(
     out.pos = vec4f(ndc.x, -ndc.y, 0.0, 1.0);
     out.uv = u.uv.xy + t * (u.uv.zw - u.uv.xy);
     out.opacity = u.opacity;
+    out.brightness = max(u.brightness, 1.0);
     return out;
 }
 )WGSL";

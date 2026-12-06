@@ -72,7 +72,7 @@ struct alignas(16) QuadUniforms
 {
     float viewport[2];
     float opacity;
-    float _pad;
+    float brightness;  // RGB gain for text above white; below 1 (0) means 1
 };
 
 // Real per-vertex data for the quad pipeline (see drawTexturedQuad()).
@@ -1664,7 +1664,8 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTexturedQuad(
     float opacity,
     GPU::RenderPassEncoder&        encoder,
     std::shared_ptr<GPU::BindGroup> cached_bind_group,
-    std::shared_ptr<GPU::Sampler>   sampler)
+    std::shared_ptr<GPU::Sampler>   sampler,
+    float                           brightness)
 {
     if (!quad_pipeline_ || !quad_uniform_bgl_ || !quad_tex_bgl_ || !quad_sampler_) return nullptr;
     if (!sampler) sampler = quad_sampler_;
@@ -1702,6 +1703,7 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTexturedQuad(
     u.viewport[0] = vp_w_;
     u.viewport[1] = vp_h_;
     u.opacity     = opacity;
+    u.brightness  = brightness;
 
     // Bind group 0: QuadUniforms CBV — pooled/reused ring buffer, distinct
     // per draw's contents but not a fresh heap allocation every time.
@@ -2489,7 +2491,8 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTextTexture(
     const Matrix4&           transform,
     const Rect&              clip,
     GPU::RenderPassEncoder&  encoder,
-    float                    quad_scale)
+    float                    quad_scale,
+    float                    brightness)
 {
     if (!quad_pipeline_ || !quad_tex_bgl_ || !quad_sampler_) return nullptr;
     if (!texture) return nullptr;
@@ -2506,7 +2509,9 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTextTexture(
         ProjectedCorner{c[2].x, c[2].y, 1.0f, 0.0f, 1.0f}, ProjectedCorner{c[3].x, c[3].y, 1.0f, 1.0f, 1.0f},
         1.0f,  // text colour alpha is already baked into the glyph texture
         encoder,
-        cached_bind_group);
+        cached_bind_group,
+        nullptr,
+        brightness);
 }
 
 } // namespace systems::leal::campello_widgets

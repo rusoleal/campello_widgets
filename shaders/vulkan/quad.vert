@@ -3,7 +3,7 @@
 layout(push_constant) uniform QuadUniforms {
     vec2  viewport;  // w, h (physical pixels)
     float opacity;
-    float _pad;
+    float brightness;  // RGB gain for text above white; below 1 means 1
 } u;
 
 layout(location = 0) in vec3 in_posw;  // (x, y, w) — projected pixel position + w
@@ -11,6 +11,7 @@ layout(location = 1) in vec2 in_uv;
 
 layout(location = 0) out vec2  v_uv;
 layout(location = 1) out float v_opacity;
+layout(location = 2) out float v_brightness;
 
 void main()
 {
@@ -24,4 +25,5 @@ void main()
     gl_Position = vec4(clip_x, clip_y, 0.0, in_posw.z);
     v_uv      = in_uv;
     v_opacity = u.opacity;
+    v_brightness = max(u.brightness, 1.0);
 }
