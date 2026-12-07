@@ -18,6 +18,10 @@
 
 #include "test_font_data.hpp"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -180,4 +184,32 @@ TEST(RegisteredFont, LetterSpacingSpreadsTheGlyphs)
     const int grew = (spaced->right - spaced->left) - (plain->right - plain->left);
     EXPECT_NEAR(grew, 9 * 10, 3) << "10 px between each of the 10 glyphs";
     EXPECT_NEAR(spaced->left, plain->left, 2) << "spacing goes after each glyph, not before the first";
+}
+
+TEST(RegisteredFont, PlainTextSkipsTheMacsSmoothingForSystemFontsToo)
+{
+    // A system font (the platform's default): with platform_smoothing off it
+    // draws like a registered font, without macOS's smoothing, which
+    // thickens stems; elsewhere the flag changes nothing.
+    cw::TextStyle smoothed;
+    smoothed.font_size = 32;
+    smoothed.color = cw::Color::white();
+#if defined(__APPLE__)
+    smoothed.font_family = "Menlo";
+#endif
+    cw::TextStyle plain = smoothed;
+    plain.platform_smoothing = false;
+    EXPECT_NE(cw::TextSpanHash{}(cw::TextSpan{"a", smoothed}), cw::TextSpanHash{}(cw::TextSpan{"a", plain}))
+        << "cached apart";
+    const auto a = rft::drawn("Hamburgefonts", smoothed);
+    const auto b = rft::drawn("Hamburgefonts", plain);
+    if (!a || !b) GTEST_SKIP() << "no GPU device";
+    ASSERT_GT(a->total, 0) << "nothing drawn";
+#if defined(__APPLE__) && TARGET_OS_OSX
+    EXPECT_LT(b->total, a->total * 0.97) << "thinner without smoothing";
+#else
+    EXPECT_EQ(b->total, a->total);
+#endif
+    EXPECT_NEAR(b->left, a->left, 1);
+    EXPECT_NEAR(b->right, a->right, 1) << "the same advances";
 }

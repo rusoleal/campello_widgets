@@ -1807,10 +1807,10 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
         CGColorSpaceRelease(colorSpace);
         if (!cgCtx) return nullptr;
 
-        // A registered font draws as on every other platform: plain
-        // antialiased coverage, without the Mac's font smoothing (which
-        // thickens stems) and at exact sub-pixel positions.
-        if (registered)
+        // A registered font, or text that asks for it, draws as on every
+        // other platform: plain antialiased coverage, without the Mac's font
+        // smoothing (which thickens stems) and at exact sub-pixel positions.
+        if (registered || !span.style.platform_smoothing)
         {
             CGContextSetShouldSmoothFonts(cgCtx, false);
             CGContextSetAllowsFontSubpixelPositioning(cgCtx, true);
