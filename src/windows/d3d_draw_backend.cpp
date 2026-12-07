@@ -1,6 +1,7 @@
 #include "d3d_draw_backend.hpp"
 #include "gpu/path_tessellation.hpp"
 #include "gpu/text_quad.hpp"
+#include "ui/font_registry_internal.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
 #include <campello_widgets/ui/draw_command.hpp>
@@ -336,6 +337,15 @@ namespace
         lf.lfHeight         = -static_cast<int>(size + 0.5f);
         lf.lfWeight         = (style.font_weight == FontWeight::bold) ? FW_BOLD : FW_NORMAL;
         lf.lfItalic         = style.italic ? TRUE : FALSE;
+        // A registered face (font_registry.hpp, added with
+        // AddFontMemResourceEx): by its own family, weight and slant, so GDI
+        // picks that face and never synthesizes (bold is done here).
+        const auto registered = detail::matchRegisteredFace(style);
+        if (registered)
+        {
+            lf.lfWeight = registered->face->weight;
+            lf.lfItalic = registered->face->italic ? TRUE : FALSE;
+        }
         lf.lfCharSet        = DEFAULT_CHARSET;
         lf.lfOutPrecision   = OUT_DEFAULT_PRECIS;
         lf.lfClipPrecision  = CLIP_DEFAULT_PRECIS;
@@ -345,11 +355,63 @@ namespace
         lf.lfQuality        = ANTIALIASED_QUALITY;
         lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
 
-        std::wstring family = style.font_family.empty()
-            ? std::wstring(L"Segoe UI") : utf8ToUtf16(style.font_family);
+        std::wstring family = registered ? utf8ToUtf16(registered->face->native_family)
+                            : style.font_family.empty() ? std::wstring(L"Segoe UI")
+                                                        : utf8ToUtf16(style.font_family);
         wcsncpy_s(lf.lfFaceName, LF_FACESIZE, family.c_str(), _TRUNCATE);
 
         return CreateFontIndirectW(&lf);
+    }
+
+    // Per-UTF-16-unit advances for ExtTextOutW with `spacing` after each
+    // code point (none after a high surrogate). Empty when GDI can't say.
+    std::vector<INT> spacedAdvances(HDC hdc, const std::wstring& text, float spacing, float& total)
+    {
+        std::vector<INT> fit(text.size());
+        SIZE size{};
+        total = 0.0f;
+        if (!GetTextExtentExPointW(hdc, text.c_str(), static_cast<int>(text.size()), 0, nullptr, fit.data(), &size))
+            return {};
+        std::vector<INT> dx(text.size());
+        float carry = 0.0f;
+        int previous = 0;
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            const bool high = text[i] >= 0xD800 && text[i] < 0xDC00;
+            float advance = static_cast<float>(fit[i] - previous) + (high ? 0.0f : spacing) + carry;
+            const int rounded = static_cast<int>(std::lround(advance));
+            carry = advance - static_cast<float>(rounded);
+            dx[i] = rounded;
+            total += static_cast<float>(rounded);
+            previous = fit[i];
+        }
+        return dx;
+    }
+
+    // Synthetic bold on a coverage mask (one byte per pixel): every pixel
+    // takes the strongest coverage within `radius` px (a disc), so the
+    // outlines grow by `radius` on each side, antialiasing kept.
+    void dilate(std::vector<uint8_t>& mask, uint32_t w, uint32_t h, float radius)
+    {
+        if (radius <= 0.0f) return;
+        const int r = static_cast<int>(std::ceil(radius));
+        std::vector<uint8_t> out(mask.size(), 0);
+        for (int y = 0; y < static_cast<int>(h); ++y)
+            for (int x = 0; x < static_cast<int>(w); ++x)
+            {
+                float best = 0.0f;
+                for (int dy = -r; dy <= r; ++dy)
+                    for (int dx = -r; dx <= r; ++dx)
+                    {
+                        const int sx = x + dx, sy = y + dy;
+                        if (sx < 0 || sy < 0 || sx >= static_cast<int>(w) || sy >= static_cast<int>(h)) continue;
+                        const float d = std::sqrt(static_cast<float>(dx * dx + dy * dy));
+                        const float weight = std::clamp(radius + 0.5f - d, 0.0f, 1.0f);
+                        best = std::max(best, mask[static_cast<size_t>(sy) * w + sx] * weight);
+                    }
+                out[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>(best + 0.5f);
+            }
+        mask.swap(out);
     }
 }
 
@@ -2337,6 +2399,9 @@ HFONT D3DDrawBackend::getOrCreateFont(const TextStyle& style) const
     FontCacheKey key;
     key.family = style.font_family.empty()
         ? std::wstring(L"Segoe UI") : utf8ToUtf16(style.font_family);
+    // A family registered after first use gets its own entry.
+    if (const auto registered = detail::matchRegisteredFace(style))
+        key.family = L"#" + std::to_wstring(registered->face->id);
     key.height = -static_cast<int>(size + 0.5f);
     key.bold   = style.font_weight == FontWeight::bold;
     key.italic = style.italic;
@@ -2377,6 +2442,12 @@ Size D3DDrawBackend::measureText(const TextSpan& span) const
     DeleteDC(hdc);
 
     if (!ok || sz.cx <= 0 || sz.cy <= 0) return fallback;
+    // A registered font: its own line metrics (as every platform).
+    if (const auto registered = detail::matchRegisteredFace(span.style))
+    {
+        const auto& f = *registered->face;
+        return Size{ static_cast<float>(sz.cx), f.ascent(fontSize) + f.descent(fontSize) + f.leading(fontSize) };
+    }
     return Size{ static_cast<float>(sz.cx), static_cast<float>(sz.cy) };
 }
 
@@ -2409,9 +2480,30 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::rasterizeText(
         return nullptr;
     }
 
+    // A registered font: its own line metrics, the baseline at ascent +
+    // leading from the top (TextMetrics::baseline()); synthetic bold when
+    // its family has no bold face. Letter spacing: advances given to GDI.
+    const float fontSize = span.style.font_size > 0.0f ? span.style.font_size : 14.0f;
+    const auto registered = detail::matchRegisteredFace(span.style);
+    float lineHeight = static_cast<float>(sz.cy);
+    float baseline   = -1.0f;  // GDI's own (DT_TOP) unless registered
+    if (registered)
+    {
+        const auto& f = *registered->face;
+        baseline   = f.leading(fontSize) + f.ascent(fontSize);
+        lineHeight = baseline + f.descent(fontSize);
+    }
+    std::vector<INT> dx;
+    float spacedWidth = static_cast<float>(sz.cx);
+    if (span.style.letter_spacing != 0.0f)
+    {
+        dx = spacedAdvances(hdc, wtext, span.style.letter_spacing, spacedWidth);
+        if (dx.empty()) spacedWidth = static_cast<float>(sz.cx);
+    }
+
     // Small padding for anti-aliasing, matching MetalDrawBackend's approach.
-    const uint32_t texW = static_cast<uint32_t>(sz.cx) + 2;
-    const uint32_t texH = static_cast<uint32_t>(sz.cy) + 2;
+    const uint32_t texW = static_cast<uint32_t>(std::ceil(std::max(spacedWidth, 1.0f))) + 2;
+    const uint32_t texH = static_cast<uint32_t>(std::ceil(lineHeight)) + 2;
 
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
@@ -2438,9 +2530,23 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::rasterizeText(
     HBITMAP oldBmp = static_cast<HBITMAP>(SelectObject(hdc, dib));
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rect{ 1, 1, static_cast<LONG>(texW) - 1, static_cast<LONG>(texH) - 1 };
-    DrawTextW(hdc, wtext.c_str(), static_cast<int>(wtext.size()), &rect,
-              DT_LEFT | DT_TOP | DT_NOCLIP | DT_SINGLELINE);
+    if (baseline >= 0.0f || !dx.empty())
+    {
+        // The baseline where the line metrics put it (registered), or GDI's
+        // ascent below the top; advances with letter spacing when set.
+        TEXTMETRICW tm{};
+        GetTextMetricsW(hdc, &tm);
+        const int y = 1 + (baseline >= 0.0f ? static_cast<int>(std::lround(baseline)) : tm.tmAscent);
+        SetTextAlign(hdc, TA_LEFT | TA_BASELINE | TA_NOUPDATECP);
+        ExtTextOutW(hdc, 1, y, 0, nullptr, wtext.c_str(), static_cast<UINT>(wtext.size()),
+                    dx.empty() ? nullptr : dx.data());
+    }
+    else
+    {
+        RECT rect{ 1, 1, static_cast<LONG>(texW) - 1, static_cast<LONG>(texH) - 1 };
+        DrawTextW(hdc, wtext.c_str(), static_cast<int>(wtext.size()), &rect,
+                  DT_LEFT | DT_TOP | DT_NOCLIP | DT_SINGLELINE);
+    }
     GdiFlush();
 
     // Convert the luminance mask into a premultiplied-alpha texture tinted
@@ -2453,9 +2559,13 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::rasterizeText(
     const Color& tc = span.style.color;
     std::vector<uint8_t> pixels(static_cast<size_t>(texW) * texH * 4, 0);
     const uint8_t* src = static_cast<const uint8_t*>(bits);
+    std::vector<uint8_t> mask(static_cast<size_t>(texW) * texH);
+    for (uint32_t i = 0; i < texW * texH; ++i) mask[i] = src[i * 4 + 0];
+    if (registered && registered->synthetic_bold)
+        dilate(mask, texW, texH, detail::syntheticBoldWidth(fontSize) * 0.5f);
     for (uint32_t i = 0; i < texW * texH; ++i)
     {
-        const float alpha = src[i * 4 + 0] / 255.0f;
+        const float alpha = mask[i] / 255.0f;
         pixels[i * 4 + 0] = static_cast<uint8_t>(tc.r * alpha * 255.0f + 0.5f);
         pixels[i * 4 + 1] = static_cast<uint8_t>(tc.g * alpha * 255.0f + 0.5f);
         pixels[i * 4 + 2] = static_cast<uint8_t>(tc.b * alpha * 255.0f + 0.5f);

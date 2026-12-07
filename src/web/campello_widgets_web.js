@@ -232,11 +232,43 @@ addToLibrary({
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 1 : 0;
   },
 
+  // Registered fonts (src/ui/font_registry.cpp): each face a FontFace named
+  // "cw-face-<id>", weight and style normal, so the browser never
+  // synthesizes. Returns 1 loaded, 0 loading, -1 failed.
+  $CWFonts: { faces: {} },
+  cw_web_font_add__deps: ['$CWFonts'],
+  cw_web_font_add: function (id, dataPtr, size) {
+    var set = (typeof document !== 'undefined' && document.fonts) ? document.fonts
+            : (typeof self !== 'undefined' && self.fonts) ? self.fonts : null;
+    // No browser text here (Node, where the unit tests run): the registry
+    // alone is all there is to do, so the face counts as loaded.
+    if (typeof FontFace === 'undefined' || !set) return 1;
+    var bytes = HEAPU8.slice(dataPtr, dataPtr + size);
+    var face;
+    try {
+      face = new FontFace('cw-face-' + id, bytes.buffer, { weight: '400', style: 'normal' });
+    } catch (e) {
+      return -1;
+    }
+    var entry = { face: face, status: 0 };
+    CWFonts.faces[id] = entry;
+    set.add(face);
+    if (face.status === 'loaded') { entry.status = 1; return 1; }
+    face.load().then(function () { entry.status = 1; }, function () { entry.status = -1; });
+    return face.status === 'error' ? -1 : 0;
+  },
+  cw_web_font_status__deps: ['$CWFonts'],
+  cw_web_font_status: function (id) {
+    var entry = CWFonts.faces[id];
+    return entry ? entry.status : -1;
+  },
+
   // Text: Canvas2D measureText. Writes [advance, ascent, descent].
   cw_web_text_measure__deps: ['$CW'],
   cw_web_text_measure: function (textPtr, fontPtr, outPtr) {
     var ctx = CW.context2d();
     ctx.font = UTF8ToString(fontPtr);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     var m = ctx.measureText(UTF8ToString(textPtr));
     var i = outPtr >> 2;
     HEAPF32[i] = m.width;
@@ -245,9 +277,11 @@ addToLibrary({
   },
 
   // Draws the text with its baseline at `baseline` into a w x h bitmap and
-  // writes it as premultiplied BGRA8 to outPtr.
+  // writes it as premultiplied BGRA8 to outPtr. `letterSpacing` px after
+  // every code point; `strokeWidth` > 0: synthetic bold, stroked as well as
+  // filled.
   cw_web_text_rasterize__deps: ['$CW'],
-  cw_web_text_rasterize: function (textPtr, fontPtr, r, g, b, a, w, h, baseline, outPtr) {
+  cw_web_text_rasterize: function (textPtr, fontPtr, r, g, b, a, w, h, baseline, letterSpacing, strokeWidth, outPtr) {
     var ctx = CW.context2d();
     if (CW.textCanvas.width < w) CW.textCanvas.width = w;
     if (CW.textCanvas.height < h) CW.textCanvas.height = h;
@@ -255,9 +289,32 @@ addToLibrary({
     ctx.font = UTF8ToString(fontPtr);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(' + Math.round(r * 255) + ',' + Math.round(g * 255) + ',' +
-                    Math.round(b * 255) + ',' + a + ')';
-    ctx.fillText(UTF8ToString(textPtr), 0, baseline);
+    var colour = 'rgba(' + Math.round(r * 255) + ',' + Math.round(g * 255) + ',' +
+                 Math.round(b * 255) + ',' + a + ')';
+    ctx.fillStyle = colour;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = strokeWidth;
+    ctx.lineJoin = 'miter';
+    var text = UTF8ToString(textPtr);
+    var draw = function (s, x) {
+      ctx.fillText(s, x, baseline);
+      if (strokeWidth > 0) ctx.strokeText(s, x, baseline);
+    };
+    if (letterSpacing === 0) {
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      draw(text, 0);
+    } else if ('letterSpacing' in ctx) {
+      ctx.letterSpacing = letterSpacing + 'px';
+      draw(text, 0);
+      ctx.letterSpacing = '0px';
+    } else {
+      // No canvas letterSpacing: one code point at a time.
+      var x = 0;
+      for (var ch of text) {
+        draw(ch, x);
+        x += ctx.measureText(ch).width + letterSpacing;
+      }
+    }
     var src = ctx.getImageData(0, 0, w, h).data;
     var n = w * h * 4;
     for (var p = 0; p < n; p += 4) {

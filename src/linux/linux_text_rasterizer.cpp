@@ -1,4 +1,5 @@
 #include "linux_text_rasterizer.hpp"
+#include "../ui/font_registry_internal.hpp"
 #include <campello_widgets/ui/draw_backend.hpp>
 #include <campello_widgets/ui/rect.hpp>
 
@@ -6,6 +7,7 @@
 #include FT_FREETYPE_H
 #include FT_BITMAP_H
 #include FT_GLYPH_H
+#include FT_OUTLINE_H
 
 #include <hb.h>
 #include <hb-ft.h>
@@ -152,10 +154,13 @@ LinuxTextRasterizer::LinuxTextRasterizer()
 
 LinuxTextRasterizer::~LinuxTextRasterizer()
 {
-    for (auto& v : variants_) {
+    auto release = [](FontVariant& v) {
         if (v.hb_font) { hb_font_destroy(v.hb_font); v.hb_font = nullptr; }
         if (v.face)    { FT_Done_Face(v.face);        v.face    = nullptr; }
-    }
+    };
+    for (auto& v : variants_) release(v);
+    for (auto& [id, v] : registered_) release(v);
+    for (auto& [name, v] : families_) release(v);
     if (ft_lib_) { FT_Done_FreeType(ft_lib_); ft_lib_ = nullptr; }
 }
 
@@ -177,7 +182,7 @@ bool LinuxTextRasterizer::initialize()
     };
     for (int i = 0; i < 4; ++i) {
         std::string path;
-        if (!findSystemFont(kVariants[i].bold, kVariants[i].italic, path)) continue;
+        if (!findSystemFont("sans", kVariants[i].bold, kVariants[i].italic, path)) continue;
         FT_Face face = nullptr;
         if (FT_New_Face(ft_lib_, path.c_str(), 0, &face) != 0) continue;
         hb_font_t* hb = hb_ft_font_create_referenced(face);
@@ -192,12 +197,12 @@ bool LinuxTextRasterizer::initialize()
     return variants_[0].face != nullptr;
 }
 
-bool LinuxTextRasterizer::findSystemFont(bool bold, bool italic, std::string& out_path)
+bool LinuxTextRasterizer::findSystemFont(const std::string& family, bool bold, bool italic, std::string& out_path)
 {
     FcPattern* pattern = FcPatternCreate();
     if (!pattern) return false;
 
-    FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>("sans"));
+    FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(family.c_str()));
     FcPatternAddInteger(pattern, FC_WEIGHT, bold   ? FC_WEIGHT_BOLD    : FC_WEIGHT_REGULAR);
     FcPatternAddInteger(pattern, FC_SLANT,  italic ? FC_SLANT_ITALIC   : FC_SLANT_ROMAN);
     FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
@@ -220,6 +225,25 @@ LinuxTextRasterizer::FontVariant& LinuxTextRasterizer::variantFor(const TextSpan
 {
     const bool bold   = span.style.font_weight == FontWeight::bold;
     const bool italic = span.style.italic;
+    // An installed family by name (fontconfig's best match for it).
+    if (!span.style.font_family.empty())
+    {
+        const std::string key = span.style.font_family + (bold ? "|b" : "|") + (italic ? "i" : "");
+        auto it = families_.find(key);
+        if (it == families_.end())
+        {
+            FontVariant v;
+            std::string path;
+            if (findSystemFont(span.style.font_family, bold, italic, path) &&
+                FT_New_Face(ft_lib_, path.c_str(), 0, &v.face) == 0)
+            {
+                v.hb_font = hb_ft_font_create_referenced(v.face);
+                if (!v.hb_font) { FT_Done_Face(v.face); v.face = nullptr; }
+            }
+            it = families_.emplace(key, v).first;
+        }
+        if (it->second.face) return it->second;
+    }
     const int  idx    = (bold ? 2 : 0) | (italic ? 1 : 0);
     // Fall back to regular if the requested variant failed to load.
     if (variants_[idx].face) return variants_[idx];
@@ -231,9 +255,145 @@ LinuxTextRasterizer::FontVariant& LinuxTextRasterizer::variantFor(const TextSpan
 // measure
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Registered fonts
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // Unhinted, as CoreText draws: advances stay the font's, not rounded.
+    constexpr FT_Int32 kRegisteredLoad = FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP;
+
+    struct Shaped { uint32_t glyph; float x; float y; };
+
+    // Shapes `text`; letter spacing after every cluster. Returns the advance.
+    float shapeRegistered(FT_Face face, hb_font_t* hb, const TextSpan& span, std::vector<Shaped>& out)
+    {
+        out.clear();
+        FT_Set_Char_Size(face, 0, static_cast<FT_F26Dot6>(std::lround(std::max(1.0f, span.style.font_size) * 64.0f)), 72, 72);
+        hb_ft_font_changed(hb);
+        hb_ft_font_set_load_flags(hb, kRegisteredLoad);
+        hb_buffer_t* buf = hb_buffer_create();
+        hb_buffer_add_utf8(buf, span.text.c_str(), -1, 0, -1);
+        hb_buffer_guess_segment_properties(buf);
+        hb_shape(hb, buf, nullptr, 0);
+        unsigned int count = 0;
+        const hb_glyph_info_t*     infos     = hb_buffer_get_glyph_infos(buf, &count);
+        const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buf, &count);
+        float x = 0.0f;
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            out.push_back({infos[i].codepoint, x + positions[i].x_offset / 64.0f, -positions[i].y_offset / 64.0f});
+            x += positions[i].x_advance / 64.0f;
+            const bool last_of_cluster = i + 1 == count || infos[i + 1].cluster != infos[i].cluster;
+            if (last_of_cluster)
+            {
+                // Per code point, as the text system counts it.
+                const unsigned int end = i + 1 < count ? infos[i + 1].cluster : static_cast<unsigned int>(span.text.size());
+                for (unsigned int b = infos[i].cluster; b < end && b < span.text.size(); ++b)
+                    if ((static_cast<unsigned char>(span.text[b]) & 0xC0) != 0x80) x += span.style.letter_spacing;
+            }
+        }
+        hb_buffer_destroy(buf);
+        return x;
+    }
+}
+
+LinuxTextRasterizer::FontVariant* LinuxTextRasterizer::registeredVariant(
+    std::uint64_t id, const std::vector<std::uint8_t>& data, std::uint32_t index)
+{
+    auto it = registered_.find(id);
+    if (it == registered_.end())
+    {
+        FontVariant v;
+        // The registry keeps the bytes for the life of the process.
+        if (ft_lib_ && FT_New_Memory_Face(ft_lib_, data.data(), static_cast<FT_Long>(data.size()),
+                                          static_cast<FT_Long>(index), &v.face) == 0)
+        {
+            v.hb_font = hb_ft_font_create_referenced(v.face);
+            if (!v.hb_font) { FT_Done_Face(v.face); v.face = nullptr; }
+        }
+        it = registered_.emplace(id, v).first;
+    }
+    return it->second.face ? &it->second : nullptr;
+}
+
+Size LinuxTextRasterizer::measureRegistered(const TextSpan& span)
+{
+    const auto match = detail::matchRegisteredFace(span.style);
+    const auto& f = *match->face;
+    const float size = span.style.font_size;
+    const float height = f.ascent(size) + f.descent(size) + f.leading(size);
+    FontVariant* v = registeredVariant(f.id, *f.data, f.index);
+    if (!v || span.text.empty()) return Size{0.0f, height};
+    // The advance without letter spacing (TextSystem adds it).
+    TextSpan plain = span;
+    plain.style.letter_spacing = 0.0f;
+    std::vector<Shaped> glyphs;
+    return Size{shapeRegistered(v->face, v->hb_font, plain, glyphs), height};
+}
+
+LinuxTextRasterizer::Bitmap LinuxTextRasterizer::rasterizeRegistered(const TextSpan& span)
+{
+    Bitmap bmp;
+    const auto match = detail::matchRegisteredFace(span.style);
+    const auto& f = *match->face;
+    FontVariant* v = registeredVariant(f.id, *f.data, f.index);
+    if (!v || span.text.empty()) return bmp;
+    std::vector<Shaped> glyphs;
+    const float advance = shapeRegistered(v->face, v->hb_font, span, glyphs);
+    const float size = span.style.font_size;
+    // The line's box: the baseline at ascent + leading from the top
+    // (TextMetrics::baseline()), as on every platform.
+    const float baseline = f.leading(size) + f.ascent(size);
+    const int w = static_cast<int>(std::ceil(std::max(advance, 0.0f)));
+    const int h = static_cast<int>(std::ceil(baseline + f.descent(size)));
+    if (w <= 0 || h <= 0) return bmp;
+    bmp.width = w;
+    bmp.height = h;
+    bmp.pixels.assign(static_cast<size_t>(w) * h * 4, 0);
+    const Color& c = span.style.color;
+    const FT_Pos embolden = match->synthetic_bold
+        ? static_cast<FT_Pos>(std::lround(detail::syntheticBoldWidth(size) * 64.0f)) : 0;
+    for (const auto& g : glyphs)
+    {
+        if (FT_Load_Glyph(v->face, g.glyph, kRegisteredLoad) != 0) continue;
+        FT_GlyphSlot slot = v->face->glyph;
+        if (embolden && slot->format == FT_GLYPH_FORMAT_OUTLINE) FT_Outline_Embolden(&slot->outline, embolden);
+        // Sub-pixel x: shift the outline before rendering it.
+        const float gx = std::floor(g.x), fx = g.x - gx;
+        if (slot->format == FT_GLYPH_FORMAT_OUTLINE && fx != 0.0f)
+            FT_Outline_Translate(&slot->outline, static_cast<FT_Pos>(std::lround(fx * 64.0f)), 0);
+        if (FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL) != 0) continue;
+        const FT_Bitmap& gb = slot->bitmap;
+        if (gb.pixel_mode != FT_PIXEL_MODE_GRAY) continue;
+        const int dst_x = static_cast<int>(gx) + slot->bitmap_left;
+        const int dst_y = static_cast<int>(std::lround(baseline + g.y)) - slot->bitmap_top;
+        for (unsigned int row = 0; row < gb.rows; ++row)
+        {
+            const int py = dst_y + static_cast<int>(row);
+            if (py < 0 || py >= h) continue;
+            for (unsigned int col = 0; col < gb.width; ++col)
+            {
+                const int px = dst_x + static_cast<int>(col);
+                if (px < 0 || px >= w) continue;
+                const uint8_t a = gb.buffer[row * gb.pitch + col];
+                uint8_t* p = bmp.pixels.data() + (static_cast<size_t>(py) * w + px) * 4;
+                if (a <= p[3]) continue;  // overlapping glyphs: the strongest coverage
+                p[0] = static_cast<uint8_t>(c.b * a);
+                p[1] = static_cast<uint8_t>(c.g * a);
+                p[2] = static_cast<uint8_t>(c.r * a);
+                p[3] = a;
+            }
+        }
+    }
+    return bmp;
+}
+
 Size LinuxTextRasterizer::measure(const TextSpan& span)
 {
     std::lock_guard<std::mutex> lock(ft_mutex_);
+    if (detail::matchRegisteredFace(span.style)) return measureRegistered(span);
     if (!isAvailable() || span.text.empty()) {
         const float char_width  = span.style.font_size * 0.6f;
         const float line_height = span.style.font_size * 1.2f;
@@ -262,6 +422,7 @@ Size LinuxTextRasterizer::measure(const TextSpan& span)
 LinuxTextRasterizer::Bitmap LinuxTextRasterizer::rasterize(const TextSpan& span)
 {
     std::lock_guard<std::mutex> lock(ft_mutex_);
+    if (detail::matchRegisteredFace(span.style)) return rasterizeRegistered(span);
     Bitmap bmp;
     if (!isAvailable() || span.text.empty()) return bmp;
 

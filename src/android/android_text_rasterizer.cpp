@@ -1,5 +1,8 @@
 #include "android_text_rasterizer.hpp"
+#include "../ui/font_registry_internal.hpp"
 #include <campello_widgets/ui/rect.hpp>
+
+#include <android/api-level.h>
 
 #include <jni.h>
 #include <android/log.h>
@@ -121,6 +124,8 @@ bool AndroidTextRasterizer::initializeJni()
         jni_.paint_cls, "setTextSize", "(F)V");
     jni_.paint_set_antialias_ = env->GetMethodID(
         jni_.paint_cls, "setAntiAlias", "(Z)V");
+    jni_.paint_set_subpixel_text_ = env->GetMethodID(jni_.paint_cls, "setSubpixelText", "(Z)V");
+    jni_.paint_set_hinting_       = env->GetMethodID(jni_.paint_cls, "setHinting", "(I)V");
     jni_.paint_measure_text_ = env->GetMethodID(
         jni_.paint_cls, "measureText", "(Ljava/lang/String;)F");
     jni_.paint_get_font_metrics_ = env->GetMethodID(
@@ -130,6 +135,44 @@ bool AndroidTextRasterizer::initializeJni()
         jni_.bitmap_config_cls, "ARGB_8888", "Landroid/graphics/Bitmap$Config;");
     jni_.ascent_field_ = env->GetFieldID(jni_.paint_font_metrics_cls, "ascent", "F");
     jni_.descent_field_ = env->GetFieldID(jni_.paint_font_metrics_cls, "descent", "F");
+
+    // Fonts. Typeface by name and the Paint setters exist on every version;
+    // building a typeface from bytes (a registered font) needs API 29.
+    jni_.typeface_cls    = globalClassRef("android/graphics/Typeface");
+    jni_.paint_style_cls = globalClassRef("android/graphics/Paint$Style");
+    if (jni_.typeface_cls)
+        jni_.typeface_create_ = env->GetStaticMethodID(jni_.typeface_cls, "create",
+            "(Ljava/lang/String;I)Landroid/graphics/Typeface;");
+    jni_.paint_set_typeface_ = env->GetMethodID(jni_.paint_cls, "setTypeface",
+        "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;");
+    jni_.paint_set_letter_spacing_ = env->GetMethodID(jni_.paint_cls, "setLetterSpacing", "(F)V");
+    jni_.paint_set_style_ = env->GetMethodID(jni_.paint_cls, "setStyle", "(Landroid/graphics/Paint$Style;)V");
+    jni_.paint_set_stroke_width_ = env->GetMethodID(jni_.paint_cls, "setStrokeWidth", "(F)V");
+    if (jni_.paint_style_cls)
+        jni_.fill_and_stroke_field_ = env->GetStaticFieldID(jni_.paint_style_cls, "FILL_AND_STROKE",
+            "Landroid/graphics/Paint$Style;");
+    if (android_get_device_api_level() >= 29)
+    {
+        jni_.font_builder_cls           = globalClassRef("android/graphics/fonts/Font$Builder");
+        jni_.font_family_builder_cls    = globalClassRef("android/graphics/fonts/FontFamily$Builder");
+        jni_.custom_fallback_builder_cls = globalClassRef("android/graphics/Typeface$CustomFallbackBuilder");
+        if (jni_.font_builder_cls && jni_.font_family_builder_cls && jni_.custom_fallback_builder_cls)
+        {
+            jni_.font_builder_ctor_ = env->GetMethodID(jni_.font_builder_cls, "<init>", "(Ljava/nio/ByteBuffer;)V");
+            jni_.font_builder_set_ttc_index_ = env->GetMethodID(jni_.font_builder_cls, "setTtcIndex",
+                "(I)Landroid/graphics/fonts/Font$Builder;");
+            jni_.font_builder_build_ = env->GetMethodID(jni_.font_builder_cls, "build", "()Landroid/graphics/fonts/Font;");
+            jni_.font_family_builder_ctor_ = env->GetMethodID(jni_.font_family_builder_cls, "<init>",
+                "(Landroid/graphics/fonts/Font;)V");
+            jni_.font_family_builder_build_ = env->GetMethodID(jni_.font_family_builder_cls, "build",
+                "()Landroid/graphics/fonts/FontFamily;");
+            jni_.custom_fallback_ctor_ = env->GetMethodID(jni_.custom_fallback_builder_cls, "<init>",
+                "(Landroid/graphics/fonts/FontFamily;)V");
+            jni_.custom_fallback_build_ = env->GetMethodID(jni_.custom_fallback_builder_cls, "build",
+                "()Landroid/graphics/Typeface;");
+        }
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();  // a missing method: that feature stays off
 
     if (!jni_.bitmap_create_ || !jni_.bitmap_copy_pixels_to_buffer_ ||
         !jni_.canvas_ctor_ || !jni_.canvas_draw_text_ ||
@@ -155,8 +198,96 @@ void AndroidTextRasterizer::releaseJni()
     if (jni_.canvas_cls)             env->DeleteGlobalRef(jni_.canvas_cls);
     if (jni_.paint_cls)              env->DeleteGlobalRef(jni_.paint_cls);
     if (jni_.paint_font_metrics_cls) env->DeleteGlobalRef(jni_.paint_font_metrics_cls);
+    for (jclass c : {jni_.typeface_cls, jni_.paint_style_cls, jni_.font_builder_cls,
+                     jni_.font_family_builder_cls, jni_.custom_fallback_builder_cls})
+        if (c) env->DeleteGlobalRef(c);
+    {
+        std::lock_guard<std::mutex> lock(typefaces_mutex_);
+        for (auto& [key, typeface] : typefaces_)
+            if (typeface) env->DeleteGlobalRef(typeface);
+        typefaces_.clear();
+    }
 
     jni_ = JniRefs{};
+}
+
+// ---------------------------------------------------------------------------
+// Fonts
+// ---------------------------------------------------------------------------
+
+jobject AndroidTextRasterizer::typeface(JNIEnv* env, const TextStyle& style)
+{
+    const auto registered = detail::matchRegisteredFace(style);
+    const bool bold = style.font_weight == FontWeight::bold;
+    std::string key = registered ? "#" + std::to_string(registered->face->id)
+                                 : style.font_family + (bold ? "|b" : "|") + (style.italic ? "i" : "");
+    if (!registered && style.font_family.empty() && !bold && !style.italic) return nullptr;  // the default
+
+    std::lock_guard<std::mutex> lock(typefaces_mutex_);
+    if (auto it = typefaces_.find(key); it != typefaces_.end()) return it->second;
+
+    jobject local = nullptr;
+    if (registered && jni_.font_builder_ctor_ && jni_.font_builder_build_ && jni_.custom_fallback_build_)
+    {
+        // The registry keeps the bytes for the life of the process, so a
+        // direct buffer over them stays valid.
+        const auto& face = *registered->face;
+        jobject buffer = env->NewDirectByteBuffer(const_cast<std::uint8_t*>(face.data->data()),
+                                                  static_cast<jlong>(face.data->size()));
+        jobject builder = buffer ? env->NewObject(jni_.font_builder_cls, jni_.font_builder_ctor_, buffer) : nullptr;
+        if (builder && face.index > 0)
+        {
+            jobject same = env->CallObjectMethod(builder, jni_.font_builder_set_ttc_index_, static_cast<jint>(face.index));
+            if (same) env->DeleteLocalRef(same);
+        }
+        jobject font = builder ? env->CallObjectMethod(builder, jni_.font_builder_build_) : nullptr;
+        if (env->ExceptionCheck()) { env->ExceptionClear(); font = nullptr; }  // IOException: not a font
+        jobject family_builder = font ? env->NewObject(jni_.font_family_builder_cls, jni_.font_family_builder_ctor_, font) : nullptr;
+        jobject family = family_builder ? env->CallObjectMethod(family_builder, jni_.font_family_builder_build_) : nullptr;
+        jobject fallback = family ? env->NewObject(jni_.custom_fallback_builder_cls, jni_.custom_fallback_ctor_, family) : nullptr;
+        local = fallback ? env->CallObjectMethod(fallback, jni_.custom_fallback_build_) : nullptr;
+        if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
+        for (jobject o : {buffer, builder, font, family_builder, family, fallback})
+            if (o) env->DeleteLocalRef(o);
+        if (!local) LOGE("AndroidTextRasterizer: can't make a typeface for the registered font '%s'", face.family.c_str());
+    }
+    else if (!registered && jni_.typeface_create_)
+    {
+        // An installed family by name (null: the default), Typeface.BOLD 1, ITALIC 2.
+        const jint flags = (bold ? 1 : 0) | (style.italic ? 2 : 0);
+        jstring name = style.font_family.empty() ? nullptr : env->NewStringUTF(style.font_family.c_str());
+        local = env->CallStaticObjectMethod(jni_.typeface_cls, jni_.typeface_create_, name, flags);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
+        if (name) env->DeleteLocalRef(name);
+    }
+    jobject global = local ? env->NewGlobalRef(local) : nullptr;
+    if (local) env->DeleteLocalRef(local);
+    typefaces_[key] = global;
+    return global;
+}
+
+float AndroidTextRasterizer::applyFont(JNIEnv* env, jobject paint, const TextStyle& style, bool drawing)
+{
+    if (jobject face = typeface(env, style); face && jni_.paint_set_typeface_)
+    {
+        jobject previous = env->CallObjectMethod(paint, jni_.paint_set_typeface_, face);
+        if (previous) env->DeleteLocalRef(previous);
+    }
+    if (!drawing) return 0.0f;
+    const auto registered = detail::matchRegisteredFace(style);
+    if (registered && registered->synthetic_bold && jni_.paint_set_style_ && jni_.fill_and_stroke_field_)
+    {
+        jobject fill_and_stroke = env->GetStaticObjectField(jni_.paint_style_cls, jni_.fill_and_stroke_field_);
+        env->CallVoidMethod(paint, jni_.paint_set_style_, fill_and_stroke);
+        if (fill_and_stroke) env->DeleteLocalRef(fill_and_stroke);
+        env->CallVoidMethod(paint, jni_.paint_set_stroke_width_, detail::syntheticBoldWidth(style.font_size));
+    }
+    if (style.letter_spacing != 0.0f && style.font_size > 0.0f && jni_.paint_set_letter_spacing_)
+    {
+        env->CallVoidMethod(paint, jni_.paint_set_letter_spacing_, style.letter_spacing / style.font_size);
+        return -style.letter_spacing * 0.5f;
+    }
+    return 0.0f;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,10 +314,23 @@ Size AndroidTextRasterizer::measure(const TextSpan& span)
 
     env->CallVoidMethod(paint, jni_.paint_set_text_size_, span.style.font_size);
     env->CallVoidMethod(paint, jni_.paint_set_antialias_, true);
+    // As every other platform: unhinted outlines at exact advances (Android
+    // otherwise rounds each glyph's advance to a whole pixel).
+    if (jni_.paint_set_subpixel_text_) env->CallVoidMethod(paint, jni_.paint_set_subpixel_text_, true);
+    if (jni_.paint_set_hinting_) env->CallVoidMethod(paint, jni_.paint_set_hinting_, 0 /*HINTING_OFF*/);
+    applyFont(env, paint, span.style, /*drawing=*/false);  // width without letter spacing (TextSystem adds it)
 
     jstring jtext = env->NewStringUTF(span.text.c_str());
     float width = env->CallFloatMethod(paint, jni_.paint_measure_text_, jtext);
     env->DeleteLocalRef(jtext);
+
+    if (const auto registered = detail::matchRegisteredFace(span.style))
+    {
+        env->DeleteLocalRef(paint);
+        const auto& f = *registered->face;
+        const float size = span.style.font_size;
+        return Size{width, f.ascent(size) + f.descent(size) + f.leading(size)};
+    }
 
     jobject fm = env->CallObjectMethod(paint, jni_.paint_get_font_metrics_);
     float ascent = 0.0f, descent = 0.0f;
@@ -226,6 +370,11 @@ AndroidTextRasterizer::Bitmap AndroidTextRasterizer::rasterize(const TextSpan& s
     env->CallVoidMethod(paint, jni_.paint_set_color_, colorToArgb(span.style.color));
     env->CallVoidMethod(paint, jni_.paint_set_text_size_, span.style.font_size);
     env->CallVoidMethod(paint, jni_.paint_set_antialias_, true);
+    // As every other platform: unhinted outlines at exact advances (Android
+    // otherwise rounds each glyph's advance to a whole pixel).
+    if (jni_.paint_set_subpixel_text_) env->CallVoidMethod(paint, jni_.paint_set_subpixel_text_, true);
+    if (jni_.paint_set_hinting_) env->CallVoidMethod(paint, jni_.paint_set_hinting_, 0 /*HINTING_OFF*/);
+    const float x = applyFont(env, paint, span.style, /*drawing=*/true);
 
     jstring jtext = env->NewStringUTF(span.text.c_str());
     float width = env->CallFloatMethod(paint, jni_.paint_measure_text_, jtext);
@@ -237,7 +386,17 @@ AndroidTextRasterizer::Bitmap AndroidTextRasterizer::rasterize(const TextSpan& s
         descent = env->GetFloatField(fm, jni_.descent_field_);
         env->DeleteLocalRef(fm);
     }
+    // A registered font: its own line metrics, the same on every platform;
+    // the baseline at ascent + leading from the top (TextMetrics::baseline()).
+    float baseline = -ascent;
     float height = descent - ascent;
+    if (const auto registered = detail::matchRegisteredFace(span.style))
+    {
+        const auto& f = *registered->face;
+        const float size = span.style.font_size;
+        baseline = f.leading(size) + f.ascent(size);
+        height   = baseline + f.descent(size);
+    }
     if (height <= 0.0f) height = span.style.font_size * 1.2f;
 
     int w = static_cast<int>(std::ceil(width));
@@ -276,8 +435,8 @@ AndroidTextRasterizer::Bitmap AndroidTextRasterizer::rasterize(const TextSpan& s
         return bmp;
     }
 
-    // Draw text at baseline (y = -ascent places top of text at y=0)
-    env->CallVoidMethod(canvas, jni_.canvas_draw_text_, jtext, 0.0f, -ascent, paint);
+    // Draw text at the baseline (y = -ascent places the top of the text at y=0).
+    env->CallVoidMethod(canvas, jni_.canvas_draw_text_, jtext, x, baseline, paint);
     env->DeleteLocalRef(jtext);
 
     // Read pixels into C++ buffer

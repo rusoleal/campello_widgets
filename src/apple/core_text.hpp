@@ -17,4 +17,9 @@ namespace systems::leal::campello_widgets::detail
     /// `span` as CoreText draws it (see TextSpan::raster_scale): font,
     /// letter and word spacing, and its colour when `with_color`.
     NSAttributedString* coreTextString(const TextSpan& span, bool with_color);
+
+    /// A registered font's line metrics (its hhea, at `size`), the same on
+    /// every platform; false when the style's family isn't registered.
+    bool registeredLineMetrics(const TextStyle& style, CGFloat size, CGFloat& ascent, CGFloat& descent,
+                               CGFloat& leading);
 }

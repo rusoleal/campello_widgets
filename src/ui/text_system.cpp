@@ -1,3 +1,4 @@
+#include "font_registry_internal.hpp"
 #include <campello_widgets/ui/text_system.hpp>
 #include <campello_widgets/ui/draw_backend.hpp>
 #include <campello_widgets/ui/render_object.hpp>
@@ -65,6 +66,13 @@ namespace systems::leal::campello_widgets
                     {
                         if ((c & 0xC0) == 0x80) continue;
                         extra += span.style.letter_spacing + (c == ' ' ? span.style.word_spacing : 0.0f);
+                    }
+                    // A registered font: its own line metrics, as every
+                    // platform's rasterizer places its baseline.
+                    if (const auto registered = matchRegisteredFace(span.style))
+                    {
+                        const auto& f = *registered->face;
+                        return {s.width + extra, f.ascent(size), f.descent(size), f.leading(size)};
                     }
                     const float h = s.height > 0.0f ? s.height : size * 1.2f;
                     return {s.width + extra, h * 0.8f, h * 0.2f, 0.0f};

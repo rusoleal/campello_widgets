@@ -1,5 +1,19 @@
 cmake_minimum_required(VERSION 3.22.1)
 
+# The test font (tests/fonts/, SIL OFL) as bytes in a header, so every
+# platform's tests have it without files beside them (the web, Android).
+set(CW_TEST_FONT ${CMAKE_CURRENT_SOURCE_DIR}/fonts/JetBrainsMono-Regular.ttf)
+set(CW_TEST_FONT_HEADER ${CMAKE_CURRENT_BINARY_DIR}/generated/test_font_data.hpp)
+if(${CW_TEST_FONT} IS_NEWER_THAN ${CW_TEST_FONT_HEADER})
+    file(READ ${CW_TEST_FONT} CW_TEST_FONT_HEX HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," CW_TEST_FONT_BYTES "${CW_TEST_FONT_HEX}")
+    string(REGEX REPLACE "(0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,)" "\\1\n" CW_TEST_FONT_BYTES "${CW_TEST_FONT_BYTES}")
+    file(WRITE ${CW_TEST_FONT_HEADER}
+        "// Generated from tests/fonts/JetBrainsMono-Regular.ttf (SIL OFL): do not edit.\n"
+        "#pragma once\n#include <cstdint>\n"
+        "inline constexpr std::uint8_t kTestFontData[] = {\n${CW_TEST_FONT_BYTES}};\n")
+endif()
+
 # Universal tests — no GPU/input hardware required
 file(GLOB_RECURSE UNIVERSAL_TEST_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/universal/*.cpp"
@@ -35,6 +49,7 @@ if(UNIVERSAL_TEST_SOURCES)
     # reach backend-internal-but-pure-logic headers (e.g. gpu/stroke_geometry.hpp)
     # the same way src/gpu/*.cpp already includes them ("gpu/foo.hpp").
     target_include_directories(campello_widgets_tests PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../src/testing"
         "${CMAKE_CURRENT_SOURCE_DIR}/../src"
@@ -126,6 +141,8 @@ if(BUILD_INTEGRATION_TESTS)
     if(PLATFORM_TEST_SOURCES)
         add_executable(campello_widgets_integration_tests ${PLATFORM_TEST_SOURCES})
         target_link_libraries(campello_widgets_integration_tests PRIVATE campello_widgets)
+        target_include_directories(campello_widgets_integration_tests PRIVATE
+            ${CMAKE_CURRENT_BINARY_DIR}/generated)  # test_font_data.hpp
         # Fragment programs for test_fragment_program.cpp, compiled with the
         # helper apps use (slangc downloaded on first configure).
         include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CampelloWidgetsShaders.cmake)

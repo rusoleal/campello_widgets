@@ -4,16 +4,18 @@
 // premultiplied.
 
 #include "gpu/vulkan/text_rasterizer.hpp"
+#include "ui/font_registry_internal.hpp"
 
 #include <campello_widgets/ui/text_style.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
 extern "C" {
 void cw_web_text_measure(const char* text, const char* font, float* out);
 void cw_web_text_rasterize(const char* text, const char* font, float r, float g, float b, float a,
-                           int w, int h, float baseline, uint8_t* out);
+                           int w, int h, float baseline, float letter_spacing, float stroke_width, uint8_t* out);
 }
 
 namespace systems::leal::campello_widgets
@@ -24,6 +26,11 @@ namespace {
 // CSS font shorthand for a style: "[italic] <weight> <size>px <family>".
 std::string cssFont(const TextStyle& style)
 {
+    // A registered face is its own FontFace ("cw-face-<id>", weight and style
+    // normal): never ask the browser to embolden or slant it.
+    if (const auto registered = detail::matchRegisteredFace(style))
+        return "400 " + std::to_string(style.font_size) + "px \"cw-face-" +
+               std::to_string(registered->face->id) + "\"";
     std::string font;
     if (style.italic) font += "italic ";
     font += std::to_string(static_cast<int>(style.font_weight));
@@ -61,7 +68,14 @@ public:
 
     Size measure(const TextSpan& span) override
     {
+        // The advance without letter spacing (TextSystem adds it).
         const auto m = measureSpan(span, cssFont(span.style));
+        if (const auto registered = detail::matchRegisteredFace(span.style))
+        {
+            const auto& f = *registered->face;
+            const float size = span.style.font_size;
+            return Size{ m.advance, f.ascent(size) + f.descent(size) + f.leading(size) };
+        }
         return Size{ m.advance, m.ascent + m.descent };
     }
 
@@ -69,15 +83,33 @@ public:
     {
         Bitmap bmp;
         if (span.text.empty()) return bmp;
-        const std::string font = cssFont(span.style);
-        const auto m = measureSpan(span, font);
-        bmp.width  = static_cast<int>(std::ceil(m.advance));
-        bmp.height = static_cast<int>(std::ceil(m.ascent + m.descent));
+        const TextStyle& style = span.style;
+        const std::string font = cssFont(style);
+        auto m = measureSpan(span, font);
+        float baseline = m.ascent;
+        float height   = m.ascent + m.descent;
+        float stroke   = 0.0f;
+        // A registered font: its own line metrics, the baseline at ascent +
+        // leading from the top (TextMetrics::baseline()), as everywhere.
+        if (const auto registered = detail::matchRegisteredFace(style))
+        {
+            const auto& f = *registered->face;
+            baseline = f.leading(style.font_size) + f.ascent(style.font_size);
+            height   = baseline + f.descent(style.font_size);
+            if (registered->synthetic_bold) stroke = detail::syntheticBoldWidth(style.font_size);
+        }
+        // Letter spacing after every code point, as the text system counts it.
+        float spacing = 0.0f;
+        if (style.letter_spacing != 0.0f)
+            for (unsigned char ch : span.text)
+                if ((ch & 0xC0) != 0x80) spacing += style.letter_spacing;
+        bmp.width  = static_cast<int>(std::ceil(std::max(m.advance + spacing, 0.0f)));
+        bmp.height = static_cast<int>(std::ceil(height));
         if (bmp.width <= 0 || bmp.height <= 0) return Bitmap{};
         bmp.pixels.resize(static_cast<size_t>(bmp.width) * bmp.height * 4);
-        const Color& c = span.style.color;
+        const Color& c = style.color;
         cw_web_text_rasterize(span.text.c_str(), font.c_str(), c.r, c.g, c.b, c.a,
-                              bmp.width, bmp.height, m.ascent, bmp.pixels.data());
+                              bmp.width, bmp.height, baseline, style.letter_spacing, stroke, bmp.pixels.data());
         return bmp;
     }
 };
