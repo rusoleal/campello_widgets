@@ -147,6 +147,16 @@ namespace systems::leal::campello_widgets
          * not under decorations yet.
          */
         std::vector<Shadow> shadows;
+        /**
+         * @brief macOS: draw with the system's font smoothing, which
+         * thickens stems, and glyphs snapped to the pixel grid, as native
+         * Mac text. false: plain antialiased coverage at exact sub-pixel
+         * positions, as text draws on every other platform (iOS, Android,
+         * the web), for text that must look the same everywhere. Fonts
+         * registered with registerFont() always draw plain. No effect off
+         * macOS.
+         */
+        bool platform_smoothing = true;
 
         bool operator==(const TextStyle&) const noexcept = default;
 
@@ -163,6 +173,7 @@ namespace systems::leal::campello_widgets
         TextStyle& withFontFeature(FontFeature f) { font_features.push_back(std::move(f)); return *this; }
         TextStyle& withDecoration(TextDecoration d) { decoration = d; return *this; }
         TextStyle& withShadow(Shadow s) { shadows.push_back(s); return *this; }
+        TextStyle& withPlatformSmoothing(bool s) { platform_smoothing = s; return *this; }
 
         /**
          * @brief Merges another style into this one, keeping non-default values.
@@ -186,6 +197,7 @@ namespace systems::leal::campello_widgets
             if (child.decoration_color) result.decoration_color = child.decoration_color;
             if (child.decoration_thickness != 1.0f) result.decoration_thickness = child.decoration_thickness;
             if (!child.shadows.empty()) result.shadows = child.shadows;
+            if (!child.platform_smoothing) result.platform_smoothing = false;
             return result;
         }
     };
