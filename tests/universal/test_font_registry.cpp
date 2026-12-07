@@ -6,6 +6,9 @@
 #include "ui/font_registry_internal.hpp"
 #include "test_font_data.hpp"
 
+#include <algorithm>
+#include <iterator>
+#include <string>
 #include <vector>
 
 namespace cw = systems::leal::campello_widgets;
