@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-07
+
 ### Added
 - **Register font files** (`registerFont(bytes, family)`, `registerFontFile(path, family)`, `registeredFontFamilies()`, in `ui/font_registry.hpp`): a TrueType or OpenType font, or every face of a collection, under its own family name or one given. `TextStyle::font_family` then picks it on every platform, ahead of an installed font of the same name; `font_weight` and `italic` choose among the family's faces.
   - **The same text everywhere**: a registered font draws with its own glyphs and advances, and its own line metrics (the `hhea` ascender, descender and line gap) on macOS, iOS, Android, the web, Linux and Windows, where each platform's own metrics used to differ.
