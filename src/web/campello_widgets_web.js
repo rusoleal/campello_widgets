@@ -238,8 +238,11 @@ addToLibrary({
   $CWFonts: { faces: {} },
   cw_web_font_add__deps: ['$CWFonts'],
   cw_web_font_add: function (id, dataPtr, size) {
-    var set = (typeof document !== 'undefined' && document.fonts) ? document.fonts : (self.fonts || null);
-    if (typeof FontFace === 'undefined' || !set) return -1;
+    var set = (typeof document !== 'undefined' && document.fonts) ? document.fonts
+            : (typeof self !== 'undefined' && self.fonts) ? self.fonts : null;
+    // No browser text here (Node, where the unit tests run): the registry
+    // alone is all there is to do, so the face counts as loaded.
+    if (typeof FontFace === 'undefined' || !set) return 1;
     var bytes = HEAPU8.slice(dataPtr, dataPtr + size);
     var face;
     try {
