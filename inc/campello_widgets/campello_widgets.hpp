@@ -72,6 +72,7 @@
 
 // Render primitives
 #include <campello_widgets/ui/text_style.hpp>
+#include <campello_widgets/ui/font_registry.hpp>
 #include <campello_widgets/ui/text_span.hpp>
 #include <campello_widgets/ui/custom_painter.hpp>
 #include <campello_widgets/ui/draw_backend.hpp>

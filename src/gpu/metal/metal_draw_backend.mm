@@ -1736,6 +1736,7 @@ systems::leal::campello_widgets::Rect MetalDrawBackend::measureTextInkBounds(con
 
         CGFloat ascent, descent, leading;
         CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+        detail::registeredLineMetrics(span.style, span.style.font_size, ascent, descent, leading);
 
         // Tight glyph-outline bounds, in the line's own coordinate space
         // (origin at the text position, i.e. baseline; y+ is up, matching
@@ -1787,6 +1788,7 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
         CGFloat ascent, descent, leading;
         double width = CTLineGetTypographicBounds(measureLine, &ascent, &descent, &leading);
         CFRelease(measureLine);
+        detail::registeredLineMetrics(span.style, span.style.font_size, ascent, descent, leading);
 
         CGSize fitSize = CGSizeMake((CGFloat)width, ascent + descent + leading);
 

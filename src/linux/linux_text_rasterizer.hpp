@@ -3,6 +3,7 @@
 #include "../gpu/vulkan/text_rasterizer.hpp"
 #include <campello_widgets/ui/color.hpp>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <memory>
 #include <mutex>
@@ -42,7 +43,7 @@ public:
 
 private:
     bool initialize();
-    bool findSystemFont(bool bold, bool italic, std::string& out_path);
+    bool findSystemFont(const std::string& family, bool bold, bool italic, std::string& out_path);
 
     struct FontVariant {
         FT_Face    face     = nullptr;
@@ -50,6 +51,16 @@ private:
     };
 
     FontVariant& variantFor(const TextSpan& span);
+
+    // Registered fonts (font_registry.hpp): one FT_Face per face, from its
+    // bytes, unhinted at fractional sizes; their own line metrics, letter
+    // spacing and synthetic bold. Called with ft_mutex_ held.
+    FontVariant* registeredVariant(std::uint64_t id, const std::vector<std::uint8_t>& data, std::uint32_t index);
+    Size         measureRegistered(const TextSpan& span);
+    Bitmap       rasterizeRegistered(const TextSpan& span);
+
+    std::map<std::uint64_t, FontVariant> registered_;  ///< by registered face id
+    std::map<std::string, FontVariant>   families_;    ///< installed families by name|bold|italic
 
     // FreeType and HarfBuzz are not thread-safe.  The UI thread calls
     // measure() during layout; the raster thread calls rasterize() during

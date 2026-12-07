@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Register font files** (`registerFont(bytes, family)`, `registerFontFile(path, family)`, `registeredFontFamilies()`, in `ui/font_registry.hpp`): a TrueType or OpenType font, or every face of a collection, under its own family name or one given. `TextStyle::font_family` then picks it on every platform, ahead of an installed font of the same name; `font_weight` and `italic` choose among the family's faces.
+  - **The same text everywhere**: a registered font draws with its own glyphs and advances, and its own line metrics (the `hhea` ascender, descender and line gap) on macOS, iOS, Android, the web, Linux and Windows, where each platform's own metrics used to differ.
+  - **Synthetic bold** when the family has no bold face, the same on every platform: the outlines grow by `font_size / 48` on each side (CoreText and the browser stroke as well as fill, Android fills and strokes, FreeType emboldens the outline, Windows dilates the coverage), advances unchanged.
+  - Per platform: CoreText font descriptors from the bytes (no system-wide registration); Android 10+ `Font.Builder` from the bytes; the web, a `FontFace` per face added to `document.fonts` (waiting, through ASYNCIFY, until loaded; a collection's first face only); Linux, FreeType faces from memory, unhinted at fractional sizes; Windows, `AddFontMemResourceEx` (private to the process).
+  - Tests: `FontRegistry.*`, `RegisteredFont.*` (every backend), with JetBrains Mono as the test font (tests/fonts/, SIL OFL), embedded at configure time.
+
+### Fixed
+- **Android draws the font family, bold and letter spacing**: it ignored all three (every run was the default font, regular, unspaced). Installed families are found by name (`Typeface.create`).
+- **Linux draws the font family**: it always used fontconfig's `sans`.
+- **Letter spacing on the web and on Windows** (canvas `letterSpacing`, or one code point at a time where the browser lacks it; GDI advances).
+
 ## [0.32.1] - 2026-12-07
 
 ### Fixed
