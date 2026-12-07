@@ -418,7 +418,7 @@ struct VSOut {
 
 static const char krrect_frag_wgsl[] = R"WGSL(
 // WGSL port of shaders/vulkan/rrect.frag.
-struct RRectUniforms { rect: vec4f, color: vec4f, viewport: vec2f, radius: f32, stroke_w: f32 };
+struct RRectUniforms { rect: vec4f, color: vec4f, viewport: vec2f, radius: f32, stroke_w: f32, kind: f32 };
 @group(0) @binding(0) var<uniform> u: RRectUniforms;
 
 fn roundedBox(p: vec2f, b: vec2f, r: f32) -> f32 {
@@ -429,16 +429,25 @@ fn roundedBox(p: vec2f, b: vec2f, r: f32) -> f32 {
 @fragment fn main(@location(0) px: vec2f) -> @location(0) vec4f {
     let center = u.rect.xy + u.rect.zw * 0.5;
     let half_size = u.rect.zw * 0.5;
-    let r = clamp(u.radius, 0.0, min(half_size.x, half_size.y));
-    let d = roundedBox(px - center, half_size, r);
+    let p = px - center;
 
+    // The same distance fields as shapeFragment() in shaders/metal/widgets.metal.
+    var d: f32;
+    if (u.kind < 0.5) {
+        let r = clamp(u.radius, 0.0, min(half_size.x, half_size.y));
+        d = roundedBox(p, half_size, r);
+    } else {
+        // Ellipse (a circle when the half sizes match).
+        d = (length(p / half_size) - 1.0) * min(half_size.x, half_size.y);
+    }
+
+    let aa = 0.5;
     var alpha: f32;
     if (u.stroke_w > 0.0) {
-        let outer = 1.0 - smoothstep(-0.5, 0.5, d);
-        let inner = 1.0 - smoothstep(-0.5, 0.5, d + u.stroke_w);
-        alpha = outer - inner;
+        // Stroke: centred on the boundary, stroke_w/2 each side (as Metal).
+        alpha = 1.0 - smoothstep(-aa, aa, abs(d) - u.stroke_w * 0.5);
     } else {
-        alpha = 1.0 - smoothstep(-0.5, 0.5, d);
+        alpha = 1.0 - smoothstep(-aa, aa, d);
     }
     // Zero-coverage fragments must not reach the blend unit (non-srcOver modes).
     if (alpha <= 0.0) { discard; }
@@ -450,7 +459,7 @@ fn roundedBox(p: vec2f, b: vec2f, r: f32) -> f32 {
 static const char krrect_vert_wgsl[] = R"WGSL(
 // WGSL port of shaders/vulkan/rrect.vert (y-up clip space). See the GLSL
 // for why the quad is inflated by half the stroke plus the AA band.
-struct RRectUniforms { rect: vec4f, color: vec4f, viewport: vec2f, radius: f32, stroke_w: f32 };
+struct RRectUniforms { rect: vec4f, color: vec4f, viewport: vec2f, radius: f32, stroke_w: f32, kind: f32 };
 @group(0) @binding(0) var<uniform> u: RRectUniforms;
 
 struct VSOut { @builtin(position) pos: vec4f, @location(0) px: vec2f };

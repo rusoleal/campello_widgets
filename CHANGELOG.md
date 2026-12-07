@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Vulkan and WebGPU draw shapes as Metal does** (found by campello_fui's render-parity harness, on an Adreno 618 and in Chrome):
+  - **Ovals are ellipses.** `drawOval` drew a rounded rectangle with radius half the shorter side, so a wide oval came out as a pill. The rounded-rectangle shader (`rrect.frag`, and its WGSL port) gains Metal's ellipse branch, chosen by a new `kind` field in its uniforms (now 64 bytes).
+  - **Strokes are centred on the outline**, half inside and half outside, as on Metal (and in Flutter and Skia). They were drawn wholly inside, so stroked circles, ovals and rounded rectangles came out half a stroke smaller.
+  - A rounded rectangle with different x and y radii uses their mean, as Metal does, not the smaller one.
+  - Tests: `ShapeGeometry.*` (integration tests, on each platform's backend).
+
 ## [0.32.0] - 2026-12-07
 
 ### Added
