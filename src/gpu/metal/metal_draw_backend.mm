@@ -1745,14 +1745,11 @@ systems::leal::campello_widgets::Rect MetalDrawBackend::measureTextInkBounds(con
         CGRect inkRect = CTLineGetBoundsWithOptions(line, kCTLineBoundsUseGlyphPathBounds);
         CFRelease(line);
 
-        // Exactly rasterizeText()'s own arithmetic (texH, baseline-from-
-        // bottom) plus drawTextTexture()'s -1px composite shift, so the
-        // baseline position computed here is guaranteed consistent with
-        // where that pipeline actually draws it — see rasterizeText()'s
-        // texH/fontDescent and drawTextTexture()'s y0 = t_origin.y - 1.
-        const CGFloat fontDescent      = fabs(descent);
-        const CGFloat texH             = ceil(ascent + descent + leading) + 2.0;
-        const CGFloat baselineFromTop  = (texH - (fontDescent + 1.0)) - 1.0;
+        // Where rasterizeText() puts the baseline (texH - 1 - (ascent +
+        // leading) up from the bottom, 1 px padding) less drawTextTexture()'s
+        // -1 px composite shift.
+        // The baseline: ascent + leading below the line's top.
+        const CGFloat baselineFromTop  = ascent + leading;
         const CGFloat inkTopAboveBase  = inkRect.origin.y + inkRect.size.height;
         const CGFloat inkTopFromTop    = baselineFromTop - inkTopAboveBase;
 
@@ -1788,7 +1785,8 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
         CGFloat ascent, descent, leading;
         double width = CTLineGetTypographicBounds(measureLine, &ascent, &descent, &leading);
         CFRelease(measureLine);
-        detail::registeredLineMetrics(span.style, span.style.font_size, ascent, descent, leading);
+        const bool registered =
+            detail::registeredLineMetrics(span.style, span.style.font_size, ascent, descent, leading);
 
         CGSize fitSize = CGSizeMake((CGFloat)width, ascent + descent + leading);
 
@@ -1797,10 +1795,6 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
         // Texture dimensions in physical pixels (add small padding for anti-aliasing)
         uint32_t texW = (uint32_t)ceil(fitSize.width)  + 2;
         uint32_t texH = (uint32_t)ceil(fitSize.height) + 2;
-
-        // Compute baseline offset: CoreText uses Quartz coords (y+ up)
-        // Reuse the descent from CTLineGetTypographicBounds above.
-        CGFloat fontDescent = fabs(descent);
 
         // Allocate BGRA8 pixel buffer
         std::vector<uint8_t> pixels(texW * texH * 4, 0);
@@ -1813,11 +1807,26 @@ std::shared_ptr<GPU::Texture> MetalDrawBackend::rasterizeText(
         CGColorSpaceRelease(colorSpace);
         if (!cgCtx) return nullptr;
 
+        // A registered font draws as on every other platform: plain
+        // antialiased coverage, without the Mac's font smoothing (which
+        // thickens stems) and at exact sub-pixel positions.
+        if (registered)
+        {
+            CGContextSetShouldSmoothFonts(cgCtx, false);
+            CGContextSetAllowsFontSubpixelPositioning(cgCtx, true);
+            CGContextSetShouldSubpixelPositionFonts(cgCtx, true);
+            CGContextSetAllowsFontSubpixelQuantization(cgCtx, false);
+            CGContextSetShouldSubpixelQuantizeFonts(cgCtx, false);
+        }
+
         // Draw text — baseline at y = descent + 1 (1px bottom padding)
         CGContextSetTextMatrix(cgCtx, CGAffineTransformIdentity);
         CTLineRef line = CTLineCreateWithAttributedString(
             (__bridge CFAttributedStringRef)attrStr);
-        CGContextSetTextPosition(cgCtx, 1.0, fontDescent + 1.0);
+        // The baseline at ascent + leading below the line's top (1 px
+        // padding), as TextMetrics::baseline() and every other platform:
+        // the texture's rounding up goes below the descent, not above.
+        CGContextSetTextPosition(cgCtx, 1.0, (CGFloat)texH - 1.0 - (ascent + leading));
         CTLineDraw(line, cgCtx);
         CFRelease(line);
         CGContextRelease(cgCtx);

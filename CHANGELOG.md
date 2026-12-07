@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Android draws the font family, bold and letter spacing**: it ignored all three (every run was the default font, regular, unspaced). Installed families are found by name (`Typeface.create`).
 - **Linux draws the font family**: it always used fontconfig's `sans`.
+- **Android places glyphs at their exact advances**: it rounded each advance to a whole pixel (unhinted, sub-pixel text now), so lines ran longer or shorter than on other platforms.
+- **macOS and iOS put the baseline at `ascent + leading`** below the line's top, as `TextMetrics::baseline()` and every other platform (it sat up to a pixel lower, where the texture's height rounded up). Registered fonts draw without the Mac's font smoothing, which thickened their stems.
 - **Letter spacing on the web and on Windows** (canvas `letterSpacing`, or one code point at a time where the browser lacks it; GDI advances).
 
 ## [0.32.1] - 2026-12-07

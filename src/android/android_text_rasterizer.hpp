@@ -73,6 +73,8 @@ private:
         jmethodID paint_set_color_            = nullptr;
         jmethodID paint_set_text_size_        = nullptr;
         jmethodID paint_set_antialias_        = nullptr;
+        jmethodID paint_set_subpixel_text_    = nullptr;  ///< exact advances, no rounding
+        jmethodID paint_set_hinting_          = nullptr;
         jmethodID paint_measure_text_         = nullptr;
         jmethodID paint_get_font_metrics_     = nullptr;
 

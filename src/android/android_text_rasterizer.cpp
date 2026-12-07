@@ -124,6 +124,8 @@ bool AndroidTextRasterizer::initializeJni()
         jni_.paint_cls, "setTextSize", "(F)V");
     jni_.paint_set_antialias_ = env->GetMethodID(
         jni_.paint_cls, "setAntiAlias", "(Z)V");
+    jni_.paint_set_subpixel_text_ = env->GetMethodID(jni_.paint_cls, "setSubpixelText", "(Z)V");
+    jni_.paint_set_hinting_       = env->GetMethodID(jni_.paint_cls, "setHinting", "(I)V");
     jni_.paint_measure_text_ = env->GetMethodID(
         jni_.paint_cls, "measureText", "(Ljava/lang/String;)F");
     jni_.paint_get_font_metrics_ = env->GetMethodID(
@@ -312,6 +314,10 @@ Size AndroidTextRasterizer::measure(const TextSpan& span)
 
     env->CallVoidMethod(paint, jni_.paint_set_text_size_, span.style.font_size);
     env->CallVoidMethod(paint, jni_.paint_set_antialias_, true);
+    // As every other platform: unhinted outlines at exact advances (Android
+    // otherwise rounds each glyph's advance to a whole pixel).
+    if (jni_.paint_set_subpixel_text_) env->CallVoidMethod(paint, jni_.paint_set_subpixel_text_, true);
+    if (jni_.paint_set_hinting_) env->CallVoidMethod(paint, jni_.paint_set_hinting_, 0 /*HINTING_OFF*/);
     applyFont(env, paint, span.style, /*drawing=*/false);  // width without letter spacing (TextSystem adds it)
 
     jstring jtext = env->NewStringUTF(span.text.c_str());
@@ -364,6 +370,10 @@ AndroidTextRasterizer::Bitmap AndroidTextRasterizer::rasterize(const TextSpan& s
     env->CallVoidMethod(paint, jni_.paint_set_color_, colorToArgb(span.style.color));
     env->CallVoidMethod(paint, jni_.paint_set_text_size_, span.style.font_size);
     env->CallVoidMethod(paint, jni_.paint_set_antialias_, true);
+    // As every other platform: unhinted outlines at exact advances (Android
+    // otherwise rounds each glyph's advance to a whole pixel).
+    if (jni_.paint_set_subpixel_text_) env->CallVoidMethod(paint, jni_.paint_set_subpixel_text_, true);
+    if (jni_.paint_set_hinting_) env->CallVoidMethod(paint, jni_.paint_set_hinting_, 0 /*HINTING_OFF*/);
     const float x = applyFont(env, paint, span.style, /*drawing=*/true);
 
     jstring jtext = env->NewStringUTF(span.text.c_str());
