@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-07
+
 ### Added
 - **`TextStyle::platform_smoothing`** (default `true`): `false` draws text on macOS without the system's font smoothing (which thickens stems) and at exact sub-pixel positions, as registered fonts already draw and as text draws on iOS, Android and the web. For text that must look the same everywhere, in a system font too. No effect off macOS. Test: `RegisteredFont.PlainTextSkipsTheMacsSmoothingForSystemFontsToo`.
 
