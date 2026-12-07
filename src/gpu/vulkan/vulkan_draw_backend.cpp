@@ -74,7 +74,10 @@ struct alignas(16) RRectUniforms
     float viewport[2];  // w, h
     float radius;
     float stroke_w;     // 0 = fill, >0 = stroke width in pixels
+    float kind;         // 0 = rounded rect, 1 = ellipse / oval (rrect.frag)
+    float pad_[3];
 };
+static_assert(sizeof(RRectUniforms) == 64, "RRectUniforms is rrect.vert/.frag's push constant block");
 
 // Mirrors arc.vert/arc.frag's ArcUniforms field-for-field.
 struct alignas(16) ArcUniforms
@@ -326,7 +329,7 @@ VulkanDrawBackend::VulkanDrawBackend(
     }
 
     // rect/colored_quad/rrect no longer need a bind group layout at all —
-    // their uniform data (RectUniforms/RRectUniforms, both 48 bytes) now
+    // their uniform data (RectUniforms 48 bytes, RRectUniforms 64) now
     // rides Vulkan push constants instead of a descriptor set (see
     // rect_layout_/rrect_layout_ below and drawRect()/drawRRect()/
     // drawCircle()). This eliminates a fresh vkAllocateDescriptorSets +
@@ -468,8 +471,8 @@ VulkanDrawBackend::VulkanDrawBackend(
         rect_layout_ = device_->createPipelineLayout(desc);
     }
 
-    // Pipeline layout: no bind groups — RRectUniforms (same 48-byte size
-    // as RectUniforms) rides a push constant instead (rrect pipeline).
+    // Pipeline layout: no bind groups — RRectUniforms (64 bytes) rides a
+    // push constant instead (rrect pipeline).
     {
         GPU::PipelineLayoutDescriptor desc{};
         desc.pushConstantRanges = { {
@@ -1351,7 +1354,8 @@ void VulkanDrawBackend::drawRRect(
     auto tv = transform * vm::Vector4<float>(1.0f, 0.0f, 0.0f, 0.0f);
     float scale = std::sqrt(tv.x() * tv.x() + tv.y() * tv.y());
 
-    u.radius   = std::min(cmd.rrect.radius_x, cmd.rrect.radius_y) * scale;
+    // One radius for both axes, their mean, as the Metal backend does.
+    u.radius   = (cmd.rrect.radius_x + cmd.rrect.radius_y) * 0.5f * scale;
     u.stroke_w = (cmd.paint.style == PaintStyle::stroke) ? cmd.paint.stroke_width * scale : 0.0f;
 
     applyScissor(clip, encoder);
@@ -1443,8 +1447,9 @@ void VulkanDrawBackend::drawOval(
     u.color[3]   = cmd.paint.color.a;
     u.viewport[0] = vp_w_;
     u.viewport[1] = vp_h_;
-    u.radius     = std::min(w, h) * 0.5f;  // max corner radius = ellipse approximation
+    u.radius     = 0.0f;
     u.stroke_w   = sw;
+    u.kind       = 1.0f;  // ellipse
 
     applyScissor(clip, encoder);
     encoder.setPipeline(pipelineForBlendMode(

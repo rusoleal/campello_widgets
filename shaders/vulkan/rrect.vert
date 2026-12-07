@@ -6,6 +6,7 @@ layout(push_constant) uniform RRectUniforms {
     vec2  viewport;  // screen width, height
     float radius;    // corner radius in pixels
     float stroke_w;  // 0 = fill, >0 = stroke width in pixels
+    float kind;      // 0 = rounded rect, 1 = ellipse / oval (rrect.frag)
 } u;
 
 layout(location = 0) out vec2 v_pos;  // pixel-space position for SDF in frag
@@ -17,16 +18,12 @@ const vec2 kQuadCorners[6] = vec2[](
 
 void main()
 {
-    // rrect.frag's stroke is drawn inset from the boundary (the ring
-    // between d=0 and d=-stroke_w), so it never itself extends past the
-    // logical rect -- but the outer edge's antialiasing band (smoothstep
-    // over d in [-0.5, 0.5]) does, and the quad below stops exactly at the
-    // rect boundary. Without inflating it, that outward half of the AA
-    // falloff never gets rasterized -- not clipped, just outside every
-    // triangle this draw call submits, leaving a harder/aliased outer edge
-    // instead of the intended smooth falloff. Same root cause as
-    // shapeVertex() in shaders/metal/widgets.metal (which has centered,
-    // not inset, strokes -- there this also hides half the stroke itself).
+    // rrect.frag's stroke is centred on the boundary (as shapeFragment() in
+    // shaders/metal/widgets.metal), so its outer half plus the antialiasing
+    // band lie outside the logical rect, and the quad below would stop
+    // exactly at the rect boundary. Without inflating it, that outward part
+    // never gets rasterized -- not clipped, just outside every triangle this
+    // draw call submits. Same as shapeVertex() in widgets.metal.
     const float aa = 0.5;
     float inflate = (u.stroke_w > 0.0) ? (u.stroke_w * 0.5 + aa) : 0.0;
 

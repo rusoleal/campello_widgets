@@ -6,6 +6,7 @@ layout(push_constant) uniform RRectUniforms {
     vec2  viewport;
     float radius;
     float stroke_w;  // 0 = fill, >0 = stroke width in pixels
+    float kind;      // 0 = rounded rect, 1 = ellipse / oval
 } u;
 
 layout(location = 0) in  vec2 v_pos;
@@ -24,18 +25,26 @@ void main()
     vec2  center    = vec2(u.rect.x + u.rect.z * 0.5,
                            u.rect.y + u.rect.w * 0.5);
     vec2  half_size = vec2(u.rect.z, u.rect.w) * 0.5;
-    float r         = clamp(u.radius, 0.0, min(half_size.x, half_size.y));
+    vec2  p         = v_pos - center;
 
-    float d = roundedBox(v_pos - center, half_size, r);
+    // The same distance fields as shapeFragment() in shaders/metal/widgets.metal,
+    // so every backend draws the same shape.
+    float d;
+    if (u.kind < 0.5) {
+        float r = clamp(u.radius, 0.0, min(half_size.x, half_size.y));
+        d = roundedBox(p, half_size, r);
+    } else {
+        // Ellipse (a circle when the half sizes match).
+        d = (length(p / half_size) - 1.0) * min(half_size.x, half_size.y);
+    }
 
+    const float aa = 0.5;
     float alpha;
     if (u.stroke_w > 0.0) {
-        // Stroke: ring between the outer edge (d=0) and inner edge (d=-stroke_w).
-        float outer = 1.0 - smoothstep(-0.5, 0.5, d);
-        float inner = 1.0 - smoothstep(-0.5, 0.5, d + u.stroke_w);
-        alpha = outer - inner;
+        // Stroke: centred on the boundary, stroke_w/2 each side (as Metal).
+        alpha = 1.0 - smoothstep(-aa, aa, abs(d) - u.stroke_w * 0.5);
     } else {
-        alpha = 1.0 - smoothstep(-0.5, 0.5, d);
+        alpha = 1.0 - smoothstep(-aa, aa, d);
     }
 
     // Fragments outside the shape (alpha == 0) must not reach the blend unit:
