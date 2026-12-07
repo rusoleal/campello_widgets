@@ -21,7 +21,9 @@
 namespace cw  = systems::leal::campello_widgets;
 namespace gpu = systems::leal::campello_gpu;
 
-namespace
+// Named, not anonymous: CI's unity build compiles the platform tests
+// together, and other files have their own helpers in anonymous namespaces.
+namespace shape_geometry_test
 {
     class Painter : public cw::RenderBox
     {
@@ -61,62 +63,64 @@ namespace
 
     constexpr uint8_t kPainted = 230;
     constexpr uint8_t kEmpty   = 25;
-} // namespace
+} // namespace shape_geometry_test
+
+namespace sg = shape_geometry_test;
 
 TEST(ShapeGeometry, AWideOvalIsAnEllipseNotAPill)
 {
     // 160x60 at (20, 20): an ellipse with semi-axes 80 and 30 around (100, 50).
-    const auto alpha = renderAlpha([](cw::Canvas& canvas) {
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
         canvas.drawOval(cw::Rect::fromLTWH(20, 20, 160, 60), cw::Paint::filled(cw::Color::white()));
     });
     if (alpha.empty()) GTEST_SKIP() << "no GPU device";
-    EXPECT_GT(at(alpha, 100, 50), kPainted) << "the centre";
-    EXPECT_GT(at(alpha, 100, 22), kPainted) << "just inside the top";
-    EXPECT_GT(at(alpha, 24, 50), kPainted) << "just inside the left end";
+    EXPECT_GT(sg::at(alpha, 100, 50), sg::kPainted) << "the centre";
+    EXPECT_GT(sg::at(alpha, 100, 22), sg::kPainted) << "just inside the top";
+    EXPECT_GT(sg::at(alpha, 24, 50), sg::kPainted) << "just inside the left end";
     // Outside the ellipse (by about 1.5 and 2.4 px), but well inside a pill
     // (a rounded rectangle with radius 30) of the same box.
-    EXPECT_LT(at(alpha, 50, 24), kEmpty) << "outside the ellipse, inside a pill";
-    EXPECT_LT(at(alpha, 35, 28), kEmpty) << "outside the ellipse, inside a pill";
+    EXPECT_LT(sg::at(alpha, 50, 24), sg::kEmpty) << "outside the ellipse, inside a pill";
+    EXPECT_LT(sg::at(alpha, 35, 28), sg::kEmpty) << "outside the ellipse, inside a pill";
 }
 
 TEST(ShapeGeometry, ACircleStrokeIsCentredOnTheOutline)
 {
     // Radius 30, 8 wide: painted from 26 to 34 px from the centre (100, 50).
-    const auto alpha = renderAlpha([](cw::Canvas& canvas) {
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
         canvas.drawCircle(cw::Offset{100, 50}, 30, cw::Paint::stroked(cw::Color::white(), 8));
     });
     if (alpha.empty()) GTEST_SKIP() << "no GPU device";
-    EXPECT_GT(at(alpha, 132, 50), kPainted) << "2 px outside the outline";
-    EXPECT_GT(at(alpha, 127, 50), kPainted) << "3 px inside the outline";
-    EXPECT_LT(at(alpha, 123, 50), kEmpty) << "inside the stroke's inner edge";
-    EXPECT_LT(at(alpha, 137, 50), kEmpty) << "outside the stroke's outer edge";
-    EXPECT_LT(at(alpha, 100, 50), kEmpty) << "the middle";
+    EXPECT_GT(sg::at(alpha, 132, 50), sg::kPainted) << "2 px outside the outline";
+    EXPECT_GT(sg::at(alpha, 127, 50), sg::kPainted) << "3 px inside the outline";
+    EXPECT_LT(sg::at(alpha, 123, 50), sg::kEmpty) << "inside the stroke's inner edge";
+    EXPECT_LT(sg::at(alpha, 137, 50), sg::kEmpty) << "outside the stroke's outer edge";
+    EXPECT_LT(sg::at(alpha, 100, 50), sg::kEmpty) << "the middle";
 }
 
 TEST(ShapeGeometry, AnOvalStrokeIsCentredOnTheOutline)
 {
-    const auto alpha = renderAlpha([](cw::Canvas& canvas) {
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
         canvas.drawOval(cw::Rect::fromLTWH(20, 20, 160, 60), cw::Paint::stroked(cw::Color::white(), 8));
     });
     if (alpha.empty()) GTEST_SKIP() << "no GPU device";
     // The top of the ellipse is y = 20: the stroke covers 16 to 24.
-    EXPECT_GT(at(alpha, 100, 17), kPainted) << "outside the top";
-    EXPECT_GT(at(alpha, 100, 22), kPainted) << "inside the top";
-    EXPECT_LT(at(alpha, 100, 13), kEmpty) << "above the stroke";
-    EXPECT_LT(at(alpha, 100, 27), kEmpty) << "below the stroke";
+    EXPECT_GT(sg::at(alpha, 100, 17), sg::kPainted) << "outside the top";
+    EXPECT_GT(sg::at(alpha, 100, 22), sg::kPainted) << "inside the top";
+    EXPECT_LT(sg::at(alpha, 100, 13), sg::kEmpty) << "above the stroke";
+    EXPECT_LT(sg::at(alpha, 100, 27), sg::kEmpty) << "below the stroke";
 }
 
 TEST(ShapeGeometry, ARoundedRectangleStrokeIsCentredOnTheOutline)
 {
-    const auto alpha = renderAlpha([](cw::Canvas& canvas) {
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
         canvas.drawRRect(cw::RRect::fromRectAndRadius(cw::Rect::fromLTWH(20, 20, 160, 60), 12),
                          cw::Paint::stroked(cw::Color::white(), 8));
     });
     if (alpha.empty()) GTEST_SKIP() << "no GPU device";
     // The top edge is y = 20, the left x = 20: the stroke covers 16 to 24.
-    EXPECT_GT(at(alpha, 100, 17), kPainted) << "outside the top edge";
-    EXPECT_GT(at(alpha, 100, 22), kPainted) << "inside the top edge";
-    EXPECT_GT(at(alpha, 17, 50), kPainted) << "outside the left edge";
-    EXPECT_LT(at(alpha, 100, 13), kEmpty) << "above the stroke";
-    EXPECT_LT(at(alpha, 100, 27), kEmpty) << "below the stroke";
+    EXPECT_GT(sg::at(alpha, 100, 17), sg::kPainted) << "outside the top edge";
+    EXPECT_GT(sg::at(alpha, 100, 22), sg::kPainted) << "inside the top edge";
+    EXPECT_GT(sg::at(alpha, 17, 50), sg::kPainted) << "outside the left edge";
+    EXPECT_LT(sg::at(alpha, 100, 13), sg::kEmpty) << "above the stroke";
+    EXPECT_LT(sg::at(alpha, 100, 27), sg::kEmpty) << "below the stroke";
 }
