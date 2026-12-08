@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/renderer.hpp>
+#include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/pixel_image.hpp>
 #include <campello_widgets/ui/text_system.hpp>
 #include <campello_widgets/ui/gesture_constants.hpp>
@@ -257,10 +258,12 @@ namespace systems::leal::campello_widgets
         // guard with sampler_mutex_ since rasterFrame() may be writing it
         // concurrently on a separate raster thread.
         DrawList draw_list;
+        const uint64_t frame_id = FrameTimings::beginFrame();
         {
             std::lock_guard<std::mutex> lock(sampler_mutex_);
             draw_list = generateDrawList(viewport_width, viewport_height);
         }
+        FrameTimings::endFrame();
         markBuildSubPhase("generateDrawList");
 
         const auto build_end = std::chrono::steady_clock::now();
@@ -323,6 +326,7 @@ namespace systems::leal::campello_widgets
         package.max_sigma_y         = max_sigma_y_;
         package.capture_path        = std::exchange(pending_capture_path_, std::string{});
         package.gpu_uploads         = std::exchange(pending_gpu_uploads_, {});
+        package.frame_id            = frame_id;
 
         // Consume-and-clear the pending drawable, mirroring the old
         // single-threaded contract exactly. Wrapped in a non-owning

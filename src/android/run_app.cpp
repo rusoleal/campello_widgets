@@ -32,6 +32,7 @@
 #include <campello_widgets/ui/key_event.hpp>
 #include <campello_widgets/ui/thread_checker.hpp>
 #include <campello_widgets/ui/raster_thread.hpp>
+#include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/platform_windowing.hpp>
 
 #include <campello_gpu/device.hpp>
@@ -124,6 +125,47 @@ static void showSoftInput(ANativeActivity* activity)
     env->DeleteLocalRef(immClass);
     env->DeleteLocalRef(windowClass);
     env->DeleteLocalRef(activityClass);
+}
+
+// View.requestUnbufferedDispatch(int source) on the decor view (API 30+):
+// pointer events reach the input queue as they arrive, not batched per frame.
+// The decor view must already be attached (its ViewRootImpl reads the
+// request), so this runs once the window exists. False if unsupported.
+static bool setUnbufferedPointerDispatch(ANativeActivity* activity, bool on)
+{
+    if (activity->sdkVersion < 30) return false;
+    JNIEnv* env = mainEnv(activity);
+    if (!env) return false;
+    jobject act = activity->clazz;
+
+    jclass activityClass = env->GetObjectClass(act);
+    jmethodID getWindow = env->GetMethodID(activityClass, "getWindow", "()Landroid/view/Window;");
+    jobject window = env->CallObjectMethod(act, getWindow);
+    bool ok = false;
+    if (!clearJavaException(env, "getWindow") && window)
+    {
+        jclass windowClass = env->FindClass("android/view/Window");
+        jmethodID getDecorView = env->GetMethodID(windowClass, "getDecorView", "()Landroid/view/View;");
+        jobject decorView = env->CallObjectMethod(window, getDecorView);
+        if (!clearJavaException(env, "getDecorView") && decorView)
+        {
+            jclass viewClass = env->FindClass("android/view/View");
+            jmethodID request = env->GetMethodID(viewClass, "requestUnbufferedDispatch", "(I)V");
+            if (!clearJavaException(env, "requestUnbufferedDispatch lookup") && request)
+            {
+                constexpr jint kSourceClassPointer = 0x2;  // InputDevice.SOURCE_CLASS_POINTER
+                constexpr jint kSourceClassNone    = 0x0;
+                env->CallVoidMethod(decorView, request, on ? kSourceClassPointer : kSourceClassNone);
+                ok = !clearJavaException(env, "requestUnbufferedDispatch");
+            }
+            env->DeleteLocalRef(viewClass);
+            env->DeleteLocalRef(decorView);
+        }
+        env->DeleteLocalRef(windowClass);
+        env->DeleteLocalRef(window);
+    }
+    env->DeleteLocalRef(activityClass);
+    return ok;
 }
 
 static void hideSoftInput(ANativeActivity* activity)
@@ -569,6 +611,19 @@ struct ActivityHost
     std::shared_ptr<Widgets::Renderer>      renderer;
     std::unique_ptr<Widgets::RasterThread>  raster;  // stopped before renderer/surface go
     bool                                    needs_frame = true;
+    int                                     unbuffered_applied = -1;  // StylusInputOptions::unbuffered_input last applied
+    bool                                    front_buffer_applied = false;  // DisplayOptions::front_buffer_rendering last applied
+
+    // Applies StylusInputOptions::unbuffered_input if it changed. Main thread,
+    // with the window attached.
+    void syncUnbufferedInput()
+    {
+        const int want = Widgets::StylusInputOptions::unbuffered_input ? 1 : 0;
+        if (want == unbuffered_applied || !window) return;
+        unbuffered_applied = want;
+        if (!setUnbufferedPointerDispatch(activity, want != 0) && want)
+            LOGI("unbuffered pointer dispatch unavailable (API %d)", activity->sdkVersion);
+    }
 
     std::function<void()> on_metrics_changed;
 
@@ -613,6 +668,7 @@ struct ActivityHost
     {
         if (renderer || !window || !view || !root || !gApp->device) return;
         surface = gApp->device->createSurface(window);
+        front_buffer_applied = false;  // a new surface starts with a normal swapchain
         if (!surface)
         {
             LOGE("no Vulkan surface for this window");
@@ -635,6 +691,7 @@ struct ActivityHost
             [renderer = renderer](const Widgets::FramePackage& pkg) { renderer->rasterFrame(pkg); });
         raster->start();
 
+        syncUnbufferedInput();
         needs_frame = true;
         postFrame();
     }
@@ -720,6 +777,17 @@ struct ActivityHost
         // window closing itself), so the members may change under us.
         const auto frame_renderer = renderer;
         const auto frame_surface  = surface;
+        // Front-buffer rendering (DisplayOptions): the surface rebuilds its
+        // swapchain on the raster thread's next acquire. The new image starts
+        // undefined, so repaint everything.
+        if (surface && Widgets::DisplayOptions::front_buffer_rendering != front_buffer_applied)
+        {
+            front_buffer_applied = Widgets::DisplayOptions::front_buffer_rendering;
+            surface->setFrontBufferRendering(front_buffer_applied);
+            renderer->notePaintRequested();
+        }
+        if (is_main && surface)
+            Widgets::DisplayOptions::front_buffer_active = surface->isFrontBufferRendering();
         auto package = frame_renderer->buildFrame(w, h);
         if (!package || frame_renderer != renderer || !raster) return;
         // This window's surface: acquired and presented on its raster thread.
@@ -754,6 +822,11 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
         // (the renderer paints the tree inset by the safe area).
         const float dpr = host->dpr > 0.0f ? host->dpr : 1.0f;
         const Widgets::EdgeInsets in = host->insets();
+        // Event times are CLOCK_MONOTONIC nanoseconds, which is what
+        // std::chrono::steady_clock reads on Android: usable as
+        // PointerEvent::timestamp_ns directly.
+        const uint64_t event_time_ns = static_cast<uint64_t>(AMotionEvent_getEventTime(event));
+
         auto pos = [&](size_t j) {
             return Widgets::Offset{ AMotionEvent_getX(event, j) / dpr - in.left,
                                     AMotionEvent_getY(event, j) / dpr - in.top };
@@ -773,13 +846,41 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                 .device_kind = deviceKindForMotionEvent(event, idx),
                 .button      = buttonForMotionEvent(event),
                 .tilt        = tiltForMotionEvent(event, idx),
-                .tilt_orientation = tiltOrientationForMotionEvent(event, idx)});
+                .tilt_orientation = tiltOrientationForMotionEvent(event, idx),
+                .timestamp_ns = event_time_ns});
             break;
         }
 
         case AMOTION_EVENT_ACTION_MOVE:
         {
+            // A MOVE batches every sample since the previous one (a stylus
+            // reports faster than the display refreshes): the historical
+            // samples, oldest first, then the current one. Deliver each as
+            // its own move unless StylusInputOptions says otherwise, in
+            // time order across pointers.
             const size_t pointer_count = AMotionEvent_getPointerCount(event);
+            const size_t history = Widgets::StylusInputOptions::coalesced_samples
+                ? AMotionEvent_getHistorySize(event) : 0;
+            for (size_t h = 0; h < history; ++h)
+            {
+                const uint64_t t = static_cast<uint64_t>(AMotionEvent_getHistoricalEventTime(event, h));
+                for (size_t j = 0; j < pointer_count; ++j)
+                {
+                    dispatcher.handlePointerEvent({
+                        .kind        = Widgets::PointerEventKind::move,
+                        .pointer_id  = AMotionEvent_getPointerId(event, j),
+                        .position    = Widgets::Offset{
+                            AMotionEvent_getHistoricalX(event, j, h) / dpr - in.left,
+                            AMotionEvent_getHistoricalY(event, j, h) / dpr - in.top },
+                        .pressure    = AMotionEvent_getHistoricalPressure(event, j, h),
+                        .device_kind = deviceKindForMotionEvent(event, j),
+                        .tilt        = AMotionEvent_getHistoricalAxisValue(
+                                           event, AMOTION_EVENT_AXIS_TILT, j, h),
+                        .tilt_orientation = AMotionEvent_getHistoricalAxisValue(
+                                           event, AMOTION_EVENT_AXIS_ORIENTATION, j, h),
+                        .timestamp_ns = t});
+                }
+            }
             for (size_t j = 0; j < pointer_count; ++j)
             {
                 dispatcher.handlePointerEvent({
@@ -789,7 +890,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                     .pressure    = AMotionEvent_getPressure(event, j),
                     .device_kind = deviceKindForMotionEvent(event, j),
                     .tilt        = tiltForMotionEvent(event, j),
-                    .tilt_orientation = tiltOrientationForMotionEvent(event, j)});
+                    .tilt_orientation = tiltOrientationForMotionEvent(event, j),
+                    .timestamp_ns = event_time_ns});
             }
             break;
         }
@@ -837,7 +939,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                 .position    = pos(idx),
                 .pressure    = 0.0f,
                 .device_kind = deviceKindForMotionEvent(event, idx),
-                .button      = buttonForMotionEvent(event)});
+                .button      = buttonForMotionEvent(event),
+                .timestamp_ns = event_time_ns});
             break;
         }
 
@@ -897,6 +1000,7 @@ int onInputQueue(int /*fd*/, int /*events*/, void* data)
 {
     auto* host = static_cast<ActivityHost*>(data);
     if (!isLiveHost(host) || !host->queue) return 1;
+    host->syncUnbufferedInput();
     AInputEvent* event = nullptr;
     while (host->queue && AInputQueue_getEvent(host->queue, &event) >= 0)
     {
