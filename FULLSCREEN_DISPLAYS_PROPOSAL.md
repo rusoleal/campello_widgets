@@ -1,6 +1,7 @@
 # Proposal: displays, full-screen windows and set-output basics
 
-Status: **accepted** (2026-12-04), in progress. Decisions from review:
+Status: **accepted** (2026-12-04), in progress: macOS and Windows done,
+Linux left. Decisions from review:
 
 1. Full screen is a **borderless window covering the display**, not macOS
    native full screen (Spaces) or exclusive mode (DXGI).

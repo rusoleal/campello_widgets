@@ -15,8 +15,9 @@
 #   auto program = cw::FragmentProgram::fromDesc(scanlines_program::desc());
 #
 # Generates <OUTPUT_DIR>/<NAME>_program.h, and per backend <NAME>_metal.h
-# (macOS, iOS, iOS simulator; on Apple hosts), <NAME>_spirv.h (Vulkan) and
-# <NAME>_wgsl.h (WebGPU). With OUTPUT_DIR in the source tree the headers
+# (macOS, iOS, iOS simulator; on Apple hosts), <NAME>_spirv.h (Vulkan),
+# <NAME>_wgsl.h (WebGPU) and <NAME>_dxil.h (Direct3D 12; on Windows hosts
+# with the Windows SDK's dxc). With OUTPUT_DIR in the source tree the headers
 # can be committed: a host that can't compile a backend (no slangc, no
 # Metal compiler) keeps the committed one. Default OUTPUT_DIR: the build
 # tree.
@@ -87,6 +88,42 @@ function(campello_widgets_add_fragment_program)
             VERBATIM)
         list(APPEND outputs "${out}/${ARG_NAME}_wgsl.h")
 
+        if(CMAKE_HOST_WIN32)
+            # Direct3D 12: Slang to HLSL, one file per entry point, then
+            # DXIL with dxc. dxc ships with the Windows SDK (bin/<version>/
+            # x64), not on PATH: newest SDK first.
+            file(GLOB sdk_bins LIST_DIRECTORIES true "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin/10.*")
+            list(SORT sdk_bins COMPARE NATURAL ORDER DESCENDING)
+            list(TRANSFORM sdk_bins APPEND "/x64")
+            find_program(CAMPELLO_WIDGETS_DXC dxc HINTS ${sdk_bins})
+            if(CAMPELLO_WIDGETS_DXC)
+                set(hlsl_vs "${work}/${ARG_NAME}_vertex.hlsl")
+                set(hlsl_ps "${work}/${ARG_NAME}_fragment.hlsl")
+                add_custom_command(
+                    OUTPUT "${out}/${ARG_NAME}_dxil.h"
+                    COMMAND "${slangc}" "${entry}" -I "${inc}" -target hlsl
+                            -entry vertexMain -stage vertex -o "${hlsl_vs}"
+                    COMMAND "${slangc}" "${entry}" -I "${inc}" -target hlsl
+                            -entry fragmentMain -stage fragment -o "${hlsl_ps}"
+                            -reflection-json "${work}/${ARG_NAME}_dxil.json"
+                    COMMAND "${CAMPELLO_WIDGETS_DXC}" -nologo -T vs_6_0 -E vertexMain
+                            -Fo "${work}/${ARG_NAME}_vs.dxil" "${hlsl_vs}"
+                    COMMAND "${CAMPELLO_WIDGETS_DXC}" -nologo -T ps_6_0 -E fragmentMain
+                            -Fo "${work}/${ARG_NAME}_ps.dxil" "${hlsl_ps}"
+                    COMMAND "${CMAKE_COMMAND}" -DNAME=${ARG_NAME} -DKIND=dxil
+                            "-DREFLECTION=${work}/${ARG_NAME}_dxil.json"
+                            "-DBINARIES=dxil=${work}/${ARG_NAME}_ps.dxil"
+                            "-DVERTEX=${work}/${ARG_NAME}_vs.dxil"
+                            "-DOUT=${out}/${ARG_NAME}_dxil.h" -P "${embed}"
+                    DEPENDS ${deps}
+                    COMMENT "Fragment program ${ARG_NAME}: DXIL"
+                    VERBATIM)
+                list(APPEND outputs "${out}/${ARG_NAME}_dxil.h")
+            else()
+                message(STATUS "Fragment program ${ARG_NAME}: no dxc (Windows SDK), keeping the DXIL header in ${out}")
+            endif()
+        endif()
+
         if(CMAKE_HOST_APPLE)
             # One Metal source, a metallib per SDK this Xcode has.
             set(metal_cmds "")
@@ -155,12 +192,16 @@ function(campello_widgets_add_fragment_program)
 #include \"${ARG_NAME}_wgsl.h\"
 #define CAMPELLO_${ARG_NAME}_HAS_WGSL 1
 #endif
+#if __has_include(\"${ARG_NAME}_dxil.h\")
+#include \"${ARG_NAME}_dxil.h\"
+#define CAMPELLO_${ARG_NAME}_HAS_DXIL 1
+#endif
 
 namespace ${ARG_NAME}_program
 {
 inline const systems::leal::campello_widgets::FragmentProgramDesc& desc()
 {
-    static const systems::leal::campello_widgets::FragmentProgramDesc d = [] {
+    static const systems::leal::campello_widgets::FragmentProgramDesc program = [] {
         systems::leal::campello_widgets::FragmentProgramDesc d;
         d.name = \"${ARG_NAME}\";
 #ifdef CAMPELLO_${ARG_NAME}_HAS_METAL
@@ -172,9 +213,12 @@ inline const systems::leal::campello_widgets::FragmentProgramDesc& desc()
 #ifdef CAMPELLO_${ARG_NAME}_HAS_WGSL
         ${ARG_NAME}_program_detail::add_wgsl(d);
 #endif
+#ifdef CAMPELLO_${ARG_NAME}_HAS_DXIL
+        ${ARG_NAME}_program_detail::add_dxil(d);
+#endif
         return d;
     }();
-    return d;
+    return program;
 }
 }
 ")

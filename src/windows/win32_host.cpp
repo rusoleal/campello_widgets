@@ -245,6 +245,7 @@ namespace systems::leal::campello_widgets::win32
             case SystemMouseCursor::forbidden: return LoadCursorA(nullptr, IDC_NO);
             case SystemMouseCursor::resize_ns: return LoadCursorA(nullptr, IDC_SIZENS);
             case SystemMouseCursor::resize_ew: return LoadCursorA(nullptr, IDC_SIZEWE);
+            case SystemMouseCursor::none:      return nullptr;  // hidden
             case SystemMouseCursor::arrow:
             default:                           return LoadCursorA(nullptr, IDC_ARROW);
             }
@@ -574,7 +575,8 @@ namespace systems::leal::campello_widgets::win32
 
     void Win32Window::setCursor(SystemMouseCursor cursor)
     {
-        cursor_ = systemCursor(cursor);
+        cursor_        = systemCursor(cursor);
+        cursor_hidden_ = cursor == SystemMouseCursor::none;
         if (mouse_inside_) SetCursor(cursor_);
     }
 
@@ -737,6 +739,10 @@ namespace systems::leal::campello_widgets::win32
             }
             return 0;
 
+        case WM_ACTIVATEAPP:
+            if (wparam && on_app_activated) { auto cb = on_app_activated; cb(); }
+            return DefWindowProcW(hwnd_, msg, wparam, lparam);
+
         case WM_ACTIVATE:
             if (LOWORD(wparam) == WA_INACTIVE && on_deactivated)
             {
@@ -769,9 +775,15 @@ namespace systems::leal::campello_widgets::win32
 
         case WM_DPICHANGED:
         {
-            const RECT* suggested = reinterpret_cast<const RECT*>(lparam);
-            SetWindowPos(hwnd_, nullptr, suggested->left, suggested->top,
-                         suggested->right - suggested->left, suggested->bottom - suggested->top,
+            RECT target = *reinterpret_cast<const RECT*>(lparam);
+            if (covers_monitor_)
+            {
+                // Full screen: still exactly its monitor.
+                MONITORINFO mi = { sizeof(mi) };
+                if (GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &mi)) target = mi.rcMonitor;
+            }
+            SetWindowPos(hwnd_, nullptr, target.left, target.top,
+                         target.right - target.left, target.bottom - target.top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             if (renderer_) renderer_->setDevicePixelRatio(devicePixelRatio());
             updateRefreshRate();
@@ -783,6 +795,8 @@ namespace systems::leal::campello_widgets::win32
         case WM_EXITSIZEMOVE:
         case WM_DISPLAYCHANGE:
             updateRefreshRate();  // possibly on another monitor now
+            if (on_placement_changed) { auto cb = on_placement_changed; cb(); }
+            if (!isLive(this)) return 0;
             return DefWindowProcW(hwnd_, msg, wparam, lparam);
 
         case WM_PAINT:
@@ -799,7 +813,7 @@ namespace systems::leal::campello_widgets::win32
         case WM_SETCURSOR:
             if (LOWORD(lparam) == HTCLIENT)
             {
-                SetCursor(cursor_ ? cursor_ : LoadCursorA(nullptr, IDC_ARROW));
+                SetCursor(cursor_hidden_ ? nullptr : cursor_ ? cursor_ : LoadCursorA(nullptr, IDC_ARROW));
                 return TRUE;
             }
             return DefWindowProcW(hwnd_, msg, wparam, lparam);

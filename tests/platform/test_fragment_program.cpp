@@ -2,7 +2,7 @@
 // tests/platform/shaders/*.slang by campello_widgets_add_fragment_program(),
 // drawn on the GPU and read back; and ImageFilter::bloom, built on them.
 // Needs BUILD_INTEGRATION_TESTS; runs where the backend has fragment
-// programs (Metal, Vulkan, WebGPU).
+// programs (Metal, Vulkan, WebGPU, Direct3D 12).
 
 #include <gtest/gtest.h>
 #include <campello_widgets/campello_widgets.hpp>
@@ -25,11 +25,7 @@ namespace cwt = systems::leal::campello_widgets::testing;
 
 namespace fragment_program_tests
 {
-#if defined(_WIN32)
-    constexpr bool kBackendRunsPrograms = false;  // D3D12: later
-#else
-    constexpr bool kBackendRunsPrograms = true;   // Metal, Vulkan, WebGPU
-#endif
+    constexpr bool kBackendRunsPrograms = true;  // Metal, Vulkan, WebGPU, Direct3D 12
 
     class Painter final : public cw::CustomPainter
     {

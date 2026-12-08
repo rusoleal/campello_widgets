@@ -22,6 +22,9 @@ namespace systems::leal::campello_gpu
     class Buffer;
     class CommandEncoder;
     class RenderPassEncoder;
+    class ShaderModule;
+    class PipelineLayout;
+    class TextureView;
 }
 
 // Windows forward declaration — avoids pulling <windows.h> into this header
@@ -204,6 +207,29 @@ public:
         const Rect&                             clip,
         campello_gpu::RenderPassEncoder&        encoder) override;
 
+    std::shared_ptr<campello_gpu::Device> gpuDevice() const noexcept override { return device_; }
+
+    /// Path::fillType() by stencil-then-cover, as Vulkan and Metal: the
+    /// path's triangles count windings into a 4x stencil, then one quad
+    /// paints where the count says "inside" (holes stay empty).
+    std::shared_ptr<campello_gpu::Texture> renderPathFillWinding(
+        const std::vector<Offset>&     triangles,
+        Path::FillType                 fill_type,
+        const Color&                   color,
+        uint32_t                       width,
+        uint32_t                       height,
+        campello_gpu::CommandEncoder&  encoder) override;
+
+    bool supportsFragmentProgram(const FragmentProgram& program) const override;
+
+    bool runFragmentProgram(
+        const FragmentShader&                                       shader,
+        std::shared_ptr<campello_gpu::Texture>                      target,
+        const std::vector<std::shared_ptr<campello_gpu::Texture>>&  inputs,
+        std::shared_ptr<campello_gpu::Texture>                      mask,
+        const FragmentBuiltins&                                     builtins,
+        campello_gpu::CommandEncoder&                               encoder) override;
+
     void setViewport(float w, float h) noexcept override
     {
         setViewportSize(w, h);
@@ -225,6 +251,7 @@ public:
         blur_texture_pool_.beginFrame();
         blur_texture_pool_.evictStale(frame_counter_);
         evictStaleSourceBindGroups();
+        currentFragmentRuns() = {};  // what ran kFragmentRunGenerations frames ago
     }
 
     void setViewportSize(float w, float h) noexcept override
@@ -629,6 +656,11 @@ private:
     campello_gpu::PixelFormat                       pixel_format_;
 
     std::shared_ptr<campello_gpu::RenderPipeline>   rect_pipeline_;
+    // renderPathFillWinding(): stencil writes (no colour) per fill type,
+    // and the cover that paints where the stencil isn't 0 and resets it.
+    std::shared_ptr<campello_gpu::RenderPipeline>   path_fill_stencil_write_winding_pipeline_;
+    std::shared_ptr<campello_gpu::RenderPipeline>   path_fill_stencil_write_evenodd_pipeline_;
+    std::shared_ptr<campello_gpu::RenderPipeline>   path_fill_stencil_cover_pipeline_;
     std::shared_ptr<campello_gpu::RenderPipeline>   rect_aa_pipeline_;
     std::shared_ptr<campello_gpu::RenderPipeline>   vertices_pipeline_;
     std::shared_ptr<campello_gpu::RenderPipeline>   shape_pipeline_;
@@ -745,6 +777,40 @@ private:
     };
     static constexpr uint64_t kMaxSourceBindGroupCacheAgeFrames = 120;
     std::unordered_map<const campello_gpu::Texture*, SourceBindGroupCacheEntry> blur_source_bind_group_cache_;
+
+    // Apps' fragment programs (FragmentProgram), by program id: DXIL (one
+    // module per stage), a bind group layout from slangc's reflection, and
+    // the pipeline for pixel_format_, built on first use (a failure too).
+    struct FragmentPipeline
+    {
+        std::shared_ptr<campello_gpu::ShaderModule>    vertex;
+        std::shared_ptr<campello_gpu::ShaderModule>    pixel;
+        std::shared_ptr<campello_gpu::BindGroupLayout> bgl;
+        std::shared_ptr<campello_gpu::PipelineLayout>  layout;
+        std::shared_ptr<campello_gpu::RenderPipeline>  pipeline;
+    };
+    std::unordered_map<uint64_t, FragmentPipeline> fragment_pipelines_;
+    // Bound to inputs nobody set: 1x1, transparent.
+    std::shared_ptr<campello_gpu::Texture>         fragment_blank_tex_;
+    const FragmentPipeline* fragmentPipeline(const FragmentProgram& program);
+    // What one run makes (uniform buffers, its bind group, the target's
+    // view), kept until the GPU is surely done with it: freeing a bind group
+    // returns its descriptor slots, and a slot reused while a frame in flight
+    // still reads it is the stomp blur_source_bind_group_cache_'s comment
+    // describes. As deep as the pools' rings.
+    struct FragmentRunObjects
+    {
+        std::vector<std::shared_ptr<campello_gpu::Buffer>>      buffers;
+        std::vector<std::shared_ptr<campello_gpu::BindGroup>>   bind_groups;
+        std::vector<std::shared_ptr<campello_gpu::TextureView>> views;
+        std::vector<std::shared_ptr<campello_gpu::Texture>>     textures;  // renderPathFillWinding()'s
+    };
+    static constexpr size_t kFragmentRunGenerations = 4;
+    std::array<FragmentRunObjects, kFragmentRunGenerations> fragment_runs_;
+    FragmentRunObjects& currentFragmentRuns() noexcept
+    {
+        return fragment_runs_[frame_counter_ % kFragmentRunGenerations];
+    }
 
     // Drops any blur_source_bind_group_cache_ entry unused for more than
     // kMaxSourceBindGroupCacheAgeFrames frames — called once per real frame

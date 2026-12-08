@@ -120,6 +120,17 @@ namespace systems::leal::campello_widgets
             std::function<void()> on_deactivated;
             /// WM_SETTINGCHANGE (e.g. the light/dark app theme).
             std::function<void()> on_settings_changed;
+            /// Moved by the user, or displays changed: it may be on another
+            /// monitor now.
+            std::function<void()> on_placement_changed;
+            /// This process came to the front (WM_ACTIVATEAPP).
+            std::function<void()> on_app_activated;
+
+            /// Already placed (on a chosen display): show() won't centre it.
+            void setPlaced() noexcept { positioned_ = true; }
+            /// Full screen: a DPI change keeps it covering its monitor
+            /// instead of taking Windows' suggested rectangle.
+            void setCoversMonitor(bool covers) noexcept { covers_monitor_ = covers; }
 
             LRESULT handleMessage(UINT msg, WPARAM wparam, LPARAM lparam);
             /// The window procedure delivers messages while CreateWindowEx is
@@ -149,9 +160,11 @@ namespace systems::leal::campello_widgets
             std::shared_ptr<RenderBox>            root_;
             bool                                  needs_frame_  = true;
             bool                                  positioned_   = false;
+            bool                                  covers_monitor_ = false;
             bool                                  mouse_inside_ = false;
             bool                                  in_frame_     = false;
             HCURSOR                               cursor_       = nullptr;
+            bool                                  cursor_hidden_ = false;  ///< SystemMouseCursor::none
             DirectManipulationScroll              touchpad_;     ///< precision-touchpad gestures
         };
 

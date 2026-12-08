@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Fragment programs on Direct3D 12**, so `ImageFilter::shader()` / `compose()`, `ImageFilter::bloom()` and FragmentShader paints now run on every backend (`USER_SHADERS_PROPOSAL.md` step 4). `campello_widgets_add_fragment_program()` also emits DXIL on a Windows host: Slang writes HLSL for each entry point and the Windows SDK's `dxc` compiles them (`vs_6_0` and `ps_6_0`), into a new `<NAME>_dxil.h` header (`CAMPELLO_WIDGETS_DXC` overrides where dxc is found; without it, the committed header stays). A DXIL `FragmentProgramBinary` carries both stages (`vertex_data` / `vertex_size`, new). The bloom programs' DXIL headers are committed. Tests: `FragmentProgram.*` on D3D12.
+- **Displays and full-screen windows on Windows** (`FULLSCREEN_DISPLAYS_PROPOSAL.md`):
+  - `Displays::all()` lists the monitors, the primary first, with ids from each monitor's EDID (`"win:<vendor>-<product>-<serial>"`, or the connector when there's no serial), names (`QueryDisplayConfig`), per-monitor scale, work area and refresh rate. Subscribers hear about connections, resolution, scale and task-bar changes, once per burst.
+  - `WindowOptions::display` opens a window on a chosen display; `full_screen` and `PlatformWindow::setFullScreen()` make it a borderless, topmost window over the whole monitor, task bar included (not DXGI's exclusive mode), and restore its style and placement after. `displayId()` and `on_display_changed` follow the window between monitors.
+  - `keep_display_awake` keeps the display on while the window shows (`SetThreadExecutionState`), and `SystemMouseCursor::none` hides the pointer over a window.
+  - `createWin32PlatformWindowing(device)` (`windows/platform_windowing.hpp`): native windows without `runApp()`, as `createMacPlatformWindowing()` on macOS.
+  - Tests: `WinDisplays.*`.
+- **`gpuDevice()` on Direct3D 12**: apps that draw with the GPU themselves (3D models in a custom paint) got no device there.
+
+### Fixed
+- **Direct3D 12 text matches the other platforms**:
+  - Colours: the glyph texture was created in the target's format (BGRA offscreen) but filled with RGBA bytes, so red and blue text swapped. Gradients and other uploaded textures had the same mix-up.
+  - Registered fonts draw through DirectWrite, unhinted at exact sub-pixel advances, with the pen and baseline where Metal puts them. GDI rounded every glyph to a whole pixel, so lines ran longer or shorter.
+  - Synthetic bold grows the outline by its full width: the dilation gave the next pixel a third of what an edge grown by that much covers.
+- **Paths with holes on Direct3D 12**: `Path::FillType` (even-odd and non-zero windings, `drawDRRect`'s ring) is drawn by stencil-then-cover at 4x MSAA, as on Metal and Vulkan. D3D12 filled the holes. Test: `BlurPlatform.DRRectHasAHoleBlurredOrNot`.
+- The generated `<NAME>_program.h` headers no longer shadow a variable (MSVC's C4456 under `/W4`, an error with `/WX`).
+- `.slang` sources are checked out with LF everywhere (`.gitattributes`): on Windows with `core.autocrlf`, CRLF sources changed the committed SPIR-V and WGSL headers when they were regenerated.
+- Direct3D 12's built-in shaders (`dx12_widgets.h`) regenerated from their HLSL sources: the committed copy was older than the textured-quad shader's brightness change.
+
 ## [0.34.0] - 2026-12-07
 
 ### Added
