@@ -1,6 +1,7 @@
 #pragma once
 
 #include <jni.h>
+#include <campello_widgets/android/java_vm.hpp>
 #include "../gpu/vulkan/text_rasterizer.hpp"
 #include <campello_widgets/ui/color.hpp>
 #include <cstdint>
@@ -10,10 +11,6 @@
 
 namespace systems::leal::campello_widgets
 {
-
-/** @brief Supply the JavaVM* used by AndroidTextRasterizer instead of JNI_GetCreatedJavaVMs.
- *         Must be called (e.g. from run_app.cpp) before any text rasterisation. */
-void setAndroidJavaVM(JavaVM* vm);
 
 // ---------------------------------------------------------------------------
 // AndroidTextRasterizer
