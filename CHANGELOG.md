@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-08
+
 ### Added
 - **Fragment programs on Direct3D 12**, so `ImageFilter::shader()` / `compose()`, `ImageFilter::bloom()` and FragmentShader paints now run on every backend (`USER_SHADERS_PROPOSAL.md` step 4). `campello_widgets_add_fragment_program()` also emits DXIL on a Windows host: Slang writes HLSL for each entry point and the Windows SDK's `dxc` compiles them (`vs_6_0` and `ps_6_0`), into a new `<NAME>_dxil.h` header (`CAMPELLO_WIDGETS_DXC` overrides where dxc is found; without it, the committed header stays). A DXIL `FragmentProgramBinary` carries both stages (`vertex_data` / `vertex_size`, new). The bloom programs' DXIL headers are committed. Tests: `FragmentProgram.*` on D3D12.
 - **Displays and full-screen windows on Windows** (`FULLSCREEN_DISPLAYS_PROPOSAL.md`):
