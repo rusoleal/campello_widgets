@@ -532,9 +532,14 @@ namespace {
     renderer->setDevicePixelRatio(static_cast<float>(scale));
     if (_backendPtr) _backendPtr->setViewport(physical_width, physical_height);
 
-    // Tie presentation to GPU completion + vsync via presentDrawable: on the
-    // command buffer rather than calling [drawable present] on the CPU.
-    _device->scheduleNextPresent((__bridge void*)drawable);
+    // Presentation is tied to GPU completion + vsync via presentDrawable: on
+    // the frame's command buffer: setPendingDrawable() below hands the
+    // drawable to the renderer, which calls scheduleNextPresent() just before
+    // its own submit(). Scheduling it here as well would let any submit()
+    // made while the frame is built (compute work in performPaint, offscreen
+    // renders) present the drawable before the frame is drawn into it: a
+    // black screen, and "Each CAMetalLayerDrawable can only be presented
+    // once!" when the frame's own present follows (macOS never did this).
 
     // Note: PointerDispatcher/TickerScheduler are ticked inside
     // Renderer::renderFrame() itself — don't duplicate that here.
