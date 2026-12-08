@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-08
+
 ### Added
 - **`setAndroidJavaVM()` is public** (`campello_widgets/android/java_vm.hpp`): for apps that run campello_widgets on Android without `runApp()`, such as a JNI library loaded by `app_process`, which must hand over the Java VM before any text is drawn. It was only in a private header, so campello_fui's parity harness declared it itself.
 
