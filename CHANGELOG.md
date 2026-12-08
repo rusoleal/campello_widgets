@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.35.0] - 2026-12-08
 
 ### Added
+- **`setAndroidJavaVM()` is public** (`campello_widgets/android/java_vm.hpp`): for apps that run campello_widgets on Android without `runApp()`, such as a JNI library loaded by `app_process`, which must hand over the Java VM before any text is drawn. It was only in a private header, so campello_fui's parity harness declared it itself.
+
+### Added
 - **Fragment programs on Direct3D 12**, so `ImageFilter::shader()` / `compose()`, `ImageFilter::bloom()` and FragmentShader paints now run on every backend (`USER_SHADERS_PROPOSAL.md` step 4). `campello_widgets_add_fragment_program()` also emits DXIL on a Windows host: Slang writes HLSL for each entry point and the Windows SDK's `dxc` compiles them (`vs_6_0` and `ps_6_0`), into a new `<NAME>_dxil.h` header (`CAMPELLO_WIDGETS_DXC` overrides where dxc is found; without it, the committed header stays). A DXIL `FragmentProgramBinary` carries both stages (`vertex_data` / `vertex_size`, new). The bloom programs' DXIL headers are committed. Tests: `FragmentProgram.*` on D3D12.
 - **Displays and full-screen windows on Windows** (`FULLSCREEN_DISPLAYS_PROPOSAL.md`):
   - `Displays::all()` lists the monitors, the primary first, with ids from each monitor's EDID (`"win:<vendor>-<product>-<serial>"`, or the connector when there's no serial), names (`QueryDisplayConfig`), per-monitor scale, work area and refresh rate. Subscribers hear about connections, resolution, scale and task-bar changes, once per burst.
