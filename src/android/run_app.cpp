@@ -33,6 +33,7 @@
 #include <campello_widgets/ui/thread_checker.hpp>
 #include <campello_widgets/ui/raster_thread.hpp>
 #include <campello_widgets/ui/frame_timings.hpp>
+#include <campello_widgets/ui/ink_overlay.hpp>
 #include <campello_widgets/ui/platform_windowing.hpp>
 
 #include <campello_gpu/device.hpp>
@@ -762,6 +763,13 @@ struct ActivityHost
 
     void metricsChanged()
     {
+        // The hardware ink layer belongs to the main window, in the same
+        // coordinates as pointer events (logical, inside the safe area).
+        if (is_main && window)
+        {
+            const Widgets::EdgeInsets in = insets();
+            Widgets::detail::setInkOverlayTarget(window, activity, dpr, in.left * dpr, in.top * dpr);
+        }
         if (renderer)
         {
             renderer->setDevicePixelRatio(dpr);
@@ -1381,6 +1389,7 @@ void onNativeWindowDestroyed(ANativeActivity* activity, ANativeWindow* /*window*
     if (!host) return;
     // Must not return while the raster thread may still present to it.
     host->stopRendering();
+    if (host->is_main) Widgets::detail::setInkOverlayTarget(nullptr, nullptr, host->dpr, 0.0f, 0.0f);
     host->window = nullptr;
 }
 

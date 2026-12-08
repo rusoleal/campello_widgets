@@ -30,6 +30,8 @@ target_link_libraries(campello_widgets
         android
         log
         mediandk
+        nativewindow  # AHardwareBuffer (InkOverlay)
+        sync          # present fence times (InkOverlay)
 )
 
 target_compile_options(campello_widgets PRIVATE -Wall -Wextra)
