@@ -1,4 +1,5 @@
 #include <campello_widgets/ui/raster_thread.hpp>
+#include <campello_gpu/surface.hpp>
 #include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/thread_checker.hpp>
 
@@ -95,10 +96,12 @@ namespace systems::leal::campello_widgets
             idle_cv_.notify_all();       // unblocks drain(): pending_ just cleared (busy_ still true, but re-check)
             raster_fn_(pkg);
             // The present (if any) is queued now: report it for latency
-            // measurement. Platforms that learn the exact display time
-            // report that separately (see FrameTimings).
-            FrameTimings::reportPresented(pkg.frame_id, FrameTimings::nowNs(),
-                                          FramePresentKind::submitted);
+            // measurement, unless the surface reports exact display times,
+            // which the platform's raster function reports instead (see
+            // FrameTimings).
+            if (!(pkg.surface && pkg.surface->supportsPresentTiming()))
+                FrameTimings::reportPresented(pkg.frame_id, FrameTimings::nowNs(),
+                                              FramePresentKind::submitted);
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 busy_ = false;

@@ -688,7 +688,19 @@ struct ActivityHost
         // thread, so a GPU or compositor stall never blocks the main thread,
         // which handles input and vsync for every window.
         raster = std::make_unique<Widgets::RasterThread>(
-            [renderer = renderer](const Widgets::FramePackage& pkg) { renderer->rasterFrame(pkg); });
+            [renderer = renderer](const Widgets::FramePackage& pkg) {
+                // Exact display times (VK_GOOGLE_display_timing), for
+                // latency measurement: tag the present with the frame id,
+                // then report the frames that have reached the display.
+                const bool timed = pkg.surface && pkg.surface->supportsPresentTiming();
+                if (timed && pkg.frame_id != 0)
+                    pkg.surface->setNextPresentId(static_cast<uint32_t>(pkg.frame_id));
+                renderer->rasterFrame(pkg);
+                if (timed)
+                    for (const auto& t : pkg.surface->getPastPresentTimings())
+                        Widgets::FrameTimings::reportPresented(t.presentId, t.actualPresentTimeNs,
+                                                               Widgets::FramePresentKind::displayed);
+            });
         raster->start();
 
         syncUnbufferedInput();
