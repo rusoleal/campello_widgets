@@ -86,7 +86,7 @@ namespace systems::leal::campello_widgets
         return std::string(prefix) + ":" + buffer;
     }
 
-#if !(defined(__APPLE__) && TARGET_OS_OSX)
+#if !(defined(__APPLE__) && TARGET_OS_OSX) && !defined(_WIN32)
     // Not implemented on this platform yet.
     std::vector<DisplayInfo> detail::platformDisplays() { return {}; }
     void detail::platformWatchDisplays(std::function<void()>) {}

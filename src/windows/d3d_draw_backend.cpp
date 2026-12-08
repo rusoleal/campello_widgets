@@ -4,6 +4,7 @@
 #include "ui/font_registry_internal.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
+#include "windows/dwrite_text.hpp"
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/text_span.hpp>
 #include <campello_widgets/ui/text_style.hpp>
@@ -19,6 +20,7 @@
 #include <campello_gpu/render_pass_encoder.hpp>
 #include <campello_gpu/command_encoder.hpp>
 #include <campello_gpu/texture_view.hpp>
+#include <campello_gpu/shader_module.hpp>
 #include <campello_gpu/descriptors/begin_render_pass_descriptor.hpp>
 #include <campello_gpu/constants/buffer_usage.hpp>
 #include <campello_gpu/constants/texture_usage.hpp>
@@ -53,6 +55,9 @@
 
 namespace GPU = systems::leal::campello_gpu;
 namespace vm  = systems::leal::vector_math;
+
+// renderPathFillWinding()'s samples, as Vulkan's and Metal's.
+static constexpr uint32_t kPathFillMsaaSamples = 4;
 
 namespace systems::leal::campello_widgets
 {
@@ -388,6 +393,22 @@ namespace
         return dx;
     }
 
+    // A coverage mask (one byte a pixel) as premultiplied R,G,B,A bytes in
+    // `color`.
+    std::vector<uint8_t> tintedMask(const std::vector<uint8_t>& mask, const Color& color)
+    {
+        std::vector<uint8_t> pixels(mask.size() * 4, 0);
+        for (size_t i = 0; i < mask.size(); ++i)
+        {
+            const float alpha = mask[i] / 255.0f;
+            pixels[i * 4 + 0] = static_cast<uint8_t>(color.r * alpha * 255.0f + 0.5f);
+            pixels[i * 4 + 1] = static_cast<uint8_t>(color.g * alpha * 255.0f + 0.5f);
+            pixels[i * 4 + 2] = static_cast<uint8_t>(color.b * alpha * 255.0f + 0.5f);
+            pixels[i * 4 + 3] = static_cast<uint8_t>(alpha * 255.0f + 0.5f);
+        }
+        return pixels;
+    }
+
     // Synthetic bold on a coverage mask (one byte per pixel): every pixel
     // takes the strongest coverage within `radius` px (a disc), so the
     // outlines grow by `radius` on each side, antialiasing kept.
@@ -406,7 +427,8 @@ namespace
                         const int sx = x + dx, sy = y + dy;
                         if (sx < 0 || sy < 0 || sx >= static_cast<int>(w) || sy >= static_cast<int>(h)) continue;
                         const float d = std::sqrt(static_cast<float>(dx * dx + dy * dy));
-                        const float weight = std::clamp(radius + 0.5f - d, 0.0f, 1.0f);
+                        // An edge grown by `radius` covers that much of the next pixel.
+                        const float weight = std::clamp(radius + 1.0f - d, 0.0f, 1.0f);
                         best = std::max(best, mask[static_cast<size_t>(sy) * w + sx] * weight);
                     }
                 out[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>(best + 0.5f);
@@ -630,6 +652,33 @@ D3DDrawBackend::D3DDrawBackend(
         desc.layout    = rect_layout;
 
         rect_pipeline_ = device_->createRenderPipeline(desc);
+
+        // Path::fillType(): the same shaders and layout at 4x MSAA with a
+        // stencil (see renderPathFillWinding()).
+        desc.sampleCount = kPathFillMsaaSamples;
+        auto stencilPipeline = [&](GPU::CompareOp compare, GPU::StencilOp front, GPU::StencilOp back,
+                                   GPU::ColorWrite write_mask) {
+            GPU::RenderPipelineDescriptor d = desc;
+            d.fragment->targets[0].writeMask = write_mask;
+            GPU::DepthStencilDescriptor ds{};
+            ds.format            = GPU::PixelFormat::depth24plus_stencil8;
+            ds.depthCompare      = GPU::CompareOp::always;
+            ds.depthWriteEnabled = false;
+            ds.stencilReadMask   = 0xFFFFFFFF;
+            ds.stencilWriteMask  = 0xFFFFFFFF;
+            ds.stencilFront = GPU::StencilDescriptor{compare, GPU::StencilOp::keep, GPU::StencilOp::keep, front};
+            ds.stencilBack  = GPU::StencilDescriptor{compare, GPU::StencilOp::keep, GPU::StencilOp::keep, back};
+            d.depthStencil = ds;
+            return device_->createRenderPipeline(d);
+        };
+        const auto none = static_cast<GPU::ColorWrite>(0);
+        path_fill_stencil_write_winding_pipeline_ = stencilPipeline(
+            GPU::CompareOp::always, GPU::StencilOp::incrementWrap, GPU::StencilOp::decrementWrap, none);
+        path_fill_stencil_write_evenodd_pipeline_ = stencilPipeline(
+            GPU::CompareOp::always, GPU::StencilOp::invert, GPU::StencilOp::invert, none);
+        // "Not 0" is right for both rules: even-odd inverts to 0xFF or 0.
+        path_fill_stencil_cover_pipeline_ = stencilPipeline(
+            GPU::CompareOp::notEqual, GPU::StencilOp::zero, GPU::StencilOp::zero, GPU::ColorWrite::all);
     }
 
     // --- Rect-AA pipeline (premultiplied-alpha blend) — same shape as the
@@ -1153,6 +1202,111 @@ void D3DDrawBackend::drawFilledVertices(
     encoder.setBindGroup(0, slot.bind_group);
     encoder.setVertexBuffer(0, vbuf);
     encoder.draw(static_cast<uint32_t>(verts.size()));
+}
+
+std::shared_ptr<GPU::Texture> D3DDrawBackend::renderPathFillWinding(
+    const std::vector<Offset>& triangles,
+    Path::FillType              fill_type,
+    const Color&                color,
+    uint32_t                    width,
+    uint32_t                    height,
+    GPU::CommandEncoder&        encoder)
+{
+    if (!path_fill_stencil_cover_pipeline_ || !rect_bgl_ || triangles.empty() || width == 0 || height == 0)
+        return nullptr;
+    const auto write_pipeline = fill_type == Path::FillType::evenOdd ? path_fill_stencil_write_evenodd_pipeline_
+                                                                     : path_fill_stencil_write_winding_pipeline_;
+    if (!write_pipeline) return nullptr;
+
+    // Multisampled colour and stencil, resolved into the texture returned.
+    const auto target_usage = GPU::TextureUsage::renderTarget;
+    auto color_tex = device_->createTexture(GPU::TextureType::tt2d, pixel_format_, width, height, 1, 1,
+                                            kPathFillMsaaSamples, target_usage);
+    auto stencil_tex = device_->createTexture(GPU::TextureType::tt2d, GPU::PixelFormat::depth24plus_stencil8,
+                                              width, height, 1, 1, kPathFillMsaaSamples, target_usage);
+    auto resolve_tex = device_->createTexture(
+        GPU::TextureType::tt2d, pixel_format_, width, height, 1, 1, 1,
+        static_cast<GPU::TextureUsage>(static_cast<int>(GPU::TextureUsage::renderTarget) |
+                                       static_cast<int>(GPU::TextureUsage::textureBinding)));
+    if (!color_tex || !stencil_tex || !resolve_tex) return nullptr;
+    auto color_view   = color_tex->createView(pixel_format_, 1);
+    auto stencil_view = stencil_tex->createView(GPU::PixelFormat::depth24plus_stencil8, 1);
+    auto resolve_view = resolve_tex->createView(pixel_format_, 1);
+    if (!color_view || !stencil_view || !resolve_view) return nullptr;
+    // Alive until this frame's GPU work is surely done (FragmentRunObjects).
+    auto& keep = currentFragmentRuns();
+    keep.textures.insert(keep.textures.end(), {color_tex, stencil_tex});
+    keep.views.insert(keep.views.end(), {color_view, stencil_view, resolve_view});
+
+    GPU::ColorAttachment ca{};
+    ca.view          = color_view;
+    ca.resolveTarget = resolve_view;
+    ca.loadOp        = GPU::LoadOp::clear;
+    ca.storeOp       = GPU::StoreOp::discard;
+    ca.clearValue[0] = ca.clearValue[1] = ca.clearValue[2] = ca.clearValue[3] = 0.0f;
+
+    GPU::DepthStencilAttachment dsa{};
+    dsa.view              = stencil_view;
+    dsa.stencilLoadOp     = GPU::LoadOp::clear;
+    dsa.stencilClearValue = 0;
+    dsa.stencilStoreOp    = GPU::StoreOp::discard;
+    dsa.stencilReadOnly   = false;
+    dsa.depthLoadOp       = GPU::LoadOp::load;
+    dsa.depthStoreOp      = GPU::StoreOp::discard;
+    dsa.depthReadOnly     = true;
+
+    GPU::BeginRenderPassDescriptor desc{};
+    desc.colorAttachments       = {ca};
+    desc.depthStencilAttachment = dsa;
+    auto rpe = encoder.beginRenderPass(desc);
+    if (!rpe) return nullptr;
+
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    rpe->setViewport(0.0f, 0.0f, w, h, 0.0f, 1.0f);
+    rpe->setScissorRect(0.0f, 0.0f, w, h);
+
+    RectUniforms u{};
+    u.viewport[0] = w;
+    u.viewport[1] = h;
+
+    // 1: every triangle counts into the stencil, no colour. `triangles` are
+    // physical pixels in this texture (Renderer::applyPathFillWinding()).
+    std::vector<RectVertex> write_verts;
+    write_verts.reserve(triangles.size());
+    for (const auto& p : triangles) write_verts.push_back({p.x, p.y, 1.0f});
+    auto write_vbuf = rect_vertex_pool_.acquire(*device_, write_verts.size() * sizeof(RectVertex), write_verts.data());
+    auto write_slot = rect_uniform_pool_.acquire(*device_, rect_bgl_, sizeof(RectUniforms), &u);
+    if (write_vbuf && write_slot.bind_group)
+    {
+        rpe->setPipeline(write_pipeline);
+        rpe->setBindGroup(0, write_slot.bind_group);
+        rpe->setVertexBuffer(0, write_vbuf);
+        rpe->draw(static_cast<uint32_t>(write_verts.size()));
+    }
+
+    // 2: one quad over the texture in the fill's colour, where the stencil
+    // isn't 0 (and resetting it).
+    const RectVertex cover_verts[6] = {
+        {0.0f, 0.0f, 1.0f}, {w, 0.0f, 1.0f}, {0.0f, h, 1.0f},
+        {0.0f, h, 1.0f},    {w, 0.0f, 1.0f}, {w, h, 1.0f},
+    };
+    u.color[0] = color.r;
+    u.color[1] = color.g;
+    u.color[2] = color.b;
+    u.color[3] = color.a;
+    auto cover_vbuf = rect_vertex_pool_.acquire(*device_, sizeof(cover_verts), cover_verts);
+    auto cover_slot = rect_uniform_pool_.acquire(*device_, rect_bgl_, sizeof(RectUniforms), &u);
+    if (cover_vbuf && cover_slot.bind_group)
+    {
+        rpe->setPipeline(path_fill_stencil_cover_pipeline_);
+        rpe->setBindGroup(0, cover_slot.bind_group);
+        rpe->setVertexBuffer(0, cover_vbuf);
+        rpe->setStencilReference(0);
+        rpe->draw(6);
+    }
+    rpe->end();
+    viewport_dirty_ = true;
+    return resolve_tex;
 }
 
 void D3DDrawBackend::drawFillAA(
@@ -2252,8 +2406,9 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::buildGradientLUT(
         data[i * 4 + 3] = static_cast<uint8_t>(c.a * 255.0f);
     }
 
+    // R,G,B,A bytes: a fixed format, whatever the target's (BGRA, float).
     auto lut = device_->createTexture(
-        GPU::TextureType::tt2d, pixel_format_,
+        GPU::TextureType::tt2d, GPU::PixelFormat::rgba8unorm,
         kLutSize, 1, 1, 1, 1,
         static_cast<GPU::TextureUsage>(
             static_cast<int>(GPU::TextureUsage::textureBinding) |
@@ -2429,6 +2584,16 @@ Size D3DDrawBackend::measureText(const TextSpan& span) const
     std::wstring wtext = utf8ToUtf16(span.text);
     if (wtext.empty()) return fallback;
 
+    // A registered font: DirectWrite's exact advances, as rasterizeText()
+    // draws it (without letter spacing: the text system adds that).
+    if (const auto registered = detail::matchRegisteredFace(span.style))
+    {
+        const auto& f = *registered->face;
+        const float width = detail::dwriteTextWidth(f, wtext, fontSize, 0.0f);
+        if (width >= 0.0f)
+            return Size{ width, f.ascent(fontSize) + f.descent(fontSize) + f.leading(fontSize) };
+    }
+
     HDC hdc = CreateCompatibleDC(nullptr);
     if (!hdc) return fallback;
 
@@ -2463,6 +2628,37 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::rasterizeText(
     if (span.text.empty()) return nullptr;
     std::wstring wtext = utf8ToUtf16(span.text);
     if (wtext.empty()) return nullptr;
+
+    // A registered font: DirectWrite, unhinted at exact sub-pixel advances,
+    // the pen at 1 px and the baseline at 1 + leading + ascent, as Metal
+    // (dwrite_text.hpp). GDI, below, if DirectWrite can't use the face.
+    if (const auto registered = detail::matchRegisteredFace(span.style))
+    {
+        const auto& f = *registered->face;
+        const float size = span.style.font_size > 0.0f ? span.style.font_size : 14.0f;
+        const float width = detail::dwriteTextWidth(f, wtext, size, span.style.letter_spacing);
+        if (width >= 0.0f)
+        {
+            const float baseline = f.leading(size) + f.ascent(size);
+            const uint32_t w = static_cast<uint32_t>(std::ceil(std::max(width, 1.0f))) + 2;
+            const uint32_t h = static_cast<uint32_t>(std::ceil(baseline + f.descent(size))) + 2;
+            std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+            if (detail::dwriteDrawText(f, wtext, size, span.style.letter_spacing, 1.0f, 1.0f + baseline, mask, w, h))
+            {
+                if (registered->synthetic_bold)
+                    dilate(mask, w, h, detail::syntheticBoldWidth(size) * 0.5f);
+                const auto pixels = tintedMask(mask, span.style.color);
+                auto texture = device_->createTexture(
+                    GPU::TextureType::tt2d, GPU::PixelFormat::rgba8unorm, w, h, 1, 1, 1,
+                    GPU::TextureUsage::textureBinding);
+                if (!texture) return nullptr;
+                texture->upload(0, static_cast<uint64_t>(pixels.size()), const_cast<uint8_t*>(pixels.data()));
+                out_width  = w;
+                out_height = h;
+                return texture;
+            }
+        }
+    }
 
     HDC hdc = CreateCompatibleDC(nullptr);
     if (!hdc) return nullptr;
@@ -2553,24 +2749,16 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::rasterizeText(
     // with the paint color. CreateDIBSection's 32bpp BI_RGB layout stores
     // bytes as B,G,R,X per pixel; since the text was drawn pure white,
     // R == G == B, so any one channel works as the luminance/alpha source.
-    // pixel_format_ is always PixelFormat::rgba8unorm on this backend (the
-    // DirectX 12 swapchain format — see the constructor), which stores
-    // bytes as R,G,B,A in increasing memory order.
-    const Color& tc = span.style.color;
-    std::vector<uint8_t> pixels(static_cast<size_t>(texW) * texH * 4, 0);
+    // The texture is rgba8unorm whatever the target's format, as Metal's
+    // glyph textures are always bgra8unorm: targets aren't always
+    // rgba8unorm (an OffscreenWindow can be BGRA, which swapped red and
+    // blue in every text, or rgba16float, which read these bytes as halves).
     const uint8_t* src = static_cast<const uint8_t*>(bits);
     std::vector<uint8_t> mask(static_cast<size_t>(texW) * texH);
     for (uint32_t i = 0; i < texW * texH; ++i) mask[i] = src[i * 4 + 0];
     if (registered && registered->synthetic_bold)
         dilate(mask, texW, texH, detail::syntheticBoldWidth(fontSize) * 0.5f);
-    for (uint32_t i = 0; i < texW * texH; ++i)
-    {
-        const float alpha = mask[i] / 255.0f;
-        pixels[i * 4 + 0] = static_cast<uint8_t>(tc.r * alpha * 255.0f + 0.5f);
-        pixels[i * 4 + 1] = static_cast<uint8_t>(tc.g * alpha * 255.0f + 0.5f);
-        pixels[i * 4 + 2] = static_cast<uint8_t>(tc.b * alpha * 255.0f + 0.5f);
-        pixels[i * 4 + 3] = static_cast<uint8_t>(alpha * 255.0f + 0.5f);
-    }
+    std::vector<uint8_t> pixels = tintedMask(mask, span.style.color);
 
     SelectObject(hdc, oldBmp);
     SelectObject(hdc, oldFont);
@@ -2578,7 +2766,7 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::rasterizeText(
     DeleteDC(hdc);
 
     auto texture = device_->createTexture(
-        GPU::TextureType::tt2d, pixel_format_, texW, texH, 1, 1, 1,
+        GPU::TextureType::tt2d, GPU::PixelFormat::rgba8unorm, texW, texH, 1, 1, 1,
         GPU::TextureUsage::textureBinding);
     if (!texture) return nullptr;
     texture->upload(0, static_cast<uint64_t>(pixels.size()), pixels.data());
@@ -2622,6 +2810,223 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTextTexture(
         cached_bind_group,
         nullptr,
         brightness);
+}
+
+// ---------------------------------------------------------------------------
+// Fragment programs (FragmentProgram): an app's Slang program compiled to
+// DXIL by campello_widgets_add_fragment_program() (slangc to HLSL, then
+// dxc; a module per stage). One full-target triangle; one bind group
+// (register space 0) laid out from slangc's reflection, whose register
+// numbers are the bindings (b0 and t0 are both binding 0, in their own
+// register classes). As VulkanDrawBackend's, but D3D12 sets no viewport by
+// itself and keeps what a run binds alive for the frames in flight.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+GPU::EntryObject fragmentEntry(const FragmentBinding& binding)
+{
+    GPU::EntryObject e{};
+    e.binding    = binding.slot;
+    e.visibility = static_cast<GPU::ShaderStage>(
+        static_cast<int>(GPU::ShaderStage::vertex) | static_cast<int>(GPU::ShaderStage::fragment));
+    switch (binding.kind)
+    {
+    case FragmentBinding::Kind::buffer:
+        e.type = GPU::EntryObjectType::buffer;
+        e.data.buffer.hasDinamicOffaset = false;
+        e.data.buffer.minBindingSize    = 0;
+        e.data.buffer.type              = GPU::EntryObjectBufferType::uniform;
+        break;
+    case FragmentBinding::Kind::texture:
+        e.type = GPU::EntryObjectType::texture;
+        e.data.texture.multisampled  = false;
+        e.data.texture.sampleType    = GPU::EntryObjectTextureType::ttFloat;
+        e.data.texture.viewDimension = GPU::TextureType::tt2d;
+        break;
+    case FragmentBinding::Kind::sampler:
+    case FragmentBinding::Kind::none:
+        e.type = GPU::EntryObjectType::sampler;
+        e.data.sampler.type = GPU::EntryObjectSamplerType::filtering;
+        break;
+    }
+    return e;
+}
+
+const FragmentProgramBinary* dxilBinary(const FragmentProgram& program)
+{
+    const FragmentProgramBinary* binary = program.binary(FragmentTarget::dxil);
+    return binary && binary->data && binary->vertex_data ? binary : nullptr;
+}
+} // namespace
+
+bool D3DDrawBackend::supportsFragmentProgram(const FragmentProgram& program) const
+{
+    return dxilBinary(program) != nullptr;
+}
+
+const D3DDrawBackend::FragmentPipeline* D3DDrawBackend::fragmentPipeline(const FragmentProgram& program)
+{
+    auto it = fragment_pipelines_.find(program.id());
+    if (it != fragment_pipelines_.end())
+        return it->second.pipeline ? &it->second : nullptr;
+
+    FragmentPipeline& entry = fragment_pipelines_[program.id()];  // a failure is cached too
+    const FragmentProgramBinary* binary = dxilBinary(program);
+    if (!binary)
+        return nullptr;
+    entry.vertex = device_->createShaderModule(binary->vertex_data, static_cast<uint64_t>(binary->vertex_size));
+    entry.pixel  = device_->createShaderModule(binary->data, static_cast<uint64_t>(binary->size));
+    if (!entry.vertex || !entry.pixel)
+    {
+        std::fprintf(stderr, "[campello_widgets] fragment program '%s': the shader modules didn't load\n",
+                     program.name().c_str());
+        return nullptr;
+    }
+
+    // The bind group's entries must come in this same order (campello_gpu
+    // writes descriptors in entry order into the table this layout makes).
+    GPU::BindGroupLayoutDescriptor bgl_desc{};
+    for (const FragmentBinding* b : {&binary->builtins, &binary->uniforms, &binary->sampler, &binary->mask})
+        if (b->used())
+            bgl_desc.entries.push_back(fragmentEntry(*b));
+    for (const FragmentBinding& b : binary->inputs)
+        if (b.used())
+            bgl_desc.entries.push_back(fragmentEntry(b));
+    entry.bgl = device_->createBindGroupLayout(bgl_desc);
+    if (!entry.bgl)
+        return nullptr;
+    GPU::PipelineLayoutDescriptor layout_desc{};
+    layout_desc.bindGroupLayouts = {entry.bgl};
+    entry.layout = device_->createPipelineLayout(layout_desc);
+    if (!entry.layout)
+        return nullptr;
+
+    GPU::RenderPipelineDescriptor desc{};
+    desc.layout            = entry.layout;
+    desc.topology          = GPU::PrimitiveTopology::triangleList;
+    desc.cullMode          = GPU::CullMode::none;
+    desc.frontFace         = GPU::FrontFace::ccw;
+    desc.vertex.module     = entry.vertex;
+    desc.vertex.entryPoint = "vertexMain";
+    GPU::FragmentDescriptor frag{};
+    frag.module     = entry.pixel;
+    frag.entryPoint = "fragmentMain";
+    GPU::ColorState cs{};
+    cs.format    = pixel_format_;
+    cs.writeMask = GPU::ColorWrite::all;  // no blending: the target is cleared and replaced
+    frag.targets = {cs};
+    desc.fragment = frag;
+    entry.pipeline = device_->createRenderPipeline(desc);
+    if (!entry.pipeline)
+    {
+        std::fprintf(stderr, "[campello_widgets] fragment program '%s': no pipeline\n",
+                     program.name().c_str());
+        return nullptr;
+    }
+    return &entry;
+}
+
+bool D3DDrawBackend::runFragmentProgram(
+    const FragmentShader&                               shader,
+    std::shared_ptr<GPU::Texture>                       target,
+    const std::vector<std::shared_ptr<GPU::Texture>>&   inputs,
+    std::shared_ptr<GPU::Texture>                       mask,
+    const FragmentBuiltins&                             builtins,
+    GPU::CommandEncoder&                                encoder)
+{
+    if (!target || !quad_sampler_)
+        return false;
+    const FragmentProgram& program = shader.program();
+    const FragmentProgramBinary* binary = dxilBinary(program);
+    const FragmentPipeline* fp = binary ? fragmentPipeline(program) : nullptr;
+    if (!fp)
+        return false;
+
+    if (!fragment_blank_tex_)
+    {
+        const uint8_t clear[4] = {0, 0, 0, 0};
+        fragment_blank_tex_ = device_->createTexture(
+            GPU::TextureType::tt2d, GPU::PixelFormat::rgba8unorm, 1, 1, 1, 1, 1,
+            static_cast<GPU::TextureUsage>(
+                static_cast<int>(GPU::TextureUsage::textureBinding) |
+                static_cast<int>(GPU::TextureUsage::copyDst)));
+        if (!fragment_blank_tex_)
+            return false;
+        fragment_blank_tex_->upload(0, 4, const_cast<uint8_t*>(clear));
+    }
+
+    FragmentRunObjects& keep = currentFragmentRuns();
+    std::vector<GPU::BindGroupEntryDescriptor> entries;
+    if (binary->builtins.used())
+    {
+        auto buf = device_->createBuffer(sizeof(FragmentBuiltins), GPU::BufferUsage::uniform,
+                                         const_cast<FragmentBuiltins*>(&builtins));
+        if (!buf) return false;
+        keep.buffers.push_back(buf);
+        entries.push_back({binary->builtins.slot, GPU::BufferBinding{buf, 0, sizeof(FragmentBuiltins)}});
+    }
+    if (binary->uniforms.used() && binary->uniform_bytes > 0)
+    {
+        std::vector<uint8_t> bytes = shader.packUniforms(*binary);
+        auto buf = device_->createBuffer(bytes.size(), GPU::BufferUsage::uniform, bytes.data());
+        if (!buf) return false;
+        keep.buffers.push_back(buf);
+        entries.push_back({binary->uniforms.slot, GPU::BufferBinding{buf, 0, bytes.size()}});
+    }
+    if (binary->sampler.used())
+        entries.push_back({binary->sampler.slot, quad_sampler_});
+    if (binary->mask.used())
+        entries.push_back({binary->mask.slot, mask ? mask : fragment_blank_tex_});
+    for (std::size_t i = 0; i < binary->inputs.size(); ++i)
+    {
+        if (!binary->inputs[i].used())
+            continue;
+        std::shared_ptr<GPU::Texture> tex;
+        if (i < inputs.size() && inputs[i])
+            tex = inputs[i];
+        else if (i < shader.images().size() && shader.images()[i])
+            tex = shader.images()[i];
+        else
+            tex = fragment_blank_tex_;
+        entries.push_back({binary->inputs[i].slot, tex});
+    }
+
+    GPU::BindGroupDescriptor bg_desc{};
+    bg_desc.layout  = fp->bgl;
+    bg_desc.entries = std::move(entries);
+    auto bg = device_->createBindGroup(bg_desc);
+    if (!bg)
+        return false;
+    keep.bind_groups.push_back(bg);
+
+    auto view = target->createView(pixel_format_, 1);
+    if (!view)
+        return false;
+    keep.views.push_back(view);
+    GPU::ColorAttachment ca{};
+    ca.view          = view;
+    ca.loadOp        = GPU::LoadOp::clear;
+    ca.storeOp       = GPU::StoreOp::store;
+    ca.clearValue[0] = 0.0f; ca.clearValue[1] = 0.0f;
+    ca.clearValue[2] = 0.0f; ca.clearValue[3] = 0.0f;
+    GPU::BeginRenderPassDescriptor rp{};
+    rp.colorAttachments = {ca};
+    auto rpe = encoder.beginRenderPass(rp);
+    if (!rpe)
+        return false;
+    const float tw = static_cast<float>(target->getWidth());
+    const float th = static_cast<float>(target->getHeight());
+    // campello_gpu's D3D12 render passes set no viewport (see onBeginFlush()).
+    rpe->setViewport(0.0f, 0.0f, tw, th, 0.0f, 1.0f);
+    rpe->setScissorRect(0.0f, 0.0f, tw, th);
+    rpe->setPipeline(fp->pipeline);
+    rpe->setBindGroup(0, bg);
+    rpe->draw(3);
+    rpe->end();
+    // The next draw in the caller's own pass must set its viewport again.
+    viewport_dirty_ = true;
+    return true;
 }
 
 } // namespace systems::leal::campello_widgets

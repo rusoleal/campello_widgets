@@ -1982,9 +1982,11 @@ and Android.**
       runs SPIR-V / WGSL, the helper's `DEPENDS`. Checked on Metal (UHD
       630), Vulkan (llvmpipe in docker/) and WebGPU (headless Chrome).
 
-- [ ] **Fragment programs, next** (`USER_SHADERS_PROPOSAL.md` step 4):
-      DXIL through dxc and D3D12 on the Windows machine (bloom included:
-      it is fragment programs); shader, compose and bloom kinds on
+- [x] **Fragment programs on D3D12** (`USER_SHADERS_PROPOSAL.md` step 4):
+      DXIL through Slang's HLSL and the Windows SDK's dxc, both stages in
+      one `FragmentProgramBinary`; checked on an Intel Iris 550.
+
+- [ ] **Fragment programs, next**: shader, compose and bloom kinds on
       `BackdropFilter` (blur and glass only today); a FragmentShader in
       `ShaderMask` is `srcIn` whatever the blend mode; a layer's filter
       output is the layer's size (a blur or a bloom is cut at its edges,
@@ -1993,15 +1995,18 @@ and Android.**
       of Slang output and of bloom at 1920x1080 on the UHD 630 against
       hand-written Metal (campello_renderer's PBR finding).
 
-- [ ] **Displays and full-screen windows on Windows and Linux**
-      (`FULLSCREEN_DISPLAYS_PROPOSAL.md`; macOS done in `feat/displays`).
+- [ ] **Displays and full-screen windows on Linux**
+      (`FULLSCREEN_DISPLAYS_PROPOSAL.md`; macOS done in `feat/displays`,
+      Windows done with `tests/platform/test_displays_win.cpp`: checked on
+      one monitor; a second one, unplugging it under a full-screen window,
+      and `WM_DPICHANGED` across monitors with different scales still want
+      a hand check).
       Each platform: `detail::platformDisplays()` / `platformWatchDisplays()`
       (today empty stubs in `src/ui/displays.cpp`), `WindowOptions::display`
       and `full_screen`, `PlatformWindow::setFullScreen()` / `displayId()` /
       `on_display_changed`, `keep_display_awake`, and
-      `SystemMouseCursor::none` (falls back to the arrow today). Windows:
-      `QueryDisplayConfig` ids, `WS_POPUP` over `rcMonitor`,
-      `PowerSetRequest`. X11: XRandR monitors + EDID,
+      `SystemMouseCursor::none` (falls back to the arrow today). X11:
+      XRandR monitors + EDID,
       `_NET_WM_STATE_FULLSCREEN` with `_NET_WM_FULLSCREEN_MONITORS`, Xss.
       Wayland: `wl_output` v4 names, `xdg_toplevel_set_fullscreen`,
       `zwp_idle_inhibit_manager_v1`. Port `tests/platform/test_displays.mm`.
