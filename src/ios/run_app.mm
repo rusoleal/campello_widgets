@@ -261,6 +261,11 @@ namespace {
     std::map<void*, int32_t>  _touchIds;
     int32_t                   _nextPointerId;
 
+    // StylusInputOptions::draw_on_input: when the last frame drawn for
+    // touch input started, and whether the current draw is one.
+    CFTimeInterval            _lastInputFrameTime;
+    BOOL                      _drawingForInput;
+
     id<UITextInputTokenizer>  _tokenizer;
     __weak id<UITextInputDelegate> _inputDelegate;
     UIView*                   _emptyInputView;
@@ -470,12 +475,40 @@ namespace {
     if (self.onTraitsChanged) self.onTraitsChanged();
 }
 
+- (CFTimeInterval)refreshInterval
+{
+    const NSInteger fps = self.window.screen.maximumFramesPerSecond;
+    return 1.0 / (double)(fps > 0 ? fps : 60);
+}
+
+// StylusInputOptions::draw_on_input: draw now, right after touches were
+// handled, instead of at the next display-link tick (at most once a refresh).
+- (void)drawForInput
+{
+    if (!Widgets::StylusInputOptions::draw_on_input || !_renderer) return;
+    const CFTimeInterval now = CACurrentMediaTime();
+    if (now - _lastInputFrameTime < 0.5 * [self refreshInterval]) return;
+    _lastInputFrameTime = now;
+    _drawingForInput = YES;
+    [self draw];
+    _drawingForInput = NO;
+}
+
 - (void)drawInMTKView:(MTKView*)view
 {
     // Held for the whole frame: building it runs every window's pending
     // rebuilds, which may replace or drop this view's renderer.
     const std::shared_ptr<Widgets::Renderer> renderer = _renderer;
     if (!renderer) return;
+
+    // While touches drive the frames (drawForInput), skip the display link's:
+    // a second frame in the same refresh would only queue behind the first.
+    // If touches stop arriving for over a refresh, the display link takes
+    // over again.
+    if (!_drawingForInput && Widgets::StylusInputOptions::draw_on_input && !_touchIds.empty() &&
+        CACurrentMediaTime() - _lastInputFrameTime < 1.5 * [self refreshInterval])
+        return;
+
 
     id<CAMetalDrawable> drawable = view.currentDrawable;
     if (!drawable) return;
@@ -652,6 +685,7 @@ namespace {
             .tilt_orientation = [self tiltOrientationForTouch:touch],
             .timestamp_ns = [self timestampNsForTouch:touch]});
     }
+    [self drawForInput];
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event
@@ -704,6 +738,7 @@ namespace {
             _dispatcher->handlePointerEvent(e);
         }
     }
+    [self drawForInput];
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event

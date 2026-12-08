@@ -42,6 +42,17 @@ namespace systems::leal::campello_widgets
         /// input event, so it can be toggled at runtime. No effect on iOS,
         /// which always delivers touches immediately.
         static inline bool unbuffered_input = true;
+
+        /// iOS: draw a frame as soon as touches arrive instead of at the next
+        /// display-link tick. UIKit delivers touches once per refresh, and
+        /// whether that comes just before or just after the display link
+        /// varies from session to session; when it comes after, every sample
+        /// waits a whole refresh (measured on an iPad 7th gen: input → paint
+        /// 26 ms instead of 10 ms). With this on, a frame is drawn right after
+        /// each touch delivery (at most one per refresh), and while touches
+        /// are down the display-link frames are skipped. No effect on Android,
+        /// where unbuffered input already reaches each frame.
+        static inline bool draw_on_input = false;
     };
 
     /**
