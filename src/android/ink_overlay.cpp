@@ -1,5 +1,11 @@
 #include <campello_widgets/ui/ink_overlay.hpp>
 
+#include <campello_gpu/command_buffer.hpp>
+#include <campello_gpu/command_encoder.hpp>
+#include <campello_gpu/device.hpp>
+#include <campello_gpu/fence.hpp>
+#include <campello_gpu/texture.hpp>
+
 #include <android/api-level.h>
 #include <android/native_activity.h>
 #include <jni.h>
@@ -57,7 +63,7 @@ namespace systems::leal::campello_widgets
             bool operator==(const InkDirty&) const = default;
         };
 
-        struct Stamp { float x, y, r; float c[4]; };  // buffer space, premultiplied
+        struct Stamp { float x, y, r, rot; float c[4]; };  // buffer space, premultiplied
 
         struct InkOverlayState
         {
@@ -102,6 +108,14 @@ namespace systems::leal::campello_widgets
             InkDirty                ink;         // area holding ink (buffer space)
             InkDirty                cropped;     // crop last sent
             bool                    shown = false;  // the layer is visible (hidden while empty)
+
+            // GPU mode (setGpuRenderer): set on the main thread, used by the
+            // ink thread (which isn't running while they change).
+            std::shared_ptr<campello_gpu::Device>  gpu_device;
+            InkOverlay::GpuRenderer                gpu_renderer;
+            bool                                   gpu = false;   // this buffer is drawn on the GPU
+            std::shared_ptr<campello_gpu::Texture> gpu_target;
+            bool                                   gpu_needs_clear = false;  // contents still undefined
         };
 
         InkOverlayState& inkState()
@@ -162,6 +176,8 @@ namespace systems::leal::campello_widgets
             s.clear_requested = s.work = false;
             s.shadow.clear();
             s.shadow.shrink_to_fit();
+            s.gpu_target.reset();
+            s.gpu = false;
             s.ink = s.cropped = InkDirty{};
             s.shown = false;
         }
@@ -300,7 +316,10 @@ namespace systems::leal::campello_widgets
             desc.height = (uint32_t)(swap ? w : h);
             desc.layers = 1;
             desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
-            const uint64_t base = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+            // GPU mode renders into the buffer; the CPU mode writes it.
+            const bool want_gpu = s.gpu_renderer && s.gpu_device && s.gpu_device->supportsAHardwareBufferImport();
+            const uint64_t base = (want_gpu ? AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT
+                                            : AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN) |
                                   AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
                                   // When the layer isn't on an overlay plane the
                                   // compositor samples it on the GPU (and blacks
@@ -316,6 +335,23 @@ namespace systems::leal::campello_widgets
                 INK_LOGI("ink overlay: no buffer");
                 return false;
             }
+            if (want_gpu)
+            {
+                s.gpu_target = s.gpu_device->createTextureFromAHardwareBuffer(
+                    s.buffer, static_cast<campello_gpu::TextureUsage>(
+                                  (int)campello_gpu::TextureUsage::renderTarget |
+                                  (int)campello_gpu::TextureUsage::textureBinding));
+                if (!s.gpu_target)
+                {
+                    // Can't render into it: start over on the CPU.
+                    INK_LOGI("ink overlay: GPU target failed, CPU mode");
+                    inkRelease();
+                    s.gpu_renderer = nullptr;
+                    return inkEnsure();
+                }
+                s.gpu = true;
+                s.gpu_needs_clear = true;
+            }
             AHardwareBuffer_Desc real{};
             AHardwareBuffer_describe(s.buffer, &real);
             s.width  = real.width;
@@ -323,7 +359,7 @@ namespace systems::leal::campello_widgets
             s.stride = real.stride;
             s.win_w  = w;
             s.win_h  = h;
-            s.shadow.assign((size_t)s.width * s.height, 0u);
+            if (!s.gpu) s.shadow.assign((size_t)s.width * s.height, 0u);
 
             s.control = ASurfaceControl_createFromWindow(s.window, "campello_ink");
             if (!s.control) s.control = createViaJava(s);
@@ -335,15 +371,15 @@ namespace systems::leal::campello_widgets
                 return false;
             }
 
-            // Start fully transparent.
+            // Start fully transparent (GPU mode: cleared by the first render pass).
             void* ptr = nullptr;
-            if (AHardwareBuffer_lock(s.buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &ptr) == 0)
+            if (!s.gpu && AHardwareBuffer_lock(s.buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &ptr) == 0)
             {
                 std::memset(ptr, 0, (size_t)s.stride * s.height * 4);
                 AHardwareBuffer_unlock(s.buffer, nullptr);
             }
-            INK_LOGI("ink overlay: %ux%u, quarter turns %d, front buffer %s", s.width, s.height, s.quarter,
-                     s.front ? "yes" : "no");
+            INK_LOGI("ink overlay: %ux%u, quarter turns %d, front buffer %s, %s", s.width, s.height, s.quarter,
+                     s.front ? "yes" : "no", s.gpu ? "GPU" : "CPU");
             s.thread = std::thread(inkThreadMain);
             return true;
         }
@@ -432,15 +468,54 @@ namespace systems::leal::campello_widgets
         void inkUpdate(InkOverlayState& s, bool clear, const std::vector<Stamp>& stamps,
                        InkDirty damage, const InkDirty& crop, uint64_t update)
         {
-            if (clear && !s.ink.empty())
+            if (s.gpu)
             {
-                const size_t bytes = (size_t)(s.ink.right - s.ink.left) * 4;
-                for (int32_t y = s.ink.top; y < s.ink.bottom; ++y)
-                    std::memset(s.shadow.data() + (size_t)y * s.width + s.ink.left, 0, bytes);
-                damage.add(s.ink);
-                s.ink = InkDirty{};
+                if (clear) { damage.add(s.ink); s.ink = InkDirty{}; }
+                const bool clear_now = clear || s.gpu_needs_clear;
+                if (clear_now || !stamps.empty())
+                {
+                    std::vector<InkStamp> gpu_stamps;
+                    gpu_stamps.reserve(stamps.size());
+                    for (const auto& st : stamps)
+                        gpu_stamps.push_back({st.x, st.y, st.r, st.rot, {st.c[0], st.c[1], st.c[2], st.c[3]}});
+                    // Drawn and finished before the buffer goes to the
+                    // compositor (it reads it with no fence of ours).
+                    auto encoder = s.gpu_device->createCommandEncoder();
+                    if (!encoder) return;
+                    // Inverse of toBuffer(), then window pixels -> logical.
+                    const float W = (float)s.win_w, H = (float)s.win_h, k = 1.0f / s.dpr;
+                    float m[6];
+                    switch (s.quarter)
+                    {
+                    case 1:  { const float a[6] = {0, -1, W, 1, 0, 0}; std::memcpy(m, a, sizeof m); break; }
+                    case 2:  { const float a[6] = {-1, 0, W, 0, -1, H}; std::memcpy(m, a, sizeof m); break; }
+                    case 3:  { const float a[6] = {0, 1, 0, -1, 0, H}; std::memcpy(m, a, sizeof m); break; }
+                    default: { const float a[6] = {1, 0, 0, 0, 1, 0}; std::memcpy(m, a, sizeof m); break; }
+                    }
+                    for (int i = 0; i < 3; ++i) { m[i] *= k; m[3 + i] *= k; }
+                    m[2] -= s.origin_x * k;
+                    m[5] -= s.origin_y * k;
+                    s.gpu_renderer(*encoder, s.gpu_target, gpu_stamps, clear_now, m);
+                    auto commands = encoder->finish();
+                    auto fence = s.gpu_device->createFence();
+                    if (!commands || !fence) return;
+                    s.gpu_device->submit(commands, fence);
+                    fence->wait(100'000'000ull);
+                    s.gpu_needs_clear = false;
+                }
             }
-            rasterize(s, stamps);
+            else
+            {
+                if (clear && !s.ink.empty())
+                {
+                    const size_t bytes = (size_t)(s.ink.right - s.ink.left) * 4;
+                    for (int32_t y = s.ink.top; y < s.ink.bottom; ++y)
+                        std::memset(s.shadow.data() + (size_t)y * s.width + s.ink.left, 0, bytes);
+                    damage.add(s.ink);
+                    s.ink = InkDirty{};
+                }
+                rasterize(s, stamps);
+            }
             InkDirty fresh;
             for (const auto& st : stamps)
                 fresh.add(std::max(0, (int32_t)std::floor(st.x - st.r - 1.0f)),
@@ -448,7 +523,7 @@ namespace systems::leal::campello_widgets
                           std::min((int32_t)s.width,  (int32_t)std::ceil(st.x + st.r + 1.0f)),
                           std::min((int32_t)s.height, (int32_t)std::ceil(st.y + st.r + 1.0f)));
             s.ink.add(fresh);
-            if (!damage.empty() && !copyOut(s, damage)) return;
+            if (!s.gpu && !damage.empty() && !copyOut(s, damage)) return;
 
             const bool visible = !s.ink.empty();
             if (!visible && !s.shown) return;
@@ -527,14 +602,44 @@ namespace systems::leal::campello_widgets
             return inkEnsure() && inkState().front;
         }
 
+        void setGpuRenderer(std::shared_ptr<campello_gpu::Device> device, GpuRenderer renderer)
+        {
+            InkOverlayState& s = inkState();
+            // The ink thread uses the renderer and device: stop it (and drop
+            // the layer, whose buffer depends on the mode) before changing
+            // them. The next stamp creates a new layer.
+            if (s.buffer)
+            {
+                ANativeWindow* window = s.window;
+                inkRelease();
+                s.window = window;
+            }
+            s.gpu_device   = renderer ? std::move(device) : nullptr;
+            s.gpu_renderer = std::move(renderer);
+        }
+
+        bool isGpu()
+        {
+            return inkEnsure() && inkState().gpu;
+        }
+
         void stampCircle(Offset center, float radius, const Color& color)
+        {
+            stamp(center, radius, 0.0f, color);
+        }
+
+        void stamp(Offset center, float radius, float rotation, const Color& color)
         {
             if (!inkEnsure()) return;
             InkOverlayState& s = inkState();
             float cx = 0, cy = 0;
             const float wx = s.origin_x + center.x * s.dpr, wy = s.origin_y + center.y * s.dpr;
             toBuffer(s, wx, wy, cx, cy);
-            const float r  = radius * s.dpr;
+            // A rotated square dab reaches √2 × radius: bounds use that.
+            const float r  = radius * s.dpr * (s.gpu ? 1.4143f : 1.0f);
+            // The buffer is turned against the window: a clockwise window
+            // rotation is the same rotation minus that turn in the buffer.
+            const float rot = rotation - (float)s.quarter * 1.5707964f;
             const int32_t x0 = std::max(0, (int32_t)std::floor(cx - r - 1.0f));
             const int32_t y0 = std::max(0, (int32_t)std::floor(cy - r - 1.0f));
             const int32_t x1 = std::min((int32_t)s.width,  (int32_t)std::ceil(cx + r + 1.0f));
@@ -542,8 +647,9 @@ namespace systems::leal::campello_widgets
             if (x1 <= x0 || y1 <= y0) return;
             const float ca = std::clamp(color.a, 0.0f, 1.0f);
             std::lock_guard<std::mutex> lock(s.queue_mutex);
-            s.queued.push_back({cx, cy, r, {std::clamp(color.r, 0.0f, 1.0f) * ca, std::clamp(color.g, 0.0f, 1.0f) * ca,
-                                            std::clamp(color.b, 0.0f, 1.0f) * ca, ca}});
+            s.queued.push_back({cx, cy, radius * s.dpr, rot,
+                                {std::clamp(color.r, 0.0f, 1.0f) * ca, std::clamp(color.g, 0.0f, 1.0f) * ca,
+                                 std::clamp(color.b, 0.0f, 1.0f) * ca, ca}});
             s.queued_damage.add(x0, y0, x1, y1);
             // The layer's crop, in window space, padded so it changes rarely.
             const float pad = r + 64.0f;

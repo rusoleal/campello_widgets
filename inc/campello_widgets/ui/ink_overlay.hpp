@@ -5,6 +5,15 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <vector>
+
+namespace systems::leal::campello_gpu
+{
+    class CommandEncoder;
+    class Device;
+    class Texture;
+}
 
 namespace systems::leal::campello_widgets
 {
@@ -32,8 +41,56 @@ namespace systems::leal::campello_widgets
      * Main thread only. Everywhere else (and on Android before 13, or before
      * the window exists) `isAvailable()` is false and the calls do nothing.
      */
+    /**
+     * @brief One dab on the ink layer, in the layer buffer's pixels: what
+     * `InkOverlay::stampCircle()` / `stamp()` queue, as handed to a GPU
+     * renderer. The buffer may be rotated against the window (it is kept in
+     * the panel's orientation), so `rotation` already includes that turn.
+     */
+    struct InkStamp
+    {
+        float x = 0, y = 0;    ///< centre, buffer pixels
+        float radius = 0;      ///< buffer pixels
+        float rotation = 0;    ///< radians, clockwise in buffer space
+        float color[4] = {};   ///< premultiplied RGBA, 0–1
+    };
+
     namespace InkOverlay
     {
+        /**
+         * @brief Draws the queued stamps into the layer on the GPU: records
+         * a render pass into `target` (the layer's buffer, `rgba8unorm`) on
+         * `encoder`. When `clear` is true the target must be cleared to
+         * transparent first (loadOp clear); otherwise its contents kept
+         * (loadOp load). `buffer_to_logical` maps a target pixel (u, v) to
+         * logical window coordinates (those of `stamp()`), row-major 2×3:
+         * x = m[0]·u + m[1]·v + m[2], y = m[3]·u + m[4]·v + m[5]. Called on
+         * the ink thread.
+         */
+        using GpuRenderer = std::function<void(campello_gpu::CommandEncoder& encoder,
+                                               const std::shared_ptr<campello_gpu::Texture>& target,
+                                               const std::vector<InkStamp>& stamps, bool clear,
+                                               const float buffer_to_logical[6])>;
+
+        /**
+         * @brief GPU mode: stamps are drawn by `renderer` on `device` into a
+         * GPU-renderable layer buffer, instead of on the CPU. Takes effect
+         * when the layer is (re)created (set it before the first stamp).
+         * Falls back to the CPU when the device can't render into the
+         * layer's buffer. nullptr renderer: back to the CPU.
+         */
+        void setGpuRenderer(std::shared_ptr<campello_gpu::Device> device, GpuRenderer renderer);
+
+        /** @brief Whether the layer is drawn on the GPU (see setGpuRenderer()). */
+        bool isGpu();
+
+        /**
+         * @brief Queues a dab with a rotation (radians, clockwise in window
+         * space); same coordinates as `stampCircle()`. The CPU path draws it
+         * as a circle; a GPU renderer may use the rotation (brush textures).
+         */
+        void stamp(Offset center, float radius, float rotation, const Color& color);
+
         /** @brief Whether the overlay can be drawn into now. */
         bool isAvailable();
 
