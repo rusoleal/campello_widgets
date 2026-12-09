@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-09
+
+### Fixed
+- **Committed fragment-program headers no longer change when another host builds them** (`campello_widgets_add_fragment_program()` with `OUTPUT_DIR` in the source tree):
+  - WGSL is embedded with LF line ends on every host. slangc writes CRLF on Windows.
+  - SPIR-V and WGSL headers are written to `OUTPUT_DIR` only on hosts with the new `CAMPELLO_WIDGETS_COMMIT_PORTABLE_HEADERS` option, on by default on Apple hosts. Other hosts write theirs to the build tree, which comes first on the include path, so their builds still use what they compiled. slangc numbers SPIR-V ids differently on Windows and macOS (the same program), so a Windows build rewrote every committed SPIR-V header.
+  - Metal (Apple hosts) and DXIL (Windows hosts) are written to `OUTPUT_DIR` as before.
+
 ## [0.36.0] - 2026-12-08
 
 ### Added

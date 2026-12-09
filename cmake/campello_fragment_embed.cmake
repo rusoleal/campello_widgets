@@ -181,12 +181,16 @@ foreach(entry IN LISTS binaries)
         message(FATAL_ERROR "campello_fragment_embed: unknown variant '${variant}'")
     endif()
     file(READ "${file}" hex HEX)
-    string(LENGTH "${hex}" hex_length)
-    math(EXPR size "${hex_length} / 2")
-    if(variant STREQUAL "wgsl")
-        string(APPEND hex "00")  # text: NUL-terminated, size without it
-    endif()
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+    if(variant STREQUAL "wgsl")
+        # Text: LF line ends on every host (slangc writes CRLF on Windows).
+        string(REPLACE "0x0d,0x0a," "0x0a," bytes "${bytes}")
+    endif()
+    string(LENGTH "${bytes}" bytes_length)
+    math(EXPR size "${bytes_length} / 5")
+    if(variant STREQUAL "wgsl")
+        string(APPEND bytes "0x00,")  # NUL-terminated, size without it
+    endif()
     # Lines of 32 bytes.
     string(REGEX REPLACE "((0x..,){32})" "\\1\n        " bytes "${bytes}")
     string(APPEND arrays "    static const std::uint8_t ${variant}[] = {\n        ${bytes}\n    };\n")
