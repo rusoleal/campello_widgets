@@ -116,6 +116,10 @@ namespace systems::leal::campello_widgets
             bool                                   gpu = false;   // this buffer is drawn on the GPU
             std::shared_ptr<campello_gpu::Texture> gpu_target;
             bool                                   gpu_needs_clear = false;  // contents still undefined
+            // Submissions whose wait timed out (a busy GPU): kept until they
+            // finish, since dropping a fence frees its command buffer and
+            // what it uses while the GPU still runs it (a GPU fault on Adreno).
+            std::vector<std::shared_ptr<campello_gpu::Fence>> gpu_pending;
         };
 
         InkOverlayState& inkState()
@@ -480,6 +484,7 @@ namespace systems::leal::campello_widgets
                         gpu_stamps.push_back({st.x, st.y, st.r, st.rot, {st.c[0], st.c[1], st.c[2], st.c[3]}});
                     // Drawn and finished before the buffer goes to the
                     // compositor (it reads it with no fence of ours).
+                    std::erase_if(s.gpu_pending, [](const auto& f) { return f->isSignaled(); });
                     auto encoder = s.gpu_device->createCommandEncoder();
                     if (!encoder) return;
                     // Inverse of toBuffer(), then window pixels -> logical.
@@ -500,7 +505,7 @@ namespace systems::leal::campello_widgets
                     auto fence = s.gpu_device->createFence();
                     if (!commands || !fence) return;
                     s.gpu_device->submit(commands, fence);
-                    fence->wait(100'000'000ull);
+                    if (!fence->wait(100'000'000ull)) s.gpu_pending.push_back(fence);
                     s.gpu_needs_clear = false;
                 }
             }
