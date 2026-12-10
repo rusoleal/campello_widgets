@@ -154,6 +154,8 @@ Requires Phase 2 (widget tree) and `campello_input` integration.
 - [x] Linux: X11 integration with Vulkan swapchain
 - [x] Linux: Wayland integration with `wl_surface` / `xdg_toplevel`
 - [ ] Platform channel / FFI abstraction for native calls
+- [x] iOS: full-screen apps (`IosAppOptions` for `runApp()`: background colour, edge to edge with the safe area as `MediaQuery` padding, status bar hidden, home indicator auto-hidden, keep the display awake; `IOS_FULL_SCREEN_PROPOSAL.md`, 0.37.0)
+- [ ] Full-screen apps, next: the same on Android (`runApp(ANativeActivity*)`: background, edge to edge, immersive system bars, keep screen on) and in `WindowOptions` for iOS's other windows; deferring the system edge gestures (`preferredScreenEdgesDeferringSystemGestures`)
 
 ### iOS hardening + Android/Linux Vulkan backend unification (2026-07-24)
 
