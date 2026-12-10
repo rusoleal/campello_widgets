@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.3] - unreleased
+
+### Changed
+- **campello_gpu 0.41.0** (was 0.40.1). Brings:
+  - **Vulkan without dynamic rendering (most Android GPUs) reuses framebuffers.** Every offscreen pass (layers, blurs, fragment programs) created a `VkFramebuffer`; with imageless framebuffers one is cached per kind of pass. On a Galaxy Tab S7 FE (Adreno 618), `vkCreateFramebuffer` was half of the raster thread drawing campello_fui's demo; now 3%, and the thread's CPU went from about 100% to 76%.
+  - 0.40.2–0.40.5: iOS no longer dies at device creation or at the first buffer upload (macOS-only Metal calls); D3D12 texture copies start from the texture's real state; WebGPU `generateMipmaps()` fills cubes and arrays.
+
 ## [0.36.2] - 2026-12-10
 
 ### Fixed
