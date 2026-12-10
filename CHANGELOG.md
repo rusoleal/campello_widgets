@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-10
+
+### Added
+- **Full-screen apps on iOS** (`IOS_FULL_SCREEN_PROPOSAL.md`): `runApp(argc, argv, root, IosAppOptions)`. The options apply to the `runApp()` window; other windows keep the defaults, which are `runApp()`'s behaviour until now.
+  - `background`: what the window clears to (white before, and still by default), and the view's colour while it rotates.
+  - `edge_to_edge`: the tree gets the whole window, under the status bar, the rounded corners and the home indicator. The safe area stays `MediaQuery`'s padding, for `SafeArea`. Before, the tree was always laid out inside the safe area, with the background showing around it: a white strip under the content on devices with a home indicator.
+  - `status_bar_hidden` and `home_indicator_auto_hidden`, from the view controller (`prefersStatusBarHidden`, `prefersHomeIndicatorAutoHidden`).
+  - `keep_display_awake`: the screen never dims or locks while the app is in front.
+  - Checked in the iPad Simulator with campello_fui's viewer; iOS is compile-only in CI.
+
 ## [0.36.3] - 2026-12-10
 
 ### Changed
