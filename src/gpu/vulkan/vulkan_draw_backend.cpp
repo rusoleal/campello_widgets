@@ -1132,7 +1132,7 @@ std::shared_ptr<GPU::Buffer> VulkanDrawBackend::UniformBufferPool::acquire(
         // already had a combined memory type and so never hit this path.
         buffers.push_back(device.createBuffer(size,
             static_cast<GPU::BufferUsage>(
-                static_cast<int>(GPU::BufferUsage::vertex) |
+                static_cast<int>(usage_) |
                 static_cast<int>(GPU::BufferUsage::copyDst) |
                 static_cast<int>(GPU::BufferUsage::mapWrite)),
             const_cast<void*>(data)));
@@ -1144,7 +1144,7 @@ std::shared_ptr<GPU::Buffer> VulkanDrawBackend::UniformBufferPool::acquire(
     {
         buffers[idx] = device.createBuffer(std::max<uint64_t>(size, 2 * buffers[idx]->getLength()),
             static_cast<GPU::BufferUsage>(
-                static_cast<int>(GPU::BufferUsage::vertex) |
+                static_cast<int>(usage_) |
                 static_cast<int>(GPU::BufferUsage::copyDst) |
                 static_cast<int>(GPU::BufferUsage::mapWrite)));
         buffers[idx]->upload(0, size, const_cast<void*>(data));
@@ -1196,6 +1196,53 @@ void VulkanDrawBackend::IndexBufferPool::beginFrame() noexcept
 {
     current_generation_ = (current_generation_ + 1) % kGenerations;
     next_index_[current_generation_] = 0;
+}
+
+std::shared_ptr<GPU::Texture> VulkanDrawBackend::OffscreenTexturePool::acquire(
+    GPU::Device& device, uint32_t width, uint32_t height,
+    GPU::PixelFormat format, GPU::TextureUsage usage)
+{
+    const Key key{width, height, static_cast<int>(usage)};
+    last_used_frame_[key] = current_frame_;
+
+    auto&   textures = generations_[current_generation_][key];
+    size_t& idx      = next_index_[current_generation_][key];
+
+    if (idx >= textures.size())
+    {
+        auto tex = device.createTexture(GPU::TextureType::tt2d, format, width, height, 1, 1, 1, usage);
+        if (!tex) return nullptr;
+        ++created_;
+        textures.push_back(std::move(tex));
+    }
+    return textures[idx++];
+}
+
+void VulkanDrawBackend::OffscreenTexturePool::beginFrame() noexcept
+{
+    current_generation_ = (current_generation_ + 1) % kGenerations;
+    next_index_[current_generation_].clear();
+}
+
+void VulkanDrawBackend::OffscreenTexturePool::evictStale(uint64_t current_frame)
+{
+    current_frame_ = current_frame;
+    for (auto it = last_used_frame_.begin(); it != last_used_frame_.end(); )
+    {
+        if (current_frame - it->second > kMaxAgeFrames)
+        {
+            // Unused for kMaxAgeFrames > kGenerations frames: the GPU is long
+            // done with every texture of this key.
+            const Key key = it->first;
+            for (auto& gen : generations_) gen.erase(key);
+            for (auto& idx : next_index_)  idx.erase(key);
+            it = last_used_frame_.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2486,37 +2533,17 @@ std::shared_ptr<GPU::Texture> VulkanDrawBackend::blurTexture(
         static_cast<int>(GPU::TextureUsage::renderTarget) |
         static_cast<int>(GPU::TextureUsage::textureBinding));
 
-    if (!blur_h_tex_ || blur_tex_w_ != tw || blur_tex_h_ != th)
-    {
-        // blur_h_tex_/blur_v_tex_ are reused across calls within a frame
-        // purely as a size-match fast path (skip reallocating when
-        // consecutive shadows/blurs happen to be the same size) — but nothing
-        // about that reuse is safe to treat as "this texture is done with"
-        // the moment a *different*-sized call comes along. Every draw this
-        // frame shares one command buffer submitted once at frame end, so
-        // an earlier call's composite draw (referencing the texture we're
-        // about to overwrite here) is still unsubmitted, not just "still
-        // rendering" — reassigning shared_ptr members straight to fresh
-        // textures would drop the last reference and run ~Texture()
-        // (vkDestroyImage, synchronous, no GPU-fence wait) on a resource an
-        // already-recorded-but-not-yet-submitted draw still points to.
-        // Moving the old ones into frame_textures_ first keeps them alive
-        // exactly as long as any other per-frame offscreen resource.
-        if (blur_h_tex_) frame_textures_.push_back(std::move(blur_h_tex_));
-        if (blur_v_tex_) frame_textures_.push_back(std::move(blur_v_tex_));
+    // Both passes' targets from the pool: each call its own pair this
+    // frame (an earlier call's composite may still read its pair when the
+    // command buffer runs), reused frames later without reallocating.
+    auto blur_h = offscreen_texture_pool_.acquire(*device_, tw, th, pixel_format_, blurUsage);
+    auto blur_v = offscreen_texture_pool_.acquire(*device_, tw, th, pixel_format_, blurUsage);
+    if (!blur_h || !blur_v) return nullptr;
 
-        blur_h_tex_ = device_->createTexture(GPU::TextureType::tt2d, pixel_format_,
-                                              tw, th, 1, 1, 1, blurUsage);
-        blur_v_tex_ = device_->createTexture(GPU::TextureType::tt2d, pixel_format_,
-                                              tw, th, 1, 1, 1, blurUsage);
-        blur_tex_w_ = tw;
-        blur_tex_h_ = th;
-    }
+    runBlurPass(source, blur_h, sigma_x, /*horizontal=*/true,  encoder);
+    runBlurPass(blur_h, blur_v, sigma_y, /*horizontal=*/false, encoder);
 
-    runBlurPass(source,      blur_h_tex_, sigma_x, /*horizontal=*/true,  encoder);
-    runBlurPass(blur_h_tex_, blur_v_tex_, sigma_y, /*horizontal=*/false, encoder);
-
-    return blur_v_tex_;
+    return blur_v;
 }
 
 // ---------------------------------------------------------------------------
@@ -2665,18 +2692,15 @@ bool VulkanDrawBackend::runFragmentProgram(
     std::vector<GPU::BindGroupEntryDescriptor> entries;
     if (binary->builtins.used())
     {
-        auto buf = device_->createBuffer(sizeof(FragmentBuiltins), GPU::BufferUsage::uniform,
-                                         const_cast<FragmentBuiltins*>(&builtins));
+        auto buf = fragment_uniform_pool_.acquire(*device_, sizeof(FragmentBuiltins), &builtins);
         if (!buf) return false;
-        frame_buffers_.push_back(buf);
         entries.push_back({binary->builtins.slot, GPU::BufferBinding{buf, 0, sizeof(FragmentBuiltins)}});
     }
     if (binary->uniforms.used() && binary->uniform_bytes > 0)
     {
         std::vector<uint8_t> bytes = shader.packUniforms(*binary);
-        auto buf = device_->createBuffer(bytes.size(), GPU::BufferUsage::uniform, bytes.data());
+        auto buf = fragment_uniform_pool_.acquire(*device_, bytes.size(), bytes.data());
         if (!buf) return false;
-        frame_buffers_.push_back(buf);
         entries.push_back({binary->uniforms.slot, GPU::BufferBinding{buf, 0, bytes.size()}});
     }
     if (binary->sampler.used())
@@ -2772,12 +2796,22 @@ void VulkanDrawBackend::drawBackdropFilter(
 std::shared_ptr<GPU::Texture> VulkanDrawBackend::createOffscreenTexture(
     uint32_t width, uint32_t height)
 {
-    // copySrc/copyDst included so a RenderDrawSurface-style caller (which
-    // relies on this method for its dedicated texture too — Vulkan never
-    // pools, see createDedicatedOffscreenTexture()'s doc comment) can blit
-    // a previous texture's content into this one on resize (see
+    return offscreen_texture_pool_.acquire(*device_, width, height, pixel_format_,
+        static_cast<GPU::TextureUsage>(
+            static_cast<int>(GPU::TextureUsage::renderTarget) |
+            static_cast<int>(GPU::TextureUsage::textureBinding) |
+            static_cast<int>(GPU::TextureUsage::copySrc)));
+}
+
+std::shared_ptr<GPU::Texture> VulkanDrawBackend::createDedicatedOffscreenTexture(
+    uint32_t width, uint32_t height)
+{
+    // Not pooled: its caller keeps it (and relies on its content) across
+    // frames — see IDrawBackend::createDedicatedOffscreenTexture().
+    // copyDst too, so a RenderDrawSurface-style caller can blit a previous
+    // texture's content into this one on resize (see
     // Renderer::applyDrawSurfaceUpdate()'s blit_source path).
-    auto tex = device_->createTexture(
+    return device_->createTexture(
         GPU::TextureType::tt2d,
         pixel_format_,
         width, height, 1, 1, 1,
@@ -2786,9 +2820,6 @@ std::shared_ptr<GPU::Texture> VulkanDrawBackend::createOffscreenTexture(
             static_cast<int>(GPU::TextureUsage::textureBinding) |
             static_cast<int>(GPU::TextureUsage::copySrc) |
             static_cast<int>(GPU::TextureUsage::copyDst)));
-    if (tex)
-        frame_textures_.push_back(tex);
-    return tex;
 }
 
 std::shared_ptr<GPU::RenderPassEncoder> VulkanDrawBackend::beginOffscreenPass(
