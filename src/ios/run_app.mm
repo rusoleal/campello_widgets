@@ -58,6 +58,7 @@ namespace Widgets = ::systems::leal::campello_widgets;
 // ---------------------------------------------------------------------------
 namespace {
     Widgets::WidgetRef gRootWidget;
+    Widgets::IosAppOptions gOptions;  // runApp()'s, for the main window
 
     // Process-wide (Phase 17 M5): the widget tree, the main View that hosts
     // it and the GPU device outlive any one UIWindowScene. iPadOS can
@@ -243,6 +244,8 @@ namespace {
 - (Widgets::WindowMetrics)windowMetrics;
 - (void)detach;
 @property (nonatomic, copy) void (^onTraitsChanged)(void);
+/// What each frame clears to (white unless the window's options say).
+@property (nonatomic, assign) Widgets::Color background;
 @end
 
 // The ambient View while handling this view's input (Phase 17).
@@ -282,6 +285,7 @@ namespace {
     if (!(self = [super initWithFrame:frame device:device])) return nil;
     _nextPointerId  = 0;
     _backendPtr     = nullptr;
+    _background     = Widgets::Color::white();
     self.delegate   = self;
     _widgetsView    = widgetsView;
     _device         = std::move(gpuDevice);
@@ -413,7 +417,7 @@ namespace {
     _dispatcher->setRoot(root);
     if (!root || !_device) return;
 
-    const Widgets::Color   bgColor  = Widgets::Color::white();
+    const Widgets::Color   bgColor  = _background;
     const GPU::PixelFormat pixelFmt = GPU::PixelFormat::bgra8unorm;
     auto backendOwned = std::make_unique<Widgets::MetalDrawBackend>(_device, bgColor, pixelFmt);
     _backendPtr = backendOwned.get();
@@ -1237,7 +1241,12 @@ namespace {
                                               gpuDevice:_device];
     _metalView.colorPixelFormat         = MTLPixelFormatBGRA8Unorm;
     _metalView.depthStencilPixelFormat  = MTLPixelFormatInvalid;
-    _metalView.clearColor               = MTLClearColorMake(1.0, 1.0, 1.0, 1.0);
+    const Widgets::Color background     = self.appearance.background;
+    _metalView.background               = background;
+    _metalView.clearColor               = MTLClearColorMake(background.r, background.g, background.b, background.a);
+    // Also what shows for a moment while the window rotates or resizes.
+    self.view.backgroundColor = [UIColor colorWithRed:background.r green:background.g
+                                                 blue:background.b alpha:background.a];
     _metalView.autoresizingMask         =
         UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     __weak CampelloViewController* weakSelf = self;
@@ -1288,6 +1297,16 @@ namespace {
     [_metalView becomeFirstResponder];
 }
 
+- (BOOL)prefersStatusBarHidden
+{
+    return self.appearance.status_bar_hidden ? YES : [super prefersStatusBarHidden];
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden
+{
+    return self.appearance.home_indicator_auto_hidden ? YES : [super prefersHomeIndicatorAutoHidden];
+}
+
 - (void)viewSafeAreaInsetsDidChange
 {
     [super viewSafeAreaInsetsDidChange];
@@ -1310,6 +1329,13 @@ namespace {
     Widgets::Renderer* renderer = [_metalView renderer];
     if (!renderer) return;
 
+    // Edge to edge: the tree gets the whole window; the safe area stays
+    // MediaQuery's padding (windowMetrics) for SafeArea to use.
+    if (self.appearance.edge_to_edge)
+    {
+        renderer->setViewInsets(Widgets::EdgeInsets::zero());
+        return;
+    }
     // safeAreaInsets are already in logical points; no need to multiply by scale.
     UIEdgeInsets safeInsets = self.view.safeAreaInsets;
     Widgets::EdgeInsets insets;
@@ -1383,6 +1409,7 @@ void cwIOSAttachMain(CampelloUIWindow* window)
     }
     auto* controller = [[CampelloViewController alloc] initWithWidgetsView:gApp->view.get()
                                                                     device:gApp->device];
+    controller.appearance = gOptions;
     __weak CampelloViewController* weakController = controller;
     controller.onLoaded = ^(CampelloViewController* c) {
         mountTreeIfNeeded(c);
@@ -1444,6 +1471,7 @@ std::shared_ptr<GPU::Device> cwIOSDevice()
     gApp->ticker = std::make_unique<Widgets::TickerScheduler>();
     Widgets::TickerScheduler::setActive(gApp->ticker.get());
     Widgets::ThreadChecker::instance().bindToCurrentThread();
+    if (gOptions.keep_display_awake) application.idleTimerDisabled = YES;
 
     // More windows (iPadOS scenes, external displays), when the app runs
     // with the UIScene lifecycle (UIApplicationSceneManifest in Info.plist).
@@ -1501,7 +1529,13 @@ namespace systems::leal::campello_widgets
 
 int runApp(int argc, char** argv, WidgetRef root_widget)
 {
+    return runApp(argc, argv, std::move(root_widget), IosAppOptions{});
+}
+
+int runApp(int argc, char** argv, WidgetRef root_widget, const IosAppOptions& options)
+{
     gRootWidget = std::move(root_widget);
+    gOptions    = options;
 
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil,

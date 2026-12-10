@@ -5,6 +5,7 @@
 
 #import <UIKit/UIKit.h>
 
+#include <campello_widgets/ios/run_app.hpp>
 #include <campello_widgets/ui/platform_windowing.hpp>
 
 #include <memory>
@@ -23,6 +24,9 @@ namespace systems::leal::campello_widgets { class View; class RenderBox; class R
 @interface CampelloViewController : UIViewController
 - (instancetype)initWithWidgetsView:(systems::leal::campello_widgets::View*)view
                              device:(std::shared_ptr<systems::leal::campello_gpu::Device>)device;
+/// How this window draws and the chrome it shows: runApp()'s options for
+/// the main window, the defaults for the others. Set before it loads.
+@property (nonatomic, assign) systems::leal::campello_widgets::IosAppOptions appearance;
 /// Runs once the view is loaded (sized), before anything is drawn.
 @property (nonatomic, copy) void (^onLoaded)(CampelloViewController* controller);
 /// Size, safe area or traits (e.g. dark mode) changed.

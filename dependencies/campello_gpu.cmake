@@ -12,7 +12,7 @@ include(FetchContent)
 FetchContent_Declare(
     campello_gpu
     GIT_REPOSITORY https://github.com/rusoleal/campello_gpu.git
-    GIT_TAG        v0.40.3
+    GIT_TAG        v0.41.0
 )
 
 if(NOT campello_gpu_POPULATED)
