@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.2] - unreleased
+
+### Fixed
+- **Effects no longer allocate GPU memory every frame on Vulkan (Android, Linux).** Every filtered `saveLayer`, fragment-program pass and mask blur asked for a new texture, and the backend created and later freed a `VkImage` and its memory each time. On a Galaxy Tab S7 FE (Adreno 618), a screen-sized layer through four shader passes plus a few glowing shapes spent 85% of the raster thread in the kernel: 18 fps. Now 60 fps.
+  - `VulkanDrawBackend` has an offscreen texture pool, Metal's ported. Textures are kept per size and usage, and one used in a frame is handed out again four frames later. Sizes unused for 120 frames are dropped.
+  - `blurTexture()`'s two targets come from the pool. Before, it reallocated them whenever the size changed, which with glows of different sizes was every call.
+  - Fragment programs' builtins and uniforms come from a buffer ring, as vertex data already did, instead of two new buffers a pass.
+  - `createDedicatedOffscreenTexture()` is now Vulkan's own: textures kept across frames (draw surfaces, video) are never pooled. It used to fall back to `createOffscreenTexture()`.
+  - Tests: `VulkanOffscreenPool.*` (Linux on lavapipe, Android).
+
 ## [0.36.1] - 2026-12-09
 
 ### Fixed

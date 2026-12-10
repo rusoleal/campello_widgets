@@ -4,6 +4,8 @@
 #include <campello_widgets/ui/color.hpp>
 #include <campello_widgets/ui/paint.hpp>
 #include <campello_gpu/constants/pixel_format.hpp>
+#include <campello_gpu/constants/buffer_usage.hpp>
+#include <campello_gpu/constants/texture_usage.hpp>
 #include <campello_gpu/texture_view.hpp>
 #include <array>
 #include <map>
@@ -178,6 +180,9 @@ public:
         quad_vertex_pool_.beginFrame();
         vertices_vertex_pool_.beginFrame();
         vertices_index_pool_.beginFrame();
+        fragment_uniform_pool_.beginFrame();
+        offscreen_texture_pool_.beginFrame();
+        offscreen_texture_pool_.evictStale(++frame_counter_);
         setViewportSize(w, h);
     }
 
@@ -210,8 +215,18 @@ public:
 
     void setDevicePixelRatio(float dpr) noexcept override { dpr_ = dpr; }
 
+    // Pooled (offscreen_texture_pool_), as on Metal: good for the frame it
+    // was asked for. A texture kept across frames comes from
+    // createDedicatedOffscreenTexture().
     std::shared_ptr<campello_gpu::Texture> createOffscreenTexture(
         uint32_t width, uint32_t height) override;
+
+    std::shared_ptr<campello_gpu::Texture> createDedicatedOffscreenTexture(
+        uint32_t width, uint32_t height) override;
+
+    // For tests: textures the offscreen pool has created since the backend
+    // began. Flat across frames once a scene's effects have settled.
+    uint64_t offscreenTexturesCreated() const noexcept { return offscreen_texture_pool_.created(); }
 
     std::shared_ptr<campello_gpu::Device> gpuDevice() const noexcept override { return device_; }
 
@@ -310,6 +325,11 @@ public:
     class UniformBufferPool
     {
     public:
+        // `usage`: what the buffers are bound as, besides copyDst|mapWrite
+        // (vertex for per-draw geometry, uniform for fragment programs).
+        explicit UniformBufferPool(campello_gpu::BufferUsage usage = campello_gpu::BufferUsage::vertex) noexcept
+            : usage_(usage) {}
+
         std::shared_ptr<campello_gpu::Buffer> acquire(
             campello_gpu::Device& device, uint64_t size, const void* data);
 
@@ -318,9 +338,62 @@ public:
 
     private:
         static constexpr size_t kGenerations = 4;
+        campello_gpu::BufferUsage                                                     usage_;
         std::array<std::vector<std::shared_ptr<campello_gpu::Buffer>>, kGenerations> generations_;
         std::array<size_t, kGenerations>                                              next_index_{};
         size_t                                                                        current_generation_ = 0;
+    };
+
+    // ------------------------------------------------------------------
+    // OffscreenTexturePool — Metal's (metal_draw_backend.hpp), ported.
+    // Every saveLayer with a filter, every fragment-program pass and every
+    // mask blur asked createOffscreenTexture() for a fresh VkImage +
+    // vkAllocateMemory, and freed it frames later. On Adreno the kernel
+    // then zeroes and maps the pages each time: measured on a Galaxy Tab
+    // S7 FE, a screen-sized filtered layer and a few glowing shapes spent
+    // 85% of the raster thread in the kernel (18 fps; 60 without them).
+    // Textures are kept per (size, usage) and handed out round-robin over
+    // kGenerations frames, the same safety margin as the buffer pools
+    // above (setViewport()'s retention reasoning): a texture used in frame
+    // G is only handed out again in frame G + kGenerations. Within a
+    // frame each acquire() gets its own texture. A size unused for
+    // kMaxAgeFrames is dropped (window resizes, effects that went away).
+    // ------------------------------------------------------------------
+    class OffscreenTexturePool
+    {
+    public:
+        std::shared_ptr<campello_gpu::Texture> acquire(
+            campello_gpu::Device& device, uint32_t width, uint32_t height,
+            campello_gpu::PixelFormat format, campello_gpu::TextureUsage usage);
+        void beginFrame() noexcept;
+        void evictStale(uint64_t current_frame);
+        uint64_t created() const noexcept { return created_; }
+
+    private:
+        struct Key
+        {
+            uint32_t width  = 0;
+            uint32_t height = 0;
+            int      usage  = 0;
+            bool operator==(const Key&) const noexcept = default;
+        };
+        struct KeyHash
+        {
+            size_t operator()(const Key& k) const noexcept
+            {
+                return (static_cast<size_t>(k.width) << 40) ^ (static_cast<size_t>(k.height) << 8) ^
+                       static_cast<size_t>(k.usage);
+            }
+        };
+        static constexpr size_t   kGenerations  = 4;
+        static constexpr uint64_t kMaxAgeFrames = 120;
+
+        std::array<std::unordered_map<Key, std::vector<std::shared_ptr<campello_gpu::Texture>>, KeyHash>, kGenerations> generations_;
+        std::array<std::unordered_map<Key, size_t, KeyHash>, kGenerations>                                              next_index_;
+        std::unordered_map<Key, uint64_t, KeyHash>                                                                      last_used_frame_;
+        size_t   current_generation_ = 0;
+        uint64_t current_frame_      = 0;
+        uint64_t created_            = 0;
     };
 
     // Same ring-pool shape as UniformBufferPool, but the underlying VkBuffer
@@ -487,10 +560,6 @@ private:
     std::shared_ptr<campello_gpu::RenderPipeline>  shader_mask_pipeline_;
     std::shared_ptr<campello_gpu::RenderPipeline>  blur_pipeline_;
     // Intermediate textures for the two-pass Gaussian blur.
-    std::shared_ptr<campello_gpu::Texture>         blur_h_tex_;
-    std::shared_ptr<campello_gpu::Texture>         blur_v_tex_;
-    uint32_t                                        blur_tex_w_ = 0;
-    uint32_t                                        blur_tex_h_ = 0;
     // Apps' fragment programs (FragmentProgram), by program id: SPIR-V
     // (WGSL on the web), a bind group layout from slangc's reflection, and
     // the pipeline for pixel_format_, built on first use (a failure too).
@@ -531,6 +600,11 @@ private:
     // the index buffer needs its own pool class, not just its own instance.
     UniformBufferPool vertices_vertex_pool_;
     IndexBufferPool    vertices_index_pool_;
+    // Fragment programs' builtins and uniforms (runFragmentShader()), which
+    // created two buffers per pass.
+    UniformBufferPool  fragment_uniform_pool_{campello_gpu::BufferUsage::uniform};
+    OffscreenTexturePool offscreen_texture_pool_;
+    uint64_t           frame_counter_ = 0;
     // Per-frame resources for the frame currently being recorded.
     std::vector<std::shared_ptr<campello_gpu::Buffer>>      frame_buffers_;
     std::vector<std::shared_ptr<campello_gpu::Texture>>     frame_textures_;
