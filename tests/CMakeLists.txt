@@ -137,6 +137,10 @@ if(BUILD_INTEGRATION_TESTS)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         list(FILTER PLATFORM_TEST_SOURCES EXCLUDE REGEX ".*/platform/test_(embedded_app|linux_platform_menu)\\.cpp$")
     endif()
+    # <windows.h> defines `near` and `far` (and more) for every file after it
+    # in a unity batch: the Windows displays test compiles on its own.
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/platform/test_displays_win.cpp
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
     if(PLATFORM_TEST_SOURCES)
         add_executable(campello_widgets_integration_tests ${PLATFORM_TEST_SOURCES})

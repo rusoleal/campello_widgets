@@ -15,12 +15,16 @@
 #include "bloom_down_wgsl.h"
 #define CAMPELLO_bloom_down_HAS_WGSL 1
 #endif
+#if __has_include("bloom_down_dxil.h")
+#include "bloom_down_dxil.h"
+#define CAMPELLO_bloom_down_HAS_DXIL 1
+#endif
 
 namespace bloom_down_program
 {
 inline const systems::leal::campello_widgets::FragmentProgramDesc& desc()
 {
-    static const systems::leal::campello_widgets::FragmentProgramDesc d = [] {
+    static const systems::leal::campello_widgets::FragmentProgramDesc program = [] {
         systems::leal::campello_widgets::FragmentProgramDesc d;
         d.name = "bloom_down";
 #ifdef CAMPELLO_bloom_down_HAS_METAL
@@ -32,8 +36,11 @@ inline const systems::leal::campello_widgets::FragmentProgramDesc& desc()
 #ifdef CAMPELLO_bloom_down_HAS_WGSL
         bloom_down_program_detail::add_wgsl(d);
 #endif
+#ifdef CAMPELLO_bloom_down_HAS_DXIL
+        bloom_down_program_detail::add_dxil(d);
+#endif
         return d;
     }();
-    return d;
+    return program;
 }
 }

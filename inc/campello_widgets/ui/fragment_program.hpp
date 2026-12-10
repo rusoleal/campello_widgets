@@ -50,6 +50,10 @@ namespace systems::leal::campello_widgets
         FragmentTarget      target = FragmentTarget::metalMacOS;
         const std::uint8_t* data   = nullptr;  ///< static storage (the generated header)
         std::size_t         size   = 0;        ///< bytes (WGSL: without the terminating NUL)
+        /// DXIL only: a blob holds one stage, so `data` is the pixel stage
+        /// and these are the vertex stage's. Empty for every other target.
+        const std::uint8_t* vertex_data = nullptr;
+        std::size_t         vertex_size = 0;
 
         /// The uniform block's size in bytes, and each uniform float's byte
         /// offset in it, in declaration order (the layout differs per backend).

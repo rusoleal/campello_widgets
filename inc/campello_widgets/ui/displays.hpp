@@ -43,7 +43,7 @@ namespace systems::leal::campello_widgets
      *
      * Use the ids with WindowOptions::display and
      * PlatformWindow::setFullScreen() to put a window on a display.
-     * Implemented on macOS; other platforms return an empty list for now
+     * Implemented on macOS and Windows; other platforms return an empty list for now
      * (see FULLSCREEN_DISPLAYS_PROPOSAL.md).
      */
     class Displays

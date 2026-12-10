@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.2] - 2026-12-10
+
+### Fixed
+- **Effects no longer allocate GPU memory every frame on Vulkan (Android, Linux).** Every filtered `saveLayer`, fragment-program pass and mask blur asked for a new texture, and the backend created and later freed a `VkImage` and its memory each time. On a Galaxy Tab S7 FE (Adreno 618), a screen-sized layer through four shader passes plus a few glowing shapes spent 85% of the raster thread in the kernel: 18 fps. Now 60 fps.
+  - `VulkanDrawBackend` has an offscreen texture pool, Metal's ported. Textures are kept per size and usage, and one used in a frame is handed out again four frames later. Sizes unused for 120 frames are dropped.
+  - `blurTexture()`'s two targets come from the pool. Before, it reallocated them whenever the size changed, which with glows of different sizes was every call.
+  - Fragment programs' builtins and uniforms come from a buffer ring, as vertex data already did, instead of two new buffers a pass.
+  - `createDedicatedOffscreenTexture()` is now Vulkan's own: textures kept across frames (draw surfaces, video) are never pooled. It used to fall back to `createOffscreenTexture()`.
+  - Tests: `VulkanOffscreenPool.*` (Linux on lavapipe, Android).
+
+## [0.36.1] - 2026-12-09
+
+### Fixed
+- **Committed fragment-program headers no longer change when another host builds them** (`campello_widgets_add_fragment_program()` with `OUTPUT_DIR` in the source tree):
+  - WGSL is embedded with LF line ends on every host. slangc writes CRLF on Windows.
+  - SPIR-V and WGSL headers are written to `OUTPUT_DIR` only on hosts with the new `CAMPELLO_WIDGETS_COMMIT_PORTABLE_HEADERS` option, on by default on Apple hosts. Other hosts write theirs to the build tree, which comes first on the include path, so their builds still use what they compiled. slangc numbers SPIR-V ids differently on Windows and macOS (the same program), so a Windows build rewrote every committed SPIR-V header.
+  - Metal (Apple hosts) and DXIL (Windows hosts) are written to `OUTPUT_DIR` as before.
+
+## [0.36.0] - 2026-12-08
+
+### Added
+- **`setAndroidJavaVM()` is public** (`campello_widgets/android/java_vm.hpp`): for apps that run campello_widgets on Android without `runApp()`, such as a JNI library loaded by `app_process`, which must hand over the Java VM before any text is drawn. It was only in a private header, so campello_fui's parity harness declared it itself.
+
+## [0.35.0] - 2026-12-08
+
+### Added
+- **Fragment programs on Direct3D 12**, so `ImageFilter::shader()` / `compose()`, `ImageFilter::bloom()` and FragmentShader paints now run on every backend (`USER_SHADERS_PROPOSAL.md` step 4). `campello_widgets_add_fragment_program()` also emits DXIL on a Windows host: Slang writes HLSL for each entry point and the Windows SDK's `dxc` compiles them (`vs_6_0` and `ps_6_0`), into a new `<NAME>_dxil.h` header (`CAMPELLO_WIDGETS_DXC` overrides where dxc is found; without it, the committed header stays). A DXIL `FragmentProgramBinary` carries both stages (`vertex_data` / `vertex_size`, new). The bloom programs' DXIL headers are committed. Tests: `FragmentProgram.*` on D3D12.
+- **Displays and full-screen windows on Windows** (`FULLSCREEN_DISPLAYS_PROPOSAL.md`):
+  - `Displays::all()` lists the monitors, the primary first, with ids from each monitor's EDID (`"win:<vendor>-<product>-<serial>"`, or the connector when there's no serial), names (`QueryDisplayConfig`), per-monitor scale, work area and refresh rate. Subscribers hear about connections, resolution, scale and task-bar changes, once per burst.
+  - `WindowOptions::display` opens a window on a chosen display; `full_screen` and `PlatformWindow::setFullScreen()` make it a borderless, topmost window over the whole monitor, task bar included (not DXGI's exclusive mode), and restore its style and placement after. `displayId()` and `on_display_changed` follow the window between monitors.
+  - `keep_display_awake` keeps the display on while the window shows (`SetThreadExecutionState`), and `SystemMouseCursor::none` hides the pointer over a window.
+  - `createWin32PlatformWindowing(device)` (`windows/platform_windowing.hpp`): native windows without `runApp()`, as `createMacPlatformWindowing()` on macOS.
+  - Tests: `WinDisplays.*`.
+- **`gpuDevice()` on Direct3D 12**: apps that draw with the GPU themselves (3D models in a custom paint) got no device there.
+
+### Fixed
+- **Direct3D 12 text matches the other platforms**:
+  - Colours: the glyph texture was created in the target's format (BGRA offscreen) but filled with RGBA bytes, so red and blue text swapped. Gradients and other uploaded textures had the same mix-up.
+  - Registered fonts draw through DirectWrite, unhinted at exact sub-pixel advances, with the pen and baseline where Metal puts them. GDI rounded every glyph to a whole pixel, so lines ran longer or shorter.
+  - Synthetic bold grows the outline by its full width: the dilation gave the next pixel a third of what an edge grown by that much covers.
+- **Paths with holes on Direct3D 12**: `Path::FillType` (even-odd and non-zero windings, `drawDRRect`'s ring) is drawn by stencil-then-cover at 4x MSAA, as on Metal and Vulkan. D3D12 filled the holes. Test: `BlurPlatform.DRRectHasAHoleBlurredOrNot`.
+- The generated `<NAME>_program.h` headers no longer shadow a variable (MSVC's C4456 under `/W4`, an error with `/WX`).
+- `.slang` sources are checked out with LF everywhere (`.gitattributes`): on Windows with `core.autocrlf`, CRLF sources changed the committed SPIR-V and WGSL headers when they were regenerated.
+- Direct3D 12's built-in shaders (`dx12_widgets.h`) regenerated from their HLSL sources: the committed copy was older than the textured-quad shader's brightness change.
+
 ## [0.34.0] - 2026-12-07
 
 ### Added

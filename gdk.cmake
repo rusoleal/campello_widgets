@@ -69,8 +69,12 @@ list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/gpu/(vulkan|metal)/.*
 #   - video_player_controller.cpp: src/ui/render_video_player.cpp (always
 #     compiled) calls into VideoPlayerController, so omitting it would be an
 #     undefined-symbol link error.
+#   - dwrite_text.cpp: registered fonts in d3d_draw_backend.cpp.
+#   - displays.cpp: Displays (src/ui/displays.cpp expects it on Windows).
 list(APPEND CAMPELLO_WIDGETS_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/d3d_draw_backend.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/dwrite_text.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/displays.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/clipboard.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/http_client.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/platform_menu_delegate.cpp"
@@ -127,6 +131,7 @@ target_link_libraries(campello_widgets
         mfplat
         mfreadwrite
         mfuuid
+        shcore      # GetDpiForMonitor (Displays)
 )
 
 target_compile_options(campello_widgets PRIVATE /W4)

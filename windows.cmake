@@ -49,6 +49,7 @@ target_link_libraries(campello_widgets
         mfuuid
         ole32
         propsys
+        shcore      # GetDpiForMonitor (Displays)
 )
 
 target_compile_options(campello_widgets PRIVATE /W4)
