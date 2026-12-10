@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.36.3] - unreleased
+## [0.36.3] - 2026-12-10
 
 ### Changed
 - **campello_gpu 0.41.0** (was 0.40.1). Brings:
