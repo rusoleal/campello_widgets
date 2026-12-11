@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `OFFSCREEN_PREPASS_PROPOSAL.md`: render the offscreen work of blurred shapes, shadows, layers and masks before the main pass instead of restarting it, for tile-based GPUs (proposal only, measured on an iPad).
+
 ## [0.38.0] - 2026-12-10
 
 ### Added
