@@ -1,3 +1,10 @@
+// SurfaceControl is Android 29+ (crop and buffer transform 31+) and the
+// library builds for older devices: its functions are weak references
+// (__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__, android.cmake), null where the
+// device lacks them, and the layer is used only on Android 31+ (inkEnsure),
+// so every call below is guarded by that one check.
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+
 #include <campello_widgets/ui/ink_overlay.hpp>
 
 #include <campello_gpu/command_buffer.hpp>
@@ -302,7 +309,7 @@ namespace systems::leal::campello_widgets
         bool inkEnsure()
         {
             InkOverlayState& s = inkState();
-            if (!s.window || s.failed || android_get_device_api_level() < 29) return false;
+            if (!s.window || s.failed || android_get_device_api_level() < 31) return false;
             const int32_t w = ANativeWindow_getWidth(s.window);
             const int32_t h = ANativeWindow_getHeight(s.window);
             if (w <= 0 || h <= 0) return false;
