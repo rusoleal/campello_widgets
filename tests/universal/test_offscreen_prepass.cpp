@@ -167,6 +167,45 @@ TEST(OffscreenPrepass, GlowsSharingAnAtlasDontBleedIntoEachOther)
     }
 }
 
+// A glow its transform shrinks is drawn and blurred at its size on screen,
+// not at the full pixel ratio: it comes out as the same glow drawn at that
+// size (a blur sigma is in pixels at the pixel ratio, so half of it).
+TEST(OffscreenPrepass, AShrunkGlowLooksLikeOneDrawnAtItsSize)
+{
+    auto glows = [](float scale) {
+        return [scale](cw::Canvas& canvas, cw::Size) {
+            cw::Paint glow = cw::Paint::filled(cw::Color{1, 0, 0, 1});
+            glow.mask_blur_sigma = 6.0f * scale;
+            for (int i = 0; i < 4; ++i)
+                canvas.drawRRect(cw::RRect::fromRectAndRadius(
+                    cw::Rect::fromLTWH(scale * (40.0f + 100.0f * static_cast<float>(i)), 40.0f * scale,
+                                       60.0f * scale, 60.0f * scale), 8.0f * scale), glow);
+        };
+    };
+    cwt::WidgetTester shrunk_tester({240.0f, 120.0f});
+    shrunk_tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([&](cw::Canvas& canvas, cw::Size size) {
+        canvas.save();
+        canvas.scale(0.5f, 0.5f);
+        glows(1.0f)(canvas, size);
+        canvas.restore();
+    })));
+    auto shrunk = shrunk_tester.renderToImage(cw::Color::black());
+    if (!shrunk) GTEST_SKIP() << "no GPU device or draw backend";
+    cwt::WidgetTester sized_tester({240.0f, 120.0f});
+    sized_tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>(glows(0.5f))));
+    auto sized = sized_tester.renderToImage(cw::Color::black());
+    ASSERT_TRUE(sized);
+
+    EXPECT_GT(red(*shrunk, 35, 35), 150);  // the first glow, at half size
+    EXPECT_GT(red(*shrunk, 18, 35), 5);    // blurred
+    EXPECT_LT(red(*shrunk, 18, 35), red(*shrunk, 35, 35));
+    int worst = 0;
+    for (uint32_t y = 0; y < shrunk->height; ++y)
+        for (uint32_t x = 0; x < shrunk->width; ++x)
+            worst = std::max(worst, std::abs(red(*shrunk, int(x), int(y)) - red(*sized, int(x), int(y))));
+    EXPECT_LE(worst, 2);
+}
+
 // Glows in a layer drawn at another scale than the pixel ratio's (the
 // layer is shrunk) share the layer walk's atlas: drawn, in their cells.
 TEST(OffscreenPrepass, GlowsInAShrunkLayerAreDrawn)

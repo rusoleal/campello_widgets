@@ -1,6 +1,6 @@
 # Proposal: offscreen work before the main pass (no main-pass restarts)
 
-Status: **steps 1, 2, 3 (layers, shader masks, rounded clips), 5 and 6
+Status: **steps 1, 2, 3 (layers, shader masks, rounded clips), 5, 6 and 7
 implemented** (branch `feature/offscreen-prepass`), step 4 proposed. Every backend (the change is in the shared
 `Renderer`); the gain is on tile-based GPUs (iOS, Android).
 
@@ -93,8 +93,18 @@ With step 3 the frame takes about 15.7 ms of GPU time on the iPad
 (`CommandBuffer::getGPUExecutionTime()`, a cool device; up to ~22 ms warm).
 Switching parts of the glows off in turn: the blur passes cost ~1.1 ms, the
 composites ~0.4 ms, the shapes next to nothing; all the glow work ~1.5 ms.
-The rest is the show itself and campello_fui's look, which is where any
-further gain for this show has to come from.
+The rest is the show itself and campello_fui's look.
+
+**The same show without its look** played at 40–45 fps where the look's
+version played at 60: its glows were no longer inside the look's layer,
+which is drawn at its scale on screen, and the show is fitted to the iPad
+smaller than it was designed. A glow or box shadow was drawn and blurred at
+the full pixel ratio whatever its transform's scale, several times the
+pixels it shows. Step 7 draws them at their scale on screen: the show
+without its look plays at 60, as with it (warm iPad, two runs each).
+Tried and dropped on the way: drawing the whole frame into a texture of
+its own and that into the drawable in one pass (on the theory that the GPU
+waited for the drawable): 3–5 fps slower either way.
 
 The show draws inside a layer (campello_fui's look), so its glows restarted
 the layer's full-screen pass, not the frame's: step 2 prepares every
@@ -193,6 +203,11 @@ inside a layer, 1.
    pool reuses them; a shape too big for 4096x4096, a cached one (`keep`),
    or a backend without `blurRegions()` blurs on its own as before.
    Later: precomputed weights with bilinear tap pairs (half the taps).
+7. **Glows and shadows at their scale on screen** (done): a blurred shape
+   or box shadow whose transform shrinks it is drawn and blurred at that
+   scale, its sigma scaled with it (sigma is in pixels at the pixel ratio),
+   never above the pixel ratio: it comes out as the same glow drawn at that
+   size, and costs what that one costs. As a layer already did.
 
 ## Not in this proposal
 

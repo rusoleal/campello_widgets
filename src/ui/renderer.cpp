@@ -1693,6 +1693,20 @@ namespace systems::leal::campello_widgets
         }
     }
 
+    namespace
+    {
+        // The fraction of `dpr` a shape drawn with `transform` (which carries
+        // the pixel ratio) covers on screen, at most 1: a shape the
+        // transform shrinks needs no more pixels than it shows.
+        float rasterScale(const Matrix4& transform, float dpr)
+        {
+            const auto& m = transform.data;
+            const float on_screen = std::max(std::hypot(m[0], m[4]), std::hypot(m[1], m[5]));
+            if (!std::isfinite(on_screen) || on_screen <= 0.0f || !(dpr > 0.0f)) return 1.0f;
+            return std::clamp(on_screen / dpr, 1.0f / 16.0f, 1.0f);
+        }
+    }
+
     void Renderer::applyBoxShadow(
         const DrawShadowCmd&                                cmd,
         std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
@@ -1777,7 +1791,11 @@ namespace systems::leal::campello_widgets
         // perceptually free once the blur itself is already wide enough to
         // dominate over the resolution loss.
         const float downsample    = (sigma >= 1.5f) ? 2.0f : 1.0f;
-        const float effective_dpr = dpr / downsample;
+        // At most at its scale on screen: a shape the transform shrinks
+        // (a show fitted to a smaller screen) is drawn and blurred at that
+        // size, its sigma with it; it looks the same once composited.
+        const float raster        = rasterScale(transform, dpr);
+        const float effective_dpr = dpr * raster / downsample;
 
         const uint32_t tw = static_cast<uint32_t>(std::ceil(padded_w * effective_dpr));
         const uint32_t th = static_cast<uint32_t>(std::ceil(padded_h * effective_dpr));
@@ -1805,7 +1823,7 @@ namespace systems::leal::campello_widgets
                 }
             };
             blur_jobs_->push_back(BlurJob{command_key, std::move(draw), dpr_scale,
-                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma / downsample,
+                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma * raster / downsample,
                 Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
             return;
         }
@@ -1867,7 +1885,7 @@ namespace systems::leal::campello_widgets
             // sigma-as-a-fraction-of-the-padded-region identical to the
             // non-downsampled path, so the result is the same blur, just
             // computed over fewer texels.
-            const float blur_sigma = sigma / downsample;
+            const float blur_sigma = sigma * raster / downsample;
             // Drawn stretched over the padded bounds: any size will do; kept
             // when a replay cache holds it.
             BlurOptions blur_options;
@@ -2137,7 +2155,11 @@ namespace systems::leal::campello_widgets
         const float padded_h = bounds.height + 2.0f * margin;
 
         const float downsample    = (sigma >= 1.5f) ? 2.0f : 1.0f;
-        const float effective_dpr = dpr / downsample;
+        // At most at its scale on screen: a shape the transform shrinks
+        // (a show fitted to a smaller screen) is drawn and blurred at that
+        // size, its sigma with it; it looks the same once composited.
+        const float raster        = rasterScale(transform, dpr);
+        const float effective_dpr = dpr * raster / downsample;
 
         const uint32_t tw = static_cast<uint32_t>(std::ceil(padded_w * effective_dpr));
         const uint32_t th = static_cast<uint32_t>(std::ceil(padded_h * effective_dpr));
@@ -2153,7 +2175,7 @@ namespace systems::leal::campello_widgets
             dpr_scale.data[5] = effective_dpr;
             blur_jobs_->push_back(BlurJob{command_key, draw_shape,
                 dpr_scale * Matrix4::translate({margin - bounds.x, margin - bounds.y, 0.0f}),
-                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma / downsample,
+                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma * raster / downsample,
                 Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
             return;
         }
@@ -2197,7 +2219,7 @@ namespace systems::leal::campello_widgets
 
             // See applyBoxShadow()'s identical comment for why sigma scales
             // down by the same factor as the texture resolution.
-            const float blur_sigma = sigma / downsample;
+            const float blur_sigma = sigma * raster / downsample;
             // Drawn stretched over the padded bounds: any size will do; kept
             // when a replay cache holds it.
             BlurOptions blur_options;

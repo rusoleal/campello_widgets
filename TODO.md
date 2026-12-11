@@ -2006,6 +2006,8 @@ and Android.**
   - [x] Step 6: one atlas for a walk's blurs (`blurRegions()` on every
         backend; 70 render passes a frame to 14, 58 fps steady).
   - [ ] Later: precomputed blur weights with bilinear tap pairs.
+  - [x] Step 7: glows and shadows drawn and blurred at their scale on
+        screen (the demo show without its look: 40–45 fps to 60).
 
 - [ ] **Fragment programs, next**: shader, compose and bloom kinds on
       `BackdropFilter` (blur and glass only today); a FragmentShader in
