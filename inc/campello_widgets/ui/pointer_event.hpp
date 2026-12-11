@@ -1,10 +1,72 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <campello_widgets/ui/offset.hpp>
 
 namespace systems::leal::campello_widgets
 {
+
+    /**
+     * @brief Runtime switches for how platform bridges read stylus/touch
+     * input. Main (UI) thread only.
+     *
+     * Both default to on. They exist so latency experiments can compare
+     * the variants on a device without rebuilding.
+     */
+    struct StylusInputOptions
+    {
+        /// Deliver every intermediate sample the hardware reported since the
+        /// last event as its own `move` event: iOS
+        /// `-[UIEvent coalescedTouchesForTouch:]` (Apple Pencil samples at
+        /// 240 Hz, the display refreshes at 60/120 Hz) and Android
+        /// `AMotionEvent_getHistorical*()`. Off: only the latest sample of
+        /// each batch is delivered (the behaviour before this option).
+        static inline bool coalesced_samples = true;
+
+        /// Attach the platform's predicted samples to move events (see
+        /// `PointerEvent::predicted`). iOS only
+        /// (`-[UIEvent predictedTouchesForTouch:]`); Android's NDK has no
+        /// motion predictor, so apps predict themselves there.
+        static inline bool predicted_samples = true;
+
+        /// Android: deliver pointer events as soon as they arrive instead of
+        /// once per frame (`View.requestUnbufferedDispatch`, API 30+). By
+        /// default Android batches motion events, resamples them about 5 ms
+        /// in the past and hands them over at the start of the next frame,
+        /// which for a native app usually means after its own frame was
+        /// already built: the newest sample is about one frame + 5 ms old
+        /// when painted. Unbuffered, the frame built at each vsync sees
+        /// samples a few ms old. Costs more main-thread wakeups (one per
+        /// hardware sample, ~240–480 Hz with a pen). Re-read on the next
+        /// input event, so it can be toggled at runtime. No effect on iOS,
+        /// which always delivers touches immediately.
+        static inline bool unbuffered_input = true;
+
+        /// iOS: draw a frame as soon as touches arrive instead of at the next
+        /// display-link tick. UIKit delivers touches once per refresh, and
+        /// whether that comes just before or just after the display link
+        /// varies from session to session; when it comes after, every sample
+        /// waits a whole refresh (measured on an iPad 7th gen: input → paint
+        /// 26 ms instead of 10 ms). With this on, a frame is drawn right after
+        /// each touch delivery (at most one per refresh), and while touches
+        /// are down the display-link frames are skipped. No effect on Android,
+        /// where unbuffered input already reaches each frame.
+        static inline bool draw_on_input = false;
+    };
+
+    /**
+     * @brief One input sample: a position with its pen properties and time.
+     * Used for `PointerEvent::predicted`.
+     */
+    struct PointerSample
+    {
+        Offset   position;                 ///< Same space as PointerEvent::position
+        float    pressure         = 0.0f;
+        float    tilt             = 0.0f;
+        float    tilt_orientation = 0.0f;
+        uint64_t timestamp_ns     = 0;     ///< steady_clock nanoseconds (see PointerEvent::timestamp_ns)
+    };
 
     /**
      * @brief The phase of a pointer contact event.
@@ -162,6 +224,27 @@ namespace systems::leal::campello_widgets
         /// last for the same positional-aggregate-init reason as
         /// timestamp_ms.
         ScrollPhase       scroll_phase   = ScrollPhase::none;
+
+        /// When the hardware sampled this event, in
+        /// `std::chrono::steady_clock` nanoseconds (the same clock as
+        /// `FrameTimings` presentation times), or 0 when the platform
+        /// bridge doesn't report it. Unlike `timestamp_ms` this is the
+        /// sample's own time, not the time it was dispatched: for coalesced
+        /// samples it can be several milliseconds in the past. Used to
+        /// measure input-to-display latency.
+        uint64_t          timestamp_ns   = 0;
+
+        static constexpr std::size_t kMaxPredictedSamples = 8;
+
+        /// Samples the platform predicts the pointer will reach next, in
+        /// time order, valid only for the duration of the event's dispatch.
+        /// Set only on `move` events, and only on the last event of each
+        /// coalesced batch. They are **not** real input: draw them as a
+        /// temporary extension of a stroke and replace them on the next
+        /// event; never commit them. Gesture recognizers ignore them.
+        /// See `StylusInputOptions::predicted_samples`.
+        std::array<PointerSample, kMaxPredictedSamples> predicted{};
+        uint8_t           predicted_count = 0;
     };
 
 } // namespace systems::leal::campello_widgets

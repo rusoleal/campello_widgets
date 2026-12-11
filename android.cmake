@@ -10,6 +10,14 @@ list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/testing/.*")
 
 add_library(campello_widgets SHARED ${CAMPELLO_WIDGETS_SOURCES})
 
+# The ink overlay uses SurfaceControl (Android 29+, some of it 31+) as weak
+# symbols, checked at run time, so the library still builds for older
+# devices. The define must come before any NDK header: its own unit, out of
+# the unity build.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/android/ink_overlay.cpp" PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION ON
+    COMPILE_DEFINITIONS __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
+
 target_include_directories(campello_widgets
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>
@@ -30,6 +38,8 @@ target_link_libraries(campello_widgets
         android
         log
         mediandk
+        nativewindow  # AHardwareBuffer (InkOverlay)
+        sync          # present fence times (InkOverlay)
 )
 
 target_compile_options(campello_widgets PRIVATE -Wall -Wextra)

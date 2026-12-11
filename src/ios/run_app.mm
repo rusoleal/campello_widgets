@@ -13,6 +13,10 @@
 #import <campello_widgets/ui/text_input_manager.hpp>
 #import <campello_widgets/ui/thread_checker.hpp>
 
+#include <campello_widgets/ui/frame_timings.hpp>
+#include <algorithm>
+#include <atomic>
+#import <QuartzCore/QuartzCore.h>
 #include <chrono>
 
 #import <campello_gpu/device.hpp>
@@ -29,6 +33,18 @@
 
 #import <campello_widgets/ui/platform_windowing.hpp>
 #import "ios_window_internal.h"
+
+// UITouch.timestamp is seconds of system uptime, the same timebase as
+// CACurrentMediaTime(). Convert it to steady_clock nanoseconds (the clock
+// FrameTimings and PointerEvent::timestamp_ns use) by its age right now,
+// which avoids depending on which clock steady_clock maps to.
+static uint64_t steadyNsFromMediaTime(CFTimeInterval media_time)
+{
+    const double age_s = CACurrentMediaTime() - media_time;
+    const int64_t now_ns = (int64_t)systems::leal::campello_widgets::FrameTimings::nowNs();
+    return (uint64_t)std::max<int64_t>(0, now_ns - (int64_t)(age_s * 1e9));
+}
+
 
 #include <map>
 #include <algorithm>
@@ -248,6 +264,11 @@ namespace {
     std::map<void*, int32_t>  _touchIds;
     int32_t                   _nextPointerId;
 
+    // StylusInputOptions::draw_on_input: when the last frame drawn for
+    // touch input started, and whether the current draw is one.
+    CFTimeInterval            _lastInputFrameTime;
+    BOOL                      _drawingForInput;
+
     id<UITextInputTokenizer>  _tokenizer;
     __weak id<UITextInputDelegate> _inputDelegate;
     UIView*                   _emptyInputView;
@@ -458,12 +479,40 @@ namespace {
     if (self.onTraitsChanged) self.onTraitsChanged();
 }
 
+- (CFTimeInterval)refreshInterval
+{
+    const NSInteger fps = self.window.screen.maximumFramesPerSecond;
+    return 1.0 / (double)(fps > 0 ? fps : 60);
+}
+
+// StylusInputOptions::draw_on_input: draw now, right after touches were
+// handled, instead of at the next display-link tick (at most once a refresh).
+- (void)drawForInput
+{
+    if (!Widgets::StylusInputOptions::draw_on_input || !_renderer) return;
+    const CFTimeInterval now = CACurrentMediaTime();
+    if (now - _lastInputFrameTime < 0.5 * [self refreshInterval]) return;
+    _lastInputFrameTime = now;
+    _drawingForInput = YES;
+    [self draw];
+    _drawingForInput = NO;
+}
+
 - (void)drawInMTKView:(MTKView*)view
 {
     // Held for the whole frame: building it runs every window's pending
     // rebuilds, which may replace or drop this view's renderer.
     const std::shared_ptr<Widgets::Renderer> renderer = _renderer;
     if (!renderer) return;
+
+    // While touches drive the frames (drawForInput), skip the display link's:
+    // a second frame in the same refresh would only queue behind the first.
+    // If touches stop arriving for over a refresh, the display link takes
+    // over again.
+    if (!_drawingForInput && Widgets::StylusInputOptions::draw_on_input && !_touchIds.empty() &&
+        CACurrentMediaTime() - _lastInputFrameTime < 1.5 * [self refreshInterval])
+        return;
+
 
     id<CAMetalDrawable> drawable = view.currentDrawable;
     if (!drawable) return;
@@ -487,16 +536,36 @@ namespace {
     renderer->setDevicePixelRatio(static_cast<float>(scale));
     if (_backendPtr) _backendPtr->setViewport(physical_width, physical_height);
 
-    // Tie presentation to GPU completion + vsync via presentDrawable: on the
-    // command buffer rather than calling [drawable present] on the CPU.
-    _device->scheduleNextPresent((__bridge void*)drawable);
+    // Presentation is tied to GPU completion + vsync via presentDrawable: on
+    // the frame's command buffer: setPendingDrawable() below hands the
+    // drawable to the renderer, which calls scheduleNextPresent() just before
+    // its own submit(). Scheduling it here as well would let any submit()
+    // made while the frame is built (compute work in performPaint, offscreen
+    // renders) present the drawable before the frame is drawn into it: a
+    // black screen, and "Each CAMetalLayerDrawable can only be presented
+    // once!" when the frame's own present follows (macOS never did this).
 
     // Note: PointerDispatcher/TickerScheduler are ticked inside
     // Renderer::renderFrame() itself — don't duplicate that here.
+    // Latency measurement: report when this frame actually reached the
+    // display. The handler must be added before the drawable is presented
+    // (inside renderFrame), when the frame id isn't known yet: it reads the
+    // id from `frame_slot` once it runs, which is set right after
+    // renderFrame returns (0 = nothing was painted, don't report).
+    auto frame_slot = std::make_shared<std::atomic<uint64_t>>(0);
+    [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
+        const CFTimeInterval t = presented.presentedTime;
+        if (t <= 0.0) return; // dropped, never shown
+        Widgets::FrameTimings::reportPresented(frame_slot->load(), steadyNsFromMediaTime(t),
+                                               Widgets::FramePresentKind::displayed);
+    }];
+
     auto colorView = GPU::TextureView::fromNative((__bridge void*)drawable.texture);
     renderer->setPendingDrawable((__bridge void*)drawable);
     bool rendered = colorView && renderer->renderFrame(colorView, physical_width, physical_height);
-    if (!rendered)
+    if (rendered)
+        frame_slot->store(Widgets::FrameTimings::lastFrameId());
+    else
         _device->scheduleNextPresent(nullptr);
 }
 
@@ -529,7 +598,11 @@ namespace {
 {
     // Return coordinates in logical pixels (points), not physical pixels.
     // The Renderer converts to physical pixels internally using DPR.
-    const CGPoint pt = [touch locationInView:self];
+    // Apple Pencil reports a sub-point position; fingers don't, and
+    // preciseLocationInView: would just return the same point for them.
+    const CGPoint pt = touch.type == UITouchTypePencil
+        ? [touch preciseLocationInView:self]
+        : [touch locationInView:self];
 
     // generateDrawList() paints the root tree offset by (view_insets_.left,
     // .top) — the safe-area inset (status bar / Dynamic Island) — so the
@@ -545,9 +618,21 @@ namespace {
 
 - (float)pressureForTouch:(UITouch*)touch
 {
-    // force is 0 on devices without 3D Touch; treat as 1.0 (fully pressed).
-    const float f = (float)touch.force;
-    return (f > 0.0f) ? f : 1.0f;
+    // UITouch.force is not 0..1: 1.0 is an *average* touch and Apple
+    // Pencil reaches maximumPossibleForce (about 4.17). Normalize, so
+    // PointerEvent::pressure is 0..1 as documented. A Pencil's force can
+    // legitimately be 0 (the first sample of a stroke, before its estimated
+    // force is refined); only a finger on hardware without force sensing
+    // (force and maximumPossibleForce both 0) means "fully pressed".
+    const CGFloat max_force = touch.maximumPossibleForce;
+    if (max_force > 0.0)
+        return std::clamp((float)(touch.force / max_force), 0.0f, 1.0f);
+    return touch.type == UITouchTypePencil ? 0.0f : 1.0f;
+}
+
+- (uint64_t)timestampNsForTouch:(UITouch*)touch
+{
+    return steadyNsFromMediaTime(touch.timestamp);
 }
 
 - (Widgets::PointerDeviceKind)deviceKindForTouch:(UITouch*)touch
@@ -606,8 +691,10 @@ namespace {
             .pressure    = [self pressureForTouch:touch],
             .device_kind = [self deviceKindForTouch:touch],
             .tilt        = [self tiltForTouch:touch],
-            .tilt_orientation = [self tiltOrientationForTouch:touch]});
+            .tilt_orientation = [self tiltOrientationForTouch:touch],
+            .timestamp_ns = [self timestampNsForTouch:touch]});
     }
+    [self drawForInput];
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event
@@ -617,15 +704,50 @@ namespace {
     if (!_dispatcher) return;
     for (UITouch* touch in touches)
     {
-        _dispatcher->handlePointerEvent({
-            .kind        = Widgets::PointerEventKind::move,
-            .pointer_id  = [self acquirePointerIdForTouch:touch],
-            .position    = [self offsetForTouch:touch],
-            .pressure    = [self pressureForTouch:touch],
-            .device_kind = [self deviceKindForTouch:touch],
-            .tilt        = [self tiltForTouch:touch],
-            .tilt_orientation = [self tiltOrientationForTouch:touch]});
+        // The pointer id comes from the main touch: coalesced and predicted
+        // touches are separate UITouch objects.
+        const int32_t pointer_id = [self acquirePointerIdForTouch:touch];
+        const Widgets::PointerDeviceKind device_kind = [self deviceKindForTouch:touch];
+
+        // Every sample since the last event (Apple Pencil: 240 Hz), oldest
+        // first; the last one is `touch` itself.
+        NSArray<UITouch*>* samples = Widgets::StylusInputOptions::coalesced_samples
+            ? [event coalescedTouchesForTouch:touch] : nil;
+        if (samples.count == 0) samples = @[touch];
+
+        NSArray<UITouch*>* predicted = Widgets::StylusInputOptions::predicted_samples
+            ? [event predictedTouchesForTouch:touch] : nil;
+
+        const NSUInteger last = samples.count - 1;
+        for (NSUInteger i = 0; i < samples.count; ++i)
+        {
+            UITouch* sample = samples[i];
+            Widgets::PointerEvent e{
+                .kind        = Widgets::PointerEventKind::move,
+                .pointer_id  = pointer_id,
+                .position    = [self offsetForTouch:sample],
+                .pressure    = [self pressureForTouch:sample],
+                .device_kind = device_kind,
+                .tilt        = [self tiltForTouch:sample],
+                .tilt_orientation = [self tiltOrientationForTouch:sample],
+                .timestamp_ns = [self timestampNsForTouch:sample]};
+            if (i == last)
+            {
+                for (UITouch* p in predicted)
+                {
+                    if (e.predicted_count >= Widgets::PointerEvent::kMaxPredictedSamples) break;
+                    e.predicted[e.predicted_count++] = {
+                        .position         = [self offsetForTouch:p],
+                        .pressure         = [self pressureForTouch:p],
+                        .tilt             = [self tiltForTouch:p],
+                        .tilt_orientation = [self tiltOrientationForTouch:p],
+                        .timestamp_ns     = [self timestampNsForTouch:p]};
+                }
+            }
+            _dispatcher->handlePointerEvent(e);
+        }
     }
+    [self drawForInput];
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event
@@ -640,7 +762,8 @@ namespace {
             .pointer_id  = [self acquirePointerIdForTouch:touch],
             .position    = [self offsetForTouch:touch],
             .pressure    = 0.0f,
-            .device_kind = [self deviceKindForTouch:touch]});
+            .device_kind = [self deviceKindForTouch:touch],
+            .timestamp_ns = [self timestampNsForTouch:touch]});
         [self releasePointerIdForTouch:touch];
     }
 }

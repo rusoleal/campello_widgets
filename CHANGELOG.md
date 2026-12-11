@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-10
+
+### Added
+- **Low-latency stylus input** (`StylusInputOptions`):
+  - `coalesced_samples`: every hardware pen sample is its own move event (iOS `coalescedTouchesForTouch:`, Android `AMotionEvent_getHistorical*`).
+  - `predicted_samples` (iOS): the platform's predicted samples, on `PointerEvent::predicted`.
+  - `unbuffered_input` (Android): unbuffered pointer dispatch (`View.requestUnbufferedDispatch`). On a Galaxy Tab S7 FE, input to paint went from 20 ms to 2.5 ms.
+  - `draw_on_input` (iOS): a frame drawn right after each touch delivery (at most one a refresh). UIKit delivers touches before or after the display link depending on the session; after, every pen sample waited a refresh. iPad 7th gen: input to paint about 10 ms in every session, instead of 26 ms in half of them. Off by default.
+  - `PointerEvent::timestamp_ns`: the hardware sample time on `steady_clock`. iOS Pencil uses `preciseLocationInView:`, and pressure is 0-1 by `maximumPossibleForce`.
+- **`FrameTimings`:** per-frame ids and presentation times, for input-to-display latency. iOS reports the time on glass (`presentedTime`). Android reports display times from campello_gpu's present timing (`VK_GOOGLE_display_timing`) where the surface has it, the submit time otherwise.
+- **`DisplayOptions::front_buffer_rendering`** (Android): the main window front-buffered, through campello_gpu's `Surface::setFrontBufferRendering()`.
+- **`InkOverlay`** (Android 12+; elsewhere unavailable): wet stylus ink drawn from the input handler into a child SurfaceControl above the window, shown before the app's next frame reaches the display. CPU-stamped, or drawn with campello_gpu through `setGpuRenderer` (the layer's AHardwareBuffer imported as a render target). The buffer is pre-rotated, and the layer is cropped to the ink and hidden while empty, so it can stay on a display plane. No-op on other platforms.
+
+### Changed
+- **campello_gpu 0.42.0** (was 0.41.0): front-buffer rendering, present timing and AHardwareBuffer import on Vulkan, which the above use; Vulkan buffer copies ordered within a command buffer.
+
+### Fixed
+- **iOS: only the renderer schedules the frame's drawable.** The runner also scheduled it before building the frame, so any `submit()` made while the frame was built (compute work, offscreen renders) presented the drawable early: a black screen, and "Each CAMetalLayerDrawable can only be presented once!".
+- **Android: ink layer submissions stay alive past a timed-out wait.** The GPU ink layer dropped its fence after 100 ms, freeing a command buffer the GPU still ran; on the Tab S7 FE that lost the Vulkan device.
+
 ## [0.37.0] - 2026-12-10
 
 ### Added
