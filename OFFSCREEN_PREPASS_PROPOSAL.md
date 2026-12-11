@@ -1,7 +1,7 @@
 # Proposal: offscreen work before the main pass (no main-pass restarts)
 
-Status: **steps 1, 2 and 5 implemented** (branch `feature/offscreen-prepass`),
-steps 3, 4 and 6 proposed. Every backend (the change is in the shared
+Status: **steps 1, 2, 5 and 6 implemented** (branch
+`feature/offscreen-prepass`), steps 3 and 4 proposed. Every backend (the change is in the shared
 `Renderer`); the gain is on tile-based GPUs (iOS, Android).
 
 Requested by campello_fui, whose iOS viewer plays its demo show
@@ -83,9 +83,11 @@ the frame rate while they were there.
 | Steps 2 and 5 | 1 | 54–57 |
 | Steps 2 and 5, the show without its glows (control) | 1 | 60 |
 
-The last two rows ran back to back on an iPad warm from hours of playing
-(every run of the show starts at 57–58 and settles lower): the glows still
-cost a few frames a second, where they cost 13 before.
+| Steps 2, 5 and 6 | 1 | 58 (steady) |
+
+The last three rows ran on an iPad warm from hours of playing (step 5's
+runs started at 57–58 and settled lower; step 6's held 58). A Metal System
+Trace of step 6: 14 render passes a frame, from 70 in 0.37.0.
 
 The show draws inside a layer (campello_fui's look), so its glows restarted
 the layer's full-screen pass, not the frame's: step 2 prepares every
@@ -165,19 +167,25 @@ inside a layer, 1.
    Tried and dropped: drawing the shape itself at the reduced resolution
    (three passes a glow instead of seven) widens thin strokes to a texel
    and cut the glows' edges.
-6. **Fewer passes per glow:** each glow is still about seven small passes
-   (shape, two halvings, the blur), ~120 a frame for the show. All of a
-   frame's blurs are known after the prepare walk, so they could share an
-   atlas: one pass for every shape, then each halving and blur pass once
-   for all of them (each region with its own sigma, sampling clamped to
-   it). Precomputed weights with bilinear tap pairs halve the taps.
+6. **One atlas for a walk's blurs** (done): each glow was about seven small
+   passes (shape, two halvings, the blur), ~120 a frame for the show. The
+   prepare walk now collects its blurred shapes and box shadows
+   (`Renderer::runBlurJobs()`) and draws every shape into its own cell of
+   one atlas in one pass; each halving runs once over the whole atlas; and
+   per level in use, one horizontal and one vertical pass blur every cell
+   of that level with its own sigma (`IDrawBackend::blurRegions()`, on
+   Metal, Vulkan and D3D12). Cells sit on multiples of 2^levels (so they
+   halve exactly) and apart by twice what the passes spread (the blur's
+   taps aren't clamped to a cell). Atlas sides round up to 256 so the
+   pool reuses them; a shape too big for 4096x4096, a cached one (`keep`),
+   or a backend without `blurRegions()` blurs on its own as before.
+   Later: precomputed weights with bilinear tap pairs (half the taps).
 
 ## Not in this proposal
 
-- **Images:** the reduced-resolution blur of step 5 differs from 0.37.0's
-  by at most 10/255, on 0.25% of the pixels of campello_fui's bloom
-  checkpoint and 0.01% of its glow checkpoint (Metal); steps 1–4 don't
-  change any image.
-- **Batching several glows into one blur**, or blurring at one level for a
-  whole layer: more gain is possible, but the output changes. Revisit after
-  measuring.
+- **Images:** with steps 5 and 6, campello_fui's parity checkpoints differ
+  from 0.37.0's by at most 8/255, and no pixel visibly (Metal; step 5
+  alone: 10/255, the atlas halves exactly where a texture of its own
+  rounds). Steps 1–4 don't change any image.
+- **Blurring a whole layer at one level** instead of each glow: more gain
+  is possible, but the output changes.

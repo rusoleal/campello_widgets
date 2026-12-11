@@ -1,3 +1,4 @@
+#include "gpu/reduced_blur.hpp"
 #include <campello_widgets/ui/renderer.hpp>
 #include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/pixel_image.hpp>
@@ -1783,6 +1784,33 @@ namespace systems::leal::campello_widgets
         const uint32_t th = static_cast<uint32_t>(std::ceil(padded_h * effective_dpr));
         if (tw == 0 || th == 0) return;
 
+        // Prepare walk: joins the batch, as in applyMaskFilterBlur().
+        if (preparing_offscreen_ && blur_jobs_ && command_key && replay_region_id == nullptr)
+        {
+            Matrix4 dpr_scale = Matrix4::identity();
+            dpr_scale.data[0] = effective_dpr;
+            dpr_scale.data[5] = effective_dpr;
+            const Rect  local_bounds = Rect::fromLTWH(margin, margin, bounds.width, bounds.height);
+            const Color color        = cmd.color;
+            auto draw = [this, rr, color, local_bounds](const Matrix4& t, const Rect& cl,
+                                                        GPU::RenderPassEncoder& enc) {
+                if (rr.radius_x > 0.0f || rr.radius_y > 0.0f)
+                {
+                    DrawRRectCmd c{RRect{local_bounds, rr.radius_x, rr.radius_y}, Paint::filled(color)};
+                    draw_backend_->drawRRect(c, t, cl, enc);
+                }
+                else
+                {
+                    DrawRectCmd c{local_bounds, Paint::filled(color)};
+                    draw_backend_->drawRect(c, t, cl, enc);
+                }
+            };
+            blur_jobs_->push_back(BlurJob{command_key, std::move(draw), dpr_scale,
+                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma / downsample,
+                Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
+            return;
+        }
+
         // See applyClipShape()'s identical comment: a texture that will be
         // stashed in shadow_gpu_cache_ for future identity-replay reuse
         // must not come from the backend's size-keyed rotating pool.
@@ -1854,11 +1882,8 @@ namespace systems::leal::campello_widgets
         if (preparing_offscreen_)
         {
             if (blurred && command_key)
-            {
-                prepared_offscreen_[command_key] = PreparedOffscreen{
-                    blurred, Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)};
-                if (prepare_log_) prepare_log_->push_back(command_key);
-            }
+                addPrepared(command_key, PreparedOffscreen{
+                    blurred, Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
         }
         else
         {
@@ -2119,6 +2144,21 @@ namespace systems::leal::campello_widgets
         const uint32_t th = static_cast<uint32_t>(std::ceil(padded_h * effective_dpr));
         if (tw == 0 || th == 0) return;
 
+        // Prepare walk: the shape and its blur join the batch of every blur
+        // at this level (one atlas, see runBlurJobs()), unless a replay
+        // cache keeps the result, which needs a texture of its own.
+        if (preparing_offscreen_ && blur_jobs_ && command_key && replay_region_id == nullptr)
+        {
+            Matrix4 dpr_scale = Matrix4::identity();
+            dpr_scale.data[0] = effective_dpr;
+            dpr_scale.data[5] = effective_dpr;
+            blur_jobs_->push_back(BlurJob{command_key, draw_shape,
+                dpr_scale * Matrix4::translate({margin - bounds.x, margin - bounds.y, 0.0f}),
+                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma / downsample,
+                Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
+            return;
+        }
+
         // See applyClipShape()'s identical comment: a texture that will be
         // stashed in mask_blur_gpu_cache_ for future identity-replay reuse
         // must not come from the backend's size-keyed rotating pool.
@@ -2172,11 +2212,8 @@ namespace systems::leal::campello_widgets
         if (preparing_offscreen_)
         {
             if (blurred && command_key)
-            {
-                prepared_offscreen_[command_key] = PreparedOffscreen{
-                    blurred, Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)};
-                if (prepare_log_) prepare_log_->push_back(command_key);
-            }
+                addPrepared(command_key, PreparedOffscreen{
+                    blurred, Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
         }
         else
         {
@@ -2754,10 +2791,14 @@ namespace systems::leal::campello_widgets
         // No pass may be open: flushDrawList() draws nothing on a target
         // while preparing_offscreen_ is set, it only runs the offscreen work.
         std::shared_ptr<GPU::RenderPassEncoder> no_pass;
+        std::vector<BlurJob> jobs;
         preparing_offscreen_ = true;
         prepare_log_ = &added;
+        blur_jobs_   = &jobs;
         flushDrawList(commands, no_pass, nullptr, viewport_width, viewport_height, dpr,
                       /*backdrop_pass=*/false);
+        blur_jobs_ = nullptr;
+        runBlurJobs(jobs, dpr);
         prepare_log_ = nullptr;
         preparing_offscreen_ = false;
         draw_backend_->setViewportSize(viewport_width, viewport_height);
@@ -2777,11 +2818,199 @@ namespace systems::leal::campello_widgets
         if (it == prepared_offscreen_.end()) return false;
         DrawImageCmd img_cmd{
             it->second.texture,
-            Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f),
+            it->second.uv,
             it->second.dst,
             1.0f };
         draw_backend_->drawImage(img_cmd, transform, clip, *rpe);
         return true;
+    }
+
+    void Renderer::addPrepared(const void* key, PreparedOffscreen prepared)
+    {
+        prepared_offscreen_[key] = std::move(prepared);
+        if (prepare_log_) prepare_log_->push_back(key);
+    }
+
+    void Renderer::runBlurJobAlone(const BlurJob& job)
+    {
+        auto shape_tex = draw_backend_->createOffscreenTexture(job.width, job.height);
+        if (!shape_tex) return;
+        auto rpe = draw_backend_->beginOffscreenPass(shape_tex, *frame_encoder_);
+        if (!rpe) return;
+        draw_backend_->setViewportSize(static_cast<float>(job.width), static_cast<float>(job.height));
+        job.draw(job.shape_transform, job.shape_clip, *rpe);
+        rpe->end();
+        BlurOptions options;
+        options.any_size = true;
+        auto blurred = draw_backend_->blurTexture(shape_tex, job.sigma, job.sigma, *frame_encoder_, options);
+        if (blurred) addPrepared(job.key, PreparedOffscreen{blurred, job.dst});
+    }
+
+    // Every blurred shape and box shadow of one prepare walk, in one atlas
+    // (OFFSCREEN_PREPASS_PROPOSAL.md step 6). Each would otherwise be about
+    // seven small render passes (its shape, two halvings, the blur), and on
+    // a tile-based GPU a small pass costs about as much as its setup. Here:
+    // one pass draws every shape into its own cell; each halving
+    // (src/gpu/reduced_blur.hpp) runs once over the whole atlas; then, for
+    // each level a shape blurs at, one horizontal and one vertical pass
+    // blur every cell of that level, each with its own sigma
+    // (IDrawBackend::blurRegions()). The blur's taps aren't clamped to a
+    // cell, so cells sit apart, with room for what every pass spreads.
+    void Renderer::runBlurJobs(std::vector<BlurJob>& jobs, float dpr)
+    {
+        if (jobs.empty() || !draw_backend_ || !frame_encoder_) return;
+        using detail::BlurLevels;
+
+        constexpr uint32_t kMinSide = 256;   // atlas sides round up to this, so the pool reuses them
+        constexpr uint32_t kMaxSide = 4096;
+        auto roundUp = [](uint32_t v, uint32_t m) { return (v + m - 1) / m * m; };
+
+        struct Cell { size_t job; BlurLevels plan; uint32_t x = 0, y = 0; };
+        std::vector<Cell> cells;
+        cells.reserve(jobs.size());
+        int      max_levels = 0;
+        uint32_t spread     = 0;  // texels of the atlas a cell's passes reach past it
+        for (size_t i = 0; i < jobs.size(); ++i)
+        {
+            const auto plan = detail::planBlurLevels(jobs[i].width, jobs[i].height, jobs[i].sigma, jobs[i].sigma);
+            max_levels = std::max(max_levels, plan.levels);
+            const uint32_t scale = 1u << plan.levels;
+            const float    last  = std::max({plan.sigma_x, plan.sigma_y, 0.5f});
+            const uint32_t reach = 3u * (scale - 1u)  // each halving's taps and filtering
+                + (static_cast<uint32_t>(std::ceil(2.5f * last)) + 1u) * scale;
+            spread = std::max(spread, reach);
+            cells.push_back(Cell{i, plan});
+        }
+        const uint32_t align = 1u << max_levels;   // a cell halves exactly at every level
+        const uint32_t gap   = roundUp(2u * spread, align);
+
+        // Too big for an atlas: on its own, as before.
+        std::vector<Cell> packable;
+        for (const Cell& cell : cells)
+        {
+            const BlurJob& job = jobs[cell.job];
+            if (job.width + 2u * gap > kMaxSide || job.height + 2u * gap > kMaxSide) runBlurJobAlone(job);
+            else packable.push_back(cell);
+        }
+        // Tallest first, in rows.
+        std::stable_sort(packable.begin(), packable.end(), [&](const Cell& a, const Cell& b) {
+            return jobs[a.job].height > jobs[b.job].height;
+        });
+
+        size_t next = 0;
+        while (next < packable.size())
+        {
+            // One atlas: as many cells as fit in kMaxSide x kMaxSide.
+            uint32_t widest = 0;
+            for (size_t i = next; i < packable.size(); ++i) widest = std::max(widest, jobs[packable[i].job].width);
+            const uint32_t atlas_w = std::min(kMaxSide, roundUp(std::max(1024u, widest + 2u * gap), kMinSide));
+            uint32_t x = gap, y = gap, row_h = 0;
+            size_t   end = next;
+            for (; end < packable.size(); ++end)
+            {
+                const BlurJob& job = jobs[packable[end].job];
+                const uint32_t w = roundUp(job.width, align), h = roundUp(job.height, align);
+                if (x + w + gap > atlas_w) { x = gap; y += row_h + gap; row_h = 0; }
+                if (y + h + gap > kMaxSide) break;
+                packable[end].x = x;
+                packable[end].y = y;
+                x += w + gap;
+                row_h = std::max(row_h, h);
+            }
+            const uint32_t atlas_h = std::min(kMaxSide, roundUp(y + row_h + gap, kMinSide));
+            const std::vector<Cell> atlas(packable.begin() + static_cast<std::ptrdiff_t>(next),
+                                          packable.begin() + static_cast<std::ptrdiff_t>(end));
+            next = end;
+
+            auto runAlone = [&] { for (const Cell& cell : atlas) runBlurJobAlone(jobs[cell.job]); };
+
+            // Every shape, in its cell.
+            auto level0 = draw_backend_->createOffscreenTexture(atlas_w, atlas_h);
+            if (!level0) { runAlone(); continue; }
+            {
+                auto rpe = draw_backend_->beginOffscreenPass(level0, *frame_encoder_);
+                if (!rpe) { runAlone(); continue; }
+                draw_backend_->setViewportSize(static_cast<float>(atlas_w), static_cast<float>(atlas_h));
+                for (const Cell& cell : atlas)
+                {
+                    const BlurJob& job = jobs[cell.job];
+                    const float cx = static_cast<float>(cell.x), cy = static_cast<float>(cell.y);
+                    const Matrix4 t = Matrix4::translate({cx, cy, 0.0f}) * job.shape_transform;
+                    // A clip is logical points times the pixel ratio: the cell.
+                    const Rect clip = Rect::fromLTWH(cx / dpr, cy / dpr,
+                                                     static_cast<float>(job.width) / dpr,
+                                                     static_cast<float>(job.height) / dpr);
+                    job.draw(t, clip, *rpe);
+                }
+                rpe->end();
+            }
+
+            // The halvings, each over the whole atlas.
+            int levels = 0;
+            for (const Cell& cell : atlas) levels = std::max(levels, cell.plan.levels);
+            std::vector<std::shared_ptr<GPU::Texture>> level_tex{level0};
+            bool ok = true;
+            for (int l = 1; l <= levels && ok; ++l)
+            {
+                const auto& prev = level_tex.back();
+                auto half_w = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> (l - 1));
+                auto half   = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> l);
+                const Rect uv_all = Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f);
+                ok = half_w && half &&
+                     draw_backend_->blurRegions(prev, half_w, {BlurRegion{Rect::fromLTWH(0.0f, 0.0f,
+                         static_cast<float>(atlas_w >> l), static_cast<float>(atlas_h >> (l - 1))),
+                         uv_all, BlurLevels::kDownSigma}}, /*horizontal=*/true, *frame_encoder_) &&
+                     draw_backend_->blurRegions(half_w, half, {BlurRegion{Rect::fromLTWH(0.0f, 0.0f,
+                         static_cast<float>(atlas_w >> l), static_cast<float>(atlas_h >> l)),
+                         uv_all, BlurLevels::kDownSigma}}, /*horizontal=*/false, *frame_encoder_);
+                level_tex.push_back(half);
+            }
+            if (!ok) { runAlone(); continue; }
+
+            // The blur, once per level in use, every cell of it at once.
+            for (int l = 0; l <= levels; ++l)
+            {
+                std::vector<BlurRegion> h_regions, v_regions;
+                std::vector<const Cell*> at_level;
+                std::vector<Rect>        composite_uv;
+                const float lw = static_cast<float>(atlas_w >> l), lh = static_cast<float>(atlas_h >> l);
+                for (const Cell& cell : atlas)
+                {
+                    if (cell.plan.levels != l) continue;
+                    const BlurJob& job = jobs[cell.job];
+                    // The cell halves exactly (it sits on a multiple of
+                    // 2^levels), so at level l the shape covers its size
+                    // over 2^l texels, a fraction: the passes blur the
+                    // whole texels around it, the composite samples the
+                    // exact area (a whole-texel one would stretch it).
+                    const float scale = static_cast<float>(1u << l);
+                    const float x = static_cast<float>(cell.x >> l), y = static_cast<float>(cell.y >> l);
+                    const float w = static_cast<float>(job.width) / scale, h = static_cast<float>(job.height) / scale;
+                    const Rect px = Rect::fromLTWH(x, y, std::ceil(w), std::ceil(h));
+                    const Rect uv = Rect::fromLTWH(x / lw, y / lh, px.width / lw, px.height / lh);
+                    h_regions.push_back(BlurRegion{px, uv, cell.plan.sigma_x});
+                    v_regions.push_back(BlurRegion{px, uv, cell.plan.sigma_y});
+                    composite_uv.push_back(Rect::fromLTWH(x / lw, y / lh, w / lw, h / lh));
+                    at_level.push_back(&cell);
+                }
+                if (at_level.empty()) continue;
+                auto across = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> l);
+                auto result = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> l);
+                if (!across || !result ||
+                    !draw_backend_->blurRegions(level_tex[static_cast<size_t>(l)], across, h_regions,
+                                                /*horizontal=*/true, *frame_encoder_) ||
+                    !draw_backend_->blurRegions(across, result, v_regions, /*horizontal=*/false, *frame_encoder_))
+                {
+                    for (const Cell* cell : at_level) runBlurJobAlone(jobs[cell->job]);
+                    continue;
+                }
+                for (size_t i = 0; i < at_level.size(); ++i)
+                {
+                    const BlurJob& job = jobs[at_level[i]->job];
+                    addPrepared(job.key, PreparedOffscreen{result, job.dst, composite_uv[i]});
+                }
+            }
+        }
     }
 
     std::shared_ptr<campello_gpu::RenderPassEncoder> Renderer::restartRenderPass(

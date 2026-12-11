@@ -2249,14 +2249,28 @@ void MetalDrawBackend::runBlurPass(
     bool  horizontal,
     GPU::CommandEncoder& encoder)
 {
-    if (!blur_pipeline_ || !quad_bgl_ || !quad_sampler_ || !src || !dst) return;
+    if (!dst) return;
+    const BlurRegion whole{
+        Rect::fromLTWH(0.0f, 0.0f, static_cast<float>(dst->getWidth()), static_cast<float>(dst->getHeight())),
+        Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), sigma};
+    blurRegions(std::move(src), std::move(dst), {whole}, horizontal, encoder);
+}
+
+bool MetalDrawBackend::blurRegions(
+    std::shared_ptr<GPU::Texture>  src,
+    std::shared_ptr<GPU::Texture>  dst,
+    const std::vector<BlurRegion>& regions,
+    bool                           horizontal,
+    GPU::CommandEncoder&           encoder)
+{
+    if (!blur_pipeline_ || !quad_bgl_ || !quad_sampler_ || !src || !dst) return false;
 
     const uint32_t tw = static_cast<uint32_t>(dst->getWidth());
     const uint32_t th = static_cast<uint32_t>(dst->getHeight());
 
     // arrayLayerCount = 1 (non-array 2D texture) — see beginOffscreenPass() above.
     auto dst_view = dst->createView(pixel_format_, 1);
-    if (!dst_view) return;
+    if (!dst_view) return false;
 
     GPU::ColorAttachment ca{};
     ca.view    = dst_view;
@@ -2267,26 +2281,7 @@ void MetalDrawBackend::runBlurPass(
     desc.colorAttachments = {ca};
 
     auto rpe = encoder.beginRenderPass(desc);
-    if (!rpe) return;
-
-    BlurUniforms u{};
-    u.dstRect[0]  = 0.0f;
-    u.dstRect[1]  = 0.0f;
-    u.dstRect[2]  = static_cast<float>(tw);
-    u.dstRect[3]  = static_cast<float>(th);
-    u.srcRect[0]  = 0.0f;
-    u.srcRect[1]  = 0.0f;
-    u.srcRect[2]  = 1.0f;
-    u.srcRect[3]  = 1.0f;
-    u.viewport[0] = static_cast<float>(tw);
-    u.viewport[1] = static_cast<float>(th);
-    u.sigma       = sigma;
-    u.horizontal  = horizontal ? 1.0f : 0.0f;
-    u.tex_size[0] = static_cast<float>(src->getWidth());
-    u.tex_size[1] = static_cast<float>(src->getHeight());
-
-    auto ubuf = blur_uniform_pool_.acquire(*device_, sizeof(BlurUniforms), &u);
-    if (!ubuf) { rpe->end(); return; }
+    if (!rpe) return false;
 
     GPU::BindGroupDescriptor bgDesc{};
     bgDesc.layout  = quad_bgl_;
@@ -2295,13 +2290,35 @@ void MetalDrawBackend::runBlurPass(
         GPU::BindGroupEntryDescriptor{1, quad_sampler_},
     };
     auto bg = device_->createBindGroup(bgDesc);
-    if (!bg) { rpe->end(); return; }
+    if (!bg) { rpe->end(); return false; }
 
     rpe->setPipeline(blur_pipeline_);
     rpe->setBindGroup(0, bg);
-    rpe->setVertexBuffer(0, ubuf);
-    rpe->draw(6);
+    for (const BlurRegion& r : regions)
+    {
+        BlurUniforms u{};
+        u.dstRect[0]  = r.dst.x;
+        u.dstRect[1]  = r.dst.y;
+        u.dstRect[2]  = r.dst.width;
+        u.dstRect[3]  = r.dst.height;
+        u.srcRect[0]  = r.src.x;
+        u.srcRect[1]  = r.src.y;
+        u.srcRect[2]  = r.src.x + r.src.width;
+        u.srcRect[3]  = r.src.y + r.src.height;
+        u.viewport[0] = static_cast<float>(tw);
+        u.viewport[1] = static_cast<float>(th);
+        u.sigma       = r.sigma;
+        u.horizontal  = horizontal ? 1.0f : 0.0f;
+        u.tex_size[0] = static_cast<float>(src->getWidth());
+        u.tex_size[1] = static_cast<float>(src->getHeight());
+
+        auto ubuf = blur_uniform_pool_.acquire(*device_, sizeof(BlurUniforms), &u);
+        if (!ubuf) continue;
+        rpe->setVertexBuffer(0, ubuf);
+        rpe->draw(6);
+    }
     rpe->end();
+    return true;
 }
 
 std::shared_ptr<GPU::Texture> MetalDrawBackend::blurTexture(

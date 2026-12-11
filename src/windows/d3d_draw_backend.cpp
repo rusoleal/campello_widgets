@@ -2124,13 +2124,41 @@ void D3DDrawBackend::runBlurPass(
     GPU::CommandEncoder& encoder,
     std::shared_ptr<GPU::BindGroup> src_bind_group)
 {
-    if (!blur_pipeline_ || !blur_uniform_bgl_ || !quad_tex_bgl_ || !quad_sampler_ || !src || !dst || !src_bind_group) return;
+    if (!dst) return;
+    const BlurRegion whole{
+        Rect::fromLTWH(0.0f, 0.0f, static_cast<float>(dst->getWidth()), static_cast<float>(dst->getHeight())),
+        Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), sigma};
+    runBlurRegions(std::move(src), std::move(dst), {whole}, horizontal, encoder, std::move(src_bind_group));
+}
+
+bool D3DDrawBackend::blurRegions(
+    std::shared_ptr<GPU::Texture>  src,
+    std::shared_ptr<GPU::Texture>  dst,
+    const std::vector<BlurRegion>& regions,
+    bool                           horizontal,
+    GPU::CommandEncoder&           encoder)
+{
+    if (!src) return false;
+    auto src_bind_group = lookupOrCreateSourceBindGroup(src);
+    return runBlurRegions(std::move(src), std::move(dst), regions, horizontal, encoder,
+                          std::move(src_bind_group));
+}
+
+bool D3DDrawBackend::runBlurRegions(
+    std::shared_ptr<GPU::Texture>   src,
+    std::shared_ptr<GPU::Texture>   dst,
+    const std::vector<BlurRegion>&  regions,
+    bool                            horizontal,
+    GPU::CommandEncoder&            encoder,
+    std::shared_ptr<GPU::BindGroup> src_bind_group)
+{
+    if (!blur_pipeline_ || !blur_uniform_bgl_ || !quad_tex_bgl_ || !quad_sampler_ || !src || !dst || !src_bind_group) return false;
 
     const uint32_t tw = static_cast<uint32_t>(dst->getWidth());
     const uint32_t th = static_cast<uint32_t>(dst->getHeight());
 
     auto dst_view = dst->createView(pixel_format_, 1);
-    if (!dst_view) return;
+    if (!dst_view) return false;
 
     GPU::ColorAttachment ca{};
     ca.view    = dst_view;
@@ -2141,35 +2169,38 @@ void D3DDrawBackend::runBlurPass(
     desc.colorAttachments = { ca };
 
     auto rpe = encoder.beginRenderPass(desc);
-    if (!rpe) return;
-
-    BlurUniforms u{};
-    u.dstRect[0]  = 0.0f;
-    u.dstRect[1]  = 0.0f;
-    u.dstRect[2]  = static_cast<float>(tw);
-    u.dstRect[3]  = static_cast<float>(th);
-    u.srcRect[0]  = 0.0f;
-    u.srcRect[1]  = 0.0f;
-    u.srcRect[2]  = 1.0f;
-    u.srcRect[3]  = 1.0f;
-    u.viewport[0] = static_cast<float>(tw);
-    u.viewport[1] = static_cast<float>(th);
-    u.sigma       = sigma;
-    u.horizontal  = horizontal ? 1.0f : 0.0f;
-    u.tex_size[0] = static_cast<float>(src->getWidth());
-    u.tex_size[1] = static_cast<float>(src->getHeight());
-
-    auto uniformSlot = blur_uniform_pool_.acquire(*device_, blur_uniform_bgl_, sizeof(BlurUniforms), &u);
-    if (!uniformSlot.bind_group) { rpe->end(); return; }
+    if (!rpe) return false;
 
     // Fresh command list segment (new render pass) — this pass's viewport
     // must be set explicitly too, matching applyScissor()'s doc comment.
     rpe->setViewport(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th), 0.0f, 1.0f);
     rpe->setPipeline(blur_pipeline_);
-    rpe->setBindGroup(0, uniformSlot.bind_group);
     rpe->setBindGroup(1, src_bind_group);
-    rpe->draw(6);
+    for (const BlurRegion& r : regions)
+    {
+        BlurUniforms u{};
+        u.dstRect[0]  = r.dst.x;
+        u.dstRect[1]  = r.dst.y;
+        u.dstRect[2]  = r.dst.width;
+        u.dstRect[3]  = r.dst.height;
+        u.srcRect[0]  = r.src.x;
+        u.srcRect[1]  = r.src.y;
+        u.srcRect[2]  = r.src.x + r.src.width;
+        u.srcRect[3]  = r.src.y + r.src.height;
+        u.viewport[0] = static_cast<float>(tw);
+        u.viewport[1] = static_cast<float>(th);
+        u.sigma       = r.sigma;
+        u.horizontal  = horizontal ? 1.0f : 0.0f;
+        u.tex_size[0] = static_cast<float>(src->getWidth());
+        u.tex_size[1] = static_cast<float>(src->getHeight());
+
+        auto uniformSlot = blur_uniform_pool_.acquire(*device_, blur_uniform_bgl_, sizeof(BlurUniforms), &u);
+        if (!uniformSlot.bind_group) continue;
+        rpe->setBindGroup(0, uniformSlot.bind_group);
+        rpe->draw(6);
+    }
     rpe->end();
+    return true;
 }
 
 std::shared_ptr<GPU::BindGroup> D3DDrawBackend::lookupOrCreateSourceBindGroup(

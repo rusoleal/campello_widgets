@@ -94,3 +94,33 @@ TEST(OffscreenPrepass, ALayerRestartsThePassOnceWhateverItHolds)
     EXPECT_GT(red(*image, 17, 35), 8);    // and blurred
     EXPECT_LT(red(*image, 17, 35), red(*image, 35, 35));
 }
+
+// A frame's glows share one atlas (step 6): each must still blur alone,
+// nothing of a wide one reaching its neighbours.
+TEST(OffscreenPrepass, GlowsSharingAnAtlasDontBleedIntoEachOther)
+{
+    cwt::WidgetTester tester({300.0f, 120.0f});
+    tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([](cw::Canvas& canvas, cw::Size) {
+        cw::Paint wide = cw::Paint::filled(cw::Color{1, 0, 0, 1});
+        wide.mask_blur_sigma = 16.0f;  // reaches ~48 px
+        canvas.drawRect(cw::Rect::fromLTWH(20, 40, 40, 40), wide);
+        for (int i = 0; i < 3; ++i)
+        {
+            cw::Paint narrow = cw::Paint::filled(cw::Color{0, 1, 0, 1});
+            narrow.mask_blur_sigma = 2.0f + 2.0f * static_cast<float>(i);
+            canvas.drawRect(cw::Rect::fromLTWH(160.0f + 45.0f * static_cast<float>(i), 50, 20, 20), narrow);
+        }
+    })));
+    auto image = tester.renderToImage(cw::Color::black());
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0);
+    EXPECT_GT(red(*image, 40, 60), 100);                 // the wide glow
+    EXPECT_GT(red(*image, 85, 60), 5);                   // spreading
+    for (int i = 0; i < 3; ++i)
+    {
+        const int cx = 170 + 45 * i;
+        EXPECT_GT(image->at(static_cast<uint32_t>(cx), 60)[1], 100) << "glow " << i;
+        EXPECT_LT(red(*image, cx, 60), 2) << "glow " << i;  // nothing of the red one here
+        EXPECT_LT(image->at(static_cast<uint32_t>(cx), 15)[1], 2) << "glow " << i;  // nor of each other
+    }
+}

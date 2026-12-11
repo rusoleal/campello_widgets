@@ -2469,13 +2469,27 @@ void VulkanDrawBackend::runBlurPass(
     float sigma, bool horizontal,
     GPU::CommandEncoder& encoder)
 {
-    if (!blur_pipeline_ || !quad_bgl_ || !linear_sampler_ || !src || !dst) return;
+    if (!dst) return;
+    const BlurRegion whole{
+        Rect::fromLTWH(0.0f, 0.0f, static_cast<float>(dst->getWidth()), static_cast<float>(dst->getHeight())),
+        Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), sigma};
+    blurRegions(std::move(src), std::move(dst), {whole}, horizontal, encoder);
+}
+
+bool VulkanDrawBackend::blurRegions(
+    std::shared_ptr<GPU::Texture>  src,
+    std::shared_ptr<GPU::Texture>  dst,
+    const std::vector<BlurRegion>& regions,
+    bool                           horizontal,
+    GPU::CommandEncoder&           encoder)
+{
+    if (!blur_pipeline_ || !quad_bgl_ || !linear_sampler_ || !src || !dst) return false;
 
     const uint32_t tw = static_cast<uint32_t>(dst->getWidth());
     const uint32_t th = static_cast<uint32_t>(dst->getHeight());
 
     auto dst_view = dst->createView(pixel_format_, 1);
-    if (!dst_view) return;
+    if (!dst_view) return false;
     frame_views_.push_back(dst_view);
 
     GPU::ColorAttachment ca{};
@@ -2488,20 +2502,7 @@ void VulkanDrawBackend::runBlurPass(
     GPU::BeginRenderPassDescriptor desc{};
     desc.colorAttachments = {ca};
     auto rpe = encoder.beginRenderPass(desc);
-    if (!rpe) return;
-
-    BlurUniforms u{};
-    u.dstRect[0]  = 0.0f; u.dstRect[1] = 0.0f;
-    u.dstRect[2]  = static_cast<float>(tw);
-    u.dstRect[3]  = static_cast<float>(th);
-    u.srcRect[0]  = 0.0f; u.srcRect[1] = 0.0f;
-    u.srcRect[2]  = 1.0f; u.srcRect[3] = 1.0f;
-    u.viewport[0] = static_cast<float>(tw);
-    u.viewport[1] = static_cast<float>(th);
-    u.sigma       = sigma;
-    u.horizontal  = horizontal ? 1.0f : 0.0f;
-    u.tex_size[0] = static_cast<float>(src->getWidth());
-    u.tex_size[1] = static_cast<float>(src->getHeight());
+    if (!rpe) return false;
 
     GPU::BindGroupDescriptor bg{};
     bg.layout  = quad_bgl_;
@@ -2510,14 +2511,33 @@ void VulkanDrawBackend::runBlurPass(
         { 2, linear_sampler_ }
     };
     auto bind_group = device_->createBindGroup(bg);
-    if (!bind_group) { rpe->end(); return; }
+    if (!bind_group) { rpe->end(); return false; }
 
     rpe->setViewport(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th), 0.0f, 1.0f);
     rpe->setPipeline(blur_pipeline_);
     rpe->setBindGroup(0, bind_group);
-    rpe->setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(BlurUniforms), &u);
-    rpe->draw(6);
+    for (const BlurRegion& r : regions)
+    {
+        BlurUniforms u{};
+        u.dstRect[0]  = r.dst.x;
+        u.dstRect[1]  = r.dst.y;
+        u.dstRect[2]  = r.dst.width;
+        u.dstRect[3]  = r.dst.height;
+        u.srcRect[0]  = r.src.x;
+        u.srcRect[1]  = r.src.y;
+        u.srcRect[2]  = r.src.x + r.src.width;
+        u.srcRect[3]  = r.src.y + r.src.height;
+        u.viewport[0] = static_cast<float>(tw);
+        u.viewport[1] = static_cast<float>(th);
+        u.sigma       = r.sigma;
+        u.horizontal  = horizontal ? 1.0f : 0.0f;
+        u.tex_size[0] = static_cast<float>(src->getWidth());
+        u.tex_size[1] = static_cast<float>(src->getHeight());
+        rpe->setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(BlurUniforms), &u);
+        rpe->draw(6);
+    }
     rpe->end();
+    return true;
 }
 
 std::shared_ptr<GPU::Texture> VulkanDrawBackend::blurTexture(

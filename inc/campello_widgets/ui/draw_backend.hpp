@@ -37,6 +37,14 @@ namespace systems::leal::campello_widgets
      *
      * Implementations must be thread-compatible with the render thread.
      */
+    /// One area of a blurRegions() pass.
+    struct BlurRegion
+    {
+        Rect  dst;    ///< Pixels of the destination texture.
+        Rect  src;    ///< The area it reads, normalised to the source (0..1).
+        float sigma;  ///< Gaussian sigma, in texels of the source.
+    };
+
     /// How IDrawBackend::blurTexture() may return its result.
     struct BlurOptions
     {
@@ -448,6 +456,21 @@ namespace systems::leal::campello_widgets
             float /*sigma_x*/, float /*sigma_y*/,
             campello_gpu::CommandEncoder& /*encoder*/,
             const BlurOptions& /*options*/ = {}) { return nullptr; }
+
+        /**
+         * @brief One pass of a separable Gaussian blur over several areas of
+         * `src` at once, each with its own sigma, into the same areas of
+         * `dst` (cleared first). Taps aren't clamped to an area: what lies
+         * around it is read, so areas need empty space between them.
+         * Returns false (and does nothing) on a backend without it; the
+         * Renderer then blurs each shape on its own.
+         */
+        virtual bool blurRegions(
+            std::shared_ptr<campello_gpu::Texture> /*src*/,
+            std::shared_ptr<campello_gpu::Texture> /*dst*/,
+            const std::vector<BlurRegion>&         /*regions*/,
+            bool                                   /*horizontal*/,
+            campello_gpu::CommandEncoder&          /*encoder*/) { return false; }
 
         /**
          * @brief Draws the pre-blurred backdrop into the current render pass.

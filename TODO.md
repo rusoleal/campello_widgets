@@ -2000,8 +2000,9 @@ and Android.**
   - [x] Step 5: the blur at reduced resolution on every backend, pooled on
         Metal; `BlurOptions` (`any_size`, `keep`) (54–57 fps on a warm iPad,
         60 without the glows).
-  - [ ] Step 6: one atlas for a frame's blurs (fewer passes per glow);
-        precomputed weights with bilinear tap pairs.
+  - [x] Step 6: one atlas for a walk's blurs (`blurRegions()` on every
+        backend; 70 render passes a frame to 14, 58 fps steady).
+  - [ ] Later: precomputed blur weights with bilinear tap pairs.
 
 - [ ] **Fragment programs, next**: shader, compose and bloom kinds on
       `BackdropFilter` (blur and glass only today); a FragmentShader in

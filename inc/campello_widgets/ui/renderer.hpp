@@ -795,7 +795,26 @@ namespace systems::leal::campello_widgets
         {
             std::shared_ptr<campello_gpu::Texture> texture;
             Rect                                   dst;  // where it's drawn, local space
+            Rect                                   uv = Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f);  // its area of `texture`
         };
+
+        // A blurred shape or box shadow the prepare walk found: drawn and
+        // blurred with the others at the end of the walk, in one atlas
+        // (runBlurJobs(), OFFSCREEN_PREPASS_PROPOSAL.md step 6).
+        struct BlurJob
+        {
+            const void* key;
+            std::function<void(const Matrix4&, const Rect&, campello_gpu::RenderPassEncoder&)> draw;
+            Matrix4  shape_transform;  // the shape into its own texture's texels
+            Rect     shape_clip;       // its clip there
+            uint32_t width, height;    // that texture's size
+            float    sigma;            // texels of it
+            Rect     dst;              // where the result is drawn, local space
+        };
+        std::vector<BlurJob>* blur_jobs_ = nullptr;  // while prepareOffscreen() collects
+        void runBlurJobs(std::vector<BlurJob>& jobs, float dpr);
+        void runBlurJobAlone(const BlurJob& job);
+        void addPrepared(const void* key, PreparedOffscreen prepared);
         std::unordered_map<const void*, PreparedOffscreen> prepared_offscreen_;
         bool preparing_offscreen_ = false;
         // Returns the keys it added. The frame's list is prepared before the
