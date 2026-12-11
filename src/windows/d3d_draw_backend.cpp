@@ -4,6 +4,7 @@
 #include "ui/font_registry_internal.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
+#include "gpu/reduced_blur.hpp"
 #include "windows/dwrite_text.hpp"
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/text_span.hpp>
@@ -2211,12 +2212,10 @@ void D3DDrawBackend::evictStaleSourceBindGroups()
 std::shared_ptr<GPU::Texture> D3DDrawBackend::blurTexture(
     std::shared_ptr<GPU::Texture> source,
     float sigma_x, float sigma_y,
-    GPU::CommandEncoder& encoder)
+    GPU::CommandEncoder& encoder,
+    const BlurOptions& options)
 {
     if (!source || !blur_pipeline_) return nullptr;
-
-    const uint32_t tw = static_cast<uint32_t>(source->getWidth());
-    const uint32_t th = static_cast<uint32_t>(source->getHeight());
 
     // Acquired from blur_texture_pool_ — see its doc comment for why this
     // must be a size-keyed, generation-rotated pool (matching every other
@@ -2226,22 +2225,36 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::blurTexture(
     // used to force-recreate every generation on any size change —
     // including a generation the GPU might still be mid-flight reading
     // from a prior frame under campello_gpu's 2-deep frame pipelining.
+    // A result a cache keeps is dedicated.
     const auto usage = static_cast<GPU::TextureUsage>(
         static_cast<int>(GPU::TextureUsage::renderTarget) |
         static_cast<int>(GPU::TextureUsage::textureBinding));
-    auto h_tex = blur_texture_pool_.acquire(*device_, tw, th, pixel_format_, usage, frame_counter_);
-    auto v_tex = blur_texture_pool_.acquire(*device_, tw, th, pixel_format_, usage, frame_counter_);
-
-    // Horizontal blur: source -> h_tex. `source` rotates through
-    // OffscreenTexturePool, but lookupOrCreateSourceBindGroup() caches per
-    // texture object, so this stays cheap once the pool warms up.
-    runBlurPass(source, h_tex, sigma_x, /*horizontal=*/true, encoder,
-                lookupOrCreateSourceBindGroup(source));
-    // Vertical blur: h_tex -> v_tex.
-    runBlurPass(h_tex, v_tex, sigma_y, /*horizontal=*/false, encoder,
-                lookupOrCreateSourceBindGroup(h_tex));
-
-    return v_tex;
+    return detail::reducedBlur(source, sigma_x, sigma_y, options,
+        [&](uint32_t w, uint32_t h, bool result) {
+            return result && options.keep
+                ? createDedicatedOffscreenTexture(w, h)
+                : blur_texture_pool_.acquire(*device_, w, h, pixel_format_, usage, frame_counter_);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst,
+            float sigma, bool horizontal) {
+            // `src` rotates through a pool, but lookupOrCreateSourceBindGroup()
+            // caches per texture object, so this stays cheap once it warms up.
+            runBlurPass(src, dst, sigma, horizontal, encoder, lookupOrCreateSourceBindGroup(src));
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst) {
+            auto rpe = beginOffscreenPass(dst, encoder);
+            if (!rpe) return;
+            const float saved_w = vp_w_;
+            const float saved_h = vp_h_;
+            const float w = static_cast<float>(dst->getWidth());
+            const float h = static_cast<float>(dst->getHeight());
+            setViewportSize(w, h);
+            const Rect full = Rect::fromLTWH(0.0f, 0.0f, w, h);
+            drawImage(DrawImageCmd{src, Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), full, 1.0f},
+                      Matrix4::identity(), full, *rpe);
+            rpe->end();
+            setViewportSize(saved_w, saved_h);
+        });
 }
 
 void D3DDrawBackend::drawBackdropFilter(

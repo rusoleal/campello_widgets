@@ -1997,8 +1997,11 @@ and Android.**
         a frame left, 51 fps).
   - [ ] Step 3: layers, clip shapes, shader masks, path fills, draw surfaces.
   - [ ] Step 4: goldens on every backend, an Android tablet, a desktop check.
-  - [ ] Step 5: the blur pooled and at reduced resolution on every backend
-        (Metal test: 55–59 fps).
+  - [x] Step 5: the blur at reduced resolution on every backend, pooled on
+        Metal; `BlurOptions` (`any_size`, `keep`) (54–57 fps on a warm iPad,
+        60 without the glows).
+  - [ ] Step 6: one atlas for a frame's blurs (fewer passes per glow);
+        precomputed weights with bilinear tap pairs.
 
 - [ ] **Fragment programs, next**: shader, compose and bloom kinds on
       `BackdropFilter` (blur and glass only today); a FragmentShader in

@@ -3,6 +3,7 @@
 #include "gpu/text_quad.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
+#include "gpu/reduced_blur.hpp"
 #include "text_rasterizer.hpp"
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/text_span.hpp>
@@ -2522,28 +2523,43 @@ void VulkanDrawBackend::runBlurPass(
 std::shared_ptr<GPU::Texture> VulkanDrawBackend::blurTexture(
     std::shared_ptr<GPU::Texture> source,
     float sigma_x, float sigma_y,
-    GPU::CommandEncoder& encoder)
+    GPU::CommandEncoder& encoder,
+    const BlurOptions& options)
 {
     if (!source || !blur_pipeline_) return nullptr;
-
-    const uint32_t tw = static_cast<uint32_t>(source->getWidth());
-    const uint32_t th = static_cast<uint32_t>(source->getHeight());
 
     auto blurUsage = static_cast<GPU::TextureUsage>(
         static_cast<int>(GPU::TextureUsage::renderTarget) |
         static_cast<int>(GPU::TextureUsage::textureBinding));
 
-    // Both passes' targets from the pool: each call its own pair this
-    // frame (an earlier call's composite may still read its pair when the
-    // command buffer runs), reused frames later without reallocating.
-    auto blur_h = offscreen_texture_pool_.acquire(*device_, tw, th, pixel_format_, blurUsage);
-    auto blur_v = offscreen_texture_pool_.acquire(*device_, tw, th, pixel_format_, blurUsage);
-    if (!blur_h || !blur_v) return nullptr;
-
-    runBlurPass(source, blur_h, sigma_x, /*horizontal=*/true,  encoder);
-    runBlurPass(blur_h, blur_v, sigma_y, /*horizontal=*/false, encoder);
-
-    return blur_v;
+    // Every target from the pool: each call its own this frame (an earlier
+    // call's composite may still read its result when the command buffer
+    // runs), reused frames later without reallocating. A result a cache
+    // keeps is dedicated.
+    return detail::reducedBlur(source, sigma_x, sigma_y, options,
+        [&](uint32_t w, uint32_t h, bool result) {
+            return result && options.keep
+                ? createDedicatedOffscreenTexture(w, h)
+                : offscreen_texture_pool_.acquire(*device_, w, h, pixel_format_, blurUsage);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst,
+            float sigma, bool horizontal) {
+            runBlurPass(src, dst, sigma, horizontal, encoder);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst) {
+            auto rpe = beginOffscreenPass(dst, encoder);
+            if (!rpe) return;
+            const float saved_w = vp_w_;
+            const float saved_h = vp_h_;
+            const float w = static_cast<float>(dst->getWidth());
+            const float h = static_cast<float>(dst->getHeight());
+            setViewportSize(w, h);
+            const Rect full = Rect::fromLTWH(0.0f, 0.0f, w, h);
+            drawImage(DrawImageCmd{src, Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), full, 1.0f},
+                      Matrix4::identity(), full, *rpe);
+            rpe->end();
+            setViewportSize(saved_w, saved_h);
+        });
 }
 
 // ---------------------------------------------------------------------------

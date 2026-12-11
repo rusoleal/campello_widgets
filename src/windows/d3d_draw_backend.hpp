@@ -175,7 +175,8 @@ public:
     std::shared_ptr<campello_gpu::Texture> blurTexture(
         std::shared_ptr<campello_gpu::Texture> source,
         float sigma_x, float sigma_y,
-        campello_gpu::CommandEncoder& encoder) override;
+        campello_gpu::CommandEncoder& encoder,
+        const BlurOptions& options = {}) override;
 
     void drawBackdropFilter(
         const DrawBackdropFilterBeginCmd&      cmd,

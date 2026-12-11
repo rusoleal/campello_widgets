@@ -3,6 +3,7 @@
 #include "gpu/text_quad.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
+#include "gpu/reduced_blur.hpp"
 
 #include <iostream>
 
@@ -2284,7 +2285,7 @@ void MetalDrawBackend::runBlurPass(
     u.tex_size[0] = static_cast<float>(src->getWidth());
     u.tex_size[1] = static_cast<float>(src->getHeight());
 
-    auto ubuf = device_->createBuffer(sizeof(BlurUniforms), GPU::BufferUsage::vertex, &u);
+    auto ubuf = blur_uniform_pool_.acquire(*device_, sizeof(BlurUniforms), &u);
     if (!ubuf) { rpe->end(); return; }
 
     GPU::BindGroupDescriptor bgDesc{};
@@ -2306,35 +2307,43 @@ void MetalDrawBackend::runBlurPass(
 std::shared_ptr<GPU::Texture> MetalDrawBackend::blurTexture(
     std::shared_ptr<GPU::Texture> source,
     float sigma_x, float sigma_y,
-    GPU::CommandEncoder& encoder)
+    GPU::CommandEncoder& encoder,
+    const BlurOptions& options)
 {
     if (!source || !blur_pipeline_) return nullptr;
+    // Every target from the offscreen pool: each call its own this frame (an
+    // earlier call's composite may still read its result when the command
+    // buffer runs), reused frames later. A result a cache keeps is dedicated.
+    return detail::reducedBlur(source, sigma_x, sigma_y, options,
+        [&](uint32_t w, uint32_t h, bool result) {
+            return result && options.keep ? createDedicatedOffscreenTexture(w, h)
+                                          : createOffscreenTexture(w, h);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst,
+            float sigma, bool horizontal) {
+            runBlurPass(src, dst, sigma, horizontal, encoder);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst) {
+            upscaleBlur(src, dst, encoder);
+        });
+}
 
-    const uint32_t tw = static_cast<uint32_t>(source->getWidth());
-    const uint32_t th = static_cast<uint32_t>(source->getHeight());
-
-    if (!blur_h_tex_ || blur_tex_w_ != tw || blur_tex_h_ != th)
-    {
-        blur_h_tex_ = device_->createTexture(
-            GPU::TextureType::tt2d, pixel_format_, tw, th, 1, 1, 1,
-            static_cast<GPU::TextureUsage>(
-            static_cast<int>(GPU::TextureUsage::renderTarget) |
-            static_cast<int>(GPU::TextureUsage::textureBinding)));
-        blur_v_tex_ = device_->createTexture(
-            GPU::TextureType::tt2d, pixel_format_, tw, th, 1, 1, 1,
-            static_cast<GPU::TextureUsage>(
-            static_cast<int>(GPU::TextureUsage::renderTarget) |
-            static_cast<int>(GPU::TextureUsage::textureBinding)));
-        blur_tex_w_ = tw;
-        blur_tex_h_ = th;
-    }
-
-    // Horizontal blur: source → blur_h_tex_
-    runBlurPass(source,      blur_h_tex_, sigma_x, /*horizontal=*/true,  encoder);
-    // Vertical blur:   blur_h_tex_ → blur_v_tex_
-    runBlurPass(blur_h_tex_, blur_v_tex_, sigma_y, /*horizontal=*/false, encoder);
-
-    return blur_v_tex_;
+void MetalDrawBackend::upscaleBlur(const std::shared_ptr<GPU::Texture>& src,
+                                   const std::shared_ptr<GPU::Texture>& dst,
+                                   GPU::CommandEncoder& encoder)
+{
+    auto rpe = beginOffscreenPass(dst, encoder);
+    if (!rpe) return;
+    const float saved_w = vp_w_;
+    const float saved_h = vp_h_;
+    const float w = static_cast<float>(dst->getWidth());
+    const float h = static_cast<float>(dst->getHeight());
+    setViewportSize(w, h);
+    const Rect full = Rect::fromLTWH(0.0f, 0.0f, w, h);
+    drawImage(DrawImageCmd{src, Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), full, 1.0f},
+              Matrix4::identity(), full, *rpe);
+    rpe->end();
+    setViewportSize(saved_w, saved_h);
 }
 
 // ---------------------------------------------------------------------------

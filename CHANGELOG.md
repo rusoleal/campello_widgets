@@ -9,11 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `BlurOptions` for `IDrawBackend::blurTexture()`: `any_size` (the result may be smaller than the source, for a caller that stretches it) and `keep` (the result outlives the frame: a dedicated texture, not a pooled one).
 - `Renderer::renderPassRestarts()`: how many times the last frame ended a render pass and began it again for offscreen work (printed with `DebugFlags::printRasterSubPhaseTimings`). `WidgetTester::renderer()`: the renderer `renderToImage()` drew with.
 
 ### Changed
 
 - **Blurred shapes, text shadows and box shadows no longer restart the pass they're drawn into** (`OFFSCREEN_PREPASS_PROPOSAL.md` steps 1–2): their textures are made before the frame's pass begins, and a layer's, mask's, clip shape's or draw surface's children before the child's pass. On a tile-based GPU each restart wrote the whole target out and read it back: campello_fui's demo show on an iPad (A10) went from 16–19 restarts a frame to 1 and from 47 to 51 fps. Images are unchanged. Tests: `OffscreenPrepass.*`.
+- **A wide blur runs at reduced resolution** on Metal, Vulkan and D3D12 (`OFFSCREEN_PREPASS_PROPOSAL.md` step 5, `src/gpu/reduced_blur.hpp`, as Skia and Impeller do): the source is halved until the sigma left is at most 2 texels, blurred there, and scaled back up unless the caller takes it as is (shadows and glows do). On Metal its textures and uniform buffers come from the per-frame pools instead of being allocated each blur. With step 2, campello_fui's demo show on the iPad went from 51 to 54–57 fps. Images differ from 0.37.0's by at most 10/255 at a glow's edge. Tests: `ReducedBlur.*`.
+
+### Fixed
+
+- A blurred shape or box shadow cached for an unchanged `RepaintBoundary` (identity replay) kept the blur's output texture, which came from the per-frame pool (Vulkan, D3D12) or was the one texture every blur wrote (Metal): a later blur could overwrite it. It's now a dedicated texture (`BlurOptions::keep`).
 
 ## [0.38.0] - 2026-12-10
 

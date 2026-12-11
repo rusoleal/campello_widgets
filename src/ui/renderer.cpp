@@ -1841,7 +1841,12 @@ namespace systems::leal::campello_widgets
             // non-downsampled path, so the result is the same blur, just
             // computed over fewer texels.
             const float blur_sigma = sigma / downsample;
-            blurred = draw_backend_->blurTexture(shadow_tex, blur_sigma, blur_sigma, *frame_encoder_);
+            // Drawn stretched over the padded bounds: any size will do; kept
+            // when a replay cache holds it.
+            BlurOptions blur_options;
+            blur_options.any_size = true;
+            blur_options.keep     = replay_region_id != nullptr;
+            blurred = draw_backend_->blurTexture(shadow_tex, blur_sigma, blur_sigma, *frame_encoder_, blur_options);
 
             draw_backend_->setViewportSize(viewport_width, viewport_height);
         }
@@ -2154,7 +2159,12 @@ namespace systems::leal::campello_widgets
             // See applyBoxShadow()'s identical comment for why sigma scales
             // down by the same factor as the texture resolution.
             const float blur_sigma = sigma / downsample;
-            blurred = draw_backend_->blurTexture(shape_tex, blur_sigma, blur_sigma, *frame_encoder_);
+            // Drawn stretched over the padded bounds: any size will do; kept
+            // when a replay cache holds it.
+            BlurOptions blur_options;
+            blur_options.any_size = true;
+            blur_options.keep     = replay_region_id != nullptr;
+            blurred = draw_backend_->blurTexture(shape_tex, blur_sigma, blur_sigma, *frame_encoder_, blur_options);
 
             draw_backend_->setViewportSize(viewport_width, viewport_height);
         }
