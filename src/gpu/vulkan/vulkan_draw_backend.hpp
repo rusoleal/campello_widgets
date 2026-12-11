@@ -238,7 +238,15 @@ public:
     std::shared_ptr<campello_gpu::Texture> blurTexture(
         std::shared_ptr<campello_gpu::Texture> source,
         float sigma_x, float sigma_y,
-        campello_gpu::CommandEncoder& encoder) override;
+        campello_gpu::CommandEncoder& encoder,
+        const BlurOptions& options = {}) override;
+
+    bool blurRegions(
+        std::shared_ptr<campello_gpu::Texture> src,
+        std::shared_ptr<campello_gpu::Texture> dst,
+        const std::vector<BlurRegion>&         regions,
+        bool                                   horizontal,
+        campello_gpu::CommandEncoder&          encoder) override;
 
     bool supportsFragmentProgram(const FragmentProgram& program) const override;
 

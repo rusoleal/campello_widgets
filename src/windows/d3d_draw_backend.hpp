@@ -175,7 +175,15 @@ public:
     std::shared_ptr<campello_gpu::Texture> blurTexture(
         std::shared_ptr<campello_gpu::Texture> source,
         float sigma_x, float sigma_y,
-        campello_gpu::CommandEncoder& encoder) override;
+        campello_gpu::CommandEncoder& encoder,
+        const BlurOptions& options = {}) override;
+
+    bool blurRegions(
+        std::shared_ptr<campello_gpu::Texture> src,
+        std::shared_ptr<campello_gpu::Texture> dst,
+        const std::vector<BlurRegion>&         regions,
+        bool                                   horizontal,
+        campello_gpu::CommandEncoder&          encoder) override;
 
     void drawBackdropFilter(
         const DrawBackdropFilterBeginCmd&      cmd,
@@ -415,6 +423,14 @@ private:
         float sigma,
         bool  horizontal,
         campello_gpu::CommandEncoder& encoder,
+        std::shared_ptr<campello_gpu::BindGroup> src_bind_group);
+    // runBlurPass() over several areas, each with its own sigma (blurRegions()).
+    bool runBlurRegions(
+        std::shared_ptr<campello_gpu::Texture>   src,
+        std::shared_ptr<campello_gpu::Texture>   dst,
+        const std::vector<BlurRegion>&           regions,
+        bool                                     horizontal,
+        campello_gpu::CommandEncoder&            encoder,
         std::shared_ptr<campello_gpu::BindGroup> src_bind_group);
 
     // Build a 256×1 RGBA LUT texture from gradient colors/stops.

@@ -206,7 +206,15 @@ public:
     std::shared_ptr<campello_gpu::Texture> blurTexture(
         std::shared_ptr<campello_gpu::Texture> source,
         float sigma_x, float sigma_y,
-        campello_gpu::CommandEncoder& encoder) override;
+        campello_gpu::CommandEncoder& encoder,
+        const BlurOptions& options = {}) override;
+
+    bool blurRegions(
+        std::shared_ptr<campello_gpu::Texture> src,
+        std::shared_ptr<campello_gpu::Texture> dst,
+        const std::vector<BlurRegion>&         regions,
+        bool                                   horizontal,
+        campello_gpu::CommandEncoder&          encoder) override;
 
     bool supportsFragmentProgram(const FragmentProgram& program) const override;
 
@@ -269,6 +277,7 @@ public:
         shader_mask_uniform_pool_.beginFrame();
         liquid_glass_uniform_pool_.beginFrame();
         liquid_glass_vertex_pool_.beginFrame();
+        blur_uniform_pool_.beginFrame();
         offscreen_texture_pool_.beginFrame();
         offscreen_texture_pool_.evictStale(frame_counter_);
     }
@@ -658,11 +667,13 @@ private:
     // ClipRRect/ClipOval pipeline (reuses quad_bgl_: child tex@0, sampler@1).
     std::shared_ptr<campello_gpu::RenderPipeline>  clip_shape_pipeline_;
 
-    // Persistent blur scratch textures (resized on demand).
-    std::shared_ptr<campello_gpu::Texture>          blur_h_tex_;
-    std::shared_ptr<campello_gpu::Texture>          blur_v_tex_;
-    uint32_t                                        blur_tex_w_ = 0;
-    uint32_t                                        blur_tex_h_ = 0;
+    // BlurUniforms for runBlurPass(): two per blur, from a ring instead of
+    // a new buffer each pass. Its targets come from offscreen_texture_pool_.
+    UniformBufferPool blur_uniform_pool_;
+    // A reduced-resolution blur's result drawn over the whole of `dst`.
+    void upscaleBlur(const std::shared_ptr<campello_gpu::Texture>& src,
+                     const std::shared_ptr<campello_gpu::Texture>& dst,
+                     campello_gpu::CommandEncoder& encoder);
 
     float vp_w_ = 800.0f;
     float vp_h_ = 600.0f;

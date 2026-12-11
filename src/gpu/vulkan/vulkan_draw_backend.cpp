@@ -3,6 +3,7 @@
 #include "gpu/text_quad.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
+#include "gpu/reduced_blur.hpp"
 #include "text_rasterizer.hpp"
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/text_span.hpp>
@@ -2468,13 +2469,27 @@ void VulkanDrawBackend::runBlurPass(
     float sigma, bool horizontal,
     GPU::CommandEncoder& encoder)
 {
-    if (!blur_pipeline_ || !quad_bgl_ || !linear_sampler_ || !src || !dst) return;
+    if (!dst) return;
+    const BlurRegion whole{
+        Rect::fromLTWH(0.0f, 0.0f, static_cast<float>(dst->getWidth()), static_cast<float>(dst->getHeight())),
+        Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), sigma};
+    blurRegions(std::move(src), std::move(dst), {whole}, horizontal, encoder);
+}
+
+bool VulkanDrawBackend::blurRegions(
+    std::shared_ptr<GPU::Texture>  src,
+    std::shared_ptr<GPU::Texture>  dst,
+    const std::vector<BlurRegion>& regions,
+    bool                           horizontal,
+    GPU::CommandEncoder&           encoder)
+{
+    if (!blur_pipeline_ || !quad_bgl_ || !linear_sampler_ || !src || !dst) return false;
 
     const uint32_t tw = static_cast<uint32_t>(dst->getWidth());
     const uint32_t th = static_cast<uint32_t>(dst->getHeight());
 
     auto dst_view = dst->createView(pixel_format_, 1);
-    if (!dst_view) return;
+    if (!dst_view) return false;
     frame_views_.push_back(dst_view);
 
     GPU::ColorAttachment ca{};
@@ -2487,20 +2502,7 @@ void VulkanDrawBackend::runBlurPass(
     GPU::BeginRenderPassDescriptor desc{};
     desc.colorAttachments = {ca};
     auto rpe = encoder.beginRenderPass(desc);
-    if (!rpe) return;
-
-    BlurUniforms u{};
-    u.dstRect[0]  = 0.0f; u.dstRect[1] = 0.0f;
-    u.dstRect[2]  = static_cast<float>(tw);
-    u.dstRect[3]  = static_cast<float>(th);
-    u.srcRect[0]  = 0.0f; u.srcRect[1] = 0.0f;
-    u.srcRect[2]  = 1.0f; u.srcRect[3] = 1.0f;
-    u.viewport[0] = static_cast<float>(tw);
-    u.viewport[1] = static_cast<float>(th);
-    u.sigma       = sigma;
-    u.horizontal  = horizontal ? 1.0f : 0.0f;
-    u.tex_size[0] = static_cast<float>(src->getWidth());
-    u.tex_size[1] = static_cast<float>(src->getHeight());
+    if (!rpe) return false;
 
     GPU::BindGroupDescriptor bg{};
     bg.layout  = quad_bgl_;
@@ -2509,41 +2511,78 @@ void VulkanDrawBackend::runBlurPass(
         { 2, linear_sampler_ }
     };
     auto bind_group = device_->createBindGroup(bg);
-    if (!bind_group) { rpe->end(); return; }
+    if (!bind_group) { rpe->end(); return false; }
 
     rpe->setViewport(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th), 0.0f, 1.0f);
+    // The whole target: no scissor of an earlier pass (one shape's) applies.
+    rpe->setScissorRect(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th));
+    last_scissor_x_ = last_scissor_y_ = last_scissor_w_ = last_scissor_h_ = -1.0f;
     rpe->setPipeline(blur_pipeline_);
     rpe->setBindGroup(0, bind_group);
-    rpe->setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(BlurUniforms), &u);
-    rpe->draw(6);
+    for (const BlurRegion& r : regions)
+    {
+        BlurUniforms u{};
+        u.dstRect[0]  = r.dst.x;
+        u.dstRect[1]  = r.dst.y;
+        u.dstRect[2]  = r.dst.width;
+        u.dstRect[3]  = r.dst.height;
+        u.srcRect[0]  = r.src.x;
+        u.srcRect[1]  = r.src.y;
+        u.srcRect[2]  = r.src.x + r.src.width;
+        u.srcRect[3]  = r.src.y + r.src.height;
+        u.viewport[0] = static_cast<float>(tw);
+        u.viewport[1] = static_cast<float>(th);
+        u.sigma       = r.sigma;
+        u.horizontal  = horizontal ? 1.0f : 0.0f;
+        u.tex_size[0] = static_cast<float>(src->getWidth());
+        u.tex_size[1] = static_cast<float>(src->getHeight());
+        rpe->setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(BlurUniforms), &u);
+        rpe->draw(6);
+    }
     rpe->end();
+    return true;
 }
 
 std::shared_ptr<GPU::Texture> VulkanDrawBackend::blurTexture(
     std::shared_ptr<GPU::Texture> source,
     float sigma_x, float sigma_y,
-    GPU::CommandEncoder& encoder)
+    GPU::CommandEncoder& encoder,
+    const BlurOptions& options)
 {
     if (!source || !blur_pipeline_) return nullptr;
-
-    const uint32_t tw = static_cast<uint32_t>(source->getWidth());
-    const uint32_t th = static_cast<uint32_t>(source->getHeight());
 
     auto blurUsage = static_cast<GPU::TextureUsage>(
         static_cast<int>(GPU::TextureUsage::renderTarget) |
         static_cast<int>(GPU::TextureUsage::textureBinding));
 
-    // Both passes' targets from the pool: each call its own pair this
-    // frame (an earlier call's composite may still read its pair when the
-    // command buffer runs), reused frames later without reallocating.
-    auto blur_h = offscreen_texture_pool_.acquire(*device_, tw, th, pixel_format_, blurUsage);
-    auto blur_v = offscreen_texture_pool_.acquire(*device_, tw, th, pixel_format_, blurUsage);
-    if (!blur_h || !blur_v) return nullptr;
-
-    runBlurPass(source, blur_h, sigma_x, /*horizontal=*/true,  encoder);
-    runBlurPass(blur_h, blur_v, sigma_y, /*horizontal=*/false, encoder);
-
-    return blur_v;
+    // Every target from the pool: each call its own this frame (an earlier
+    // call's composite may still read its result when the command buffer
+    // runs), reused frames later without reallocating. A result a cache
+    // keeps is dedicated.
+    return detail::reducedBlur(source, sigma_x, sigma_y, options,
+        [&](uint32_t w, uint32_t h, bool result) {
+            return result && options.keep
+                ? createDedicatedOffscreenTexture(w, h)
+                : offscreen_texture_pool_.acquire(*device_, w, h, pixel_format_, blurUsage);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst,
+            float sigma, bool horizontal) {
+            runBlurPass(src, dst, sigma, horizontal, encoder);
+        },
+        [&](const std::shared_ptr<GPU::Texture>& src, const std::shared_ptr<GPU::Texture>& dst) {
+            auto rpe = beginOffscreenPass(dst, encoder);
+            if (!rpe) return;
+            const float saved_w = vp_w_;
+            const float saved_h = vp_h_;
+            const float w = static_cast<float>(dst->getWidth());
+            const float h = static_cast<float>(dst->getHeight());
+            setViewportSize(w, h);
+            const Rect full = Rect::fromLTWH(0.0f, 0.0f, w, h);
+            drawImage(DrawImageCmd{src, Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f), full, 1.0f},
+                      Matrix4::identity(), full, *rpe);
+            rpe->end();
+            setViewportSize(saved_w, saved_h);
+        });
 }
 
 // ---------------------------------------------------------------------------

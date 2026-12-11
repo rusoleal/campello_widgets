@@ -1,3 +1,4 @@
+#include "gpu/reduced_blur.hpp"
 #include <campello_widgets/ui/renderer.hpp>
 #include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/pixel_image.hpp>
@@ -388,6 +389,7 @@ namespace systems::leal::campello_widgets
         if (draw_backend_) {
             draw_backend_->setViewport(package.viewport_width, package.viewport_height);
             draw_backend_->setDevicePixelRatio(dpr);
+            backend_dpr_ = dpr;
         }
 
         // "Raster" phase: GPU command encoding + submission — mirrors
@@ -424,6 +426,16 @@ namespace systems::leal::campello_widgets
         prev2_frame_bd_view_.reset();
         prev2_frame_bd_view_ = std::move(prev_frame_bd_view_);
         prev_frame_bd_view_  = std::move(frame_bd_view_);
+
+        // ------------------------------------------------------------------
+        // Pass 0: offscreen work (blurred shapes, text and box shadows)
+        // before any pass on the target, so the passes below composite it
+        // without ending and restarting (OFFSCREEN_PREPASS_PROPOSAL.md).
+        // ------------------------------------------------------------------
+        pass_restarts_ = 0;
+        prepared_offscreen_.clear();
+        prepareOffscreen(package.draw_list, package.viewport_width, package.viewport_height, dpr);
+        markSubPhase("prepare");
 
         // ------------------------------------------------------------------
         // Pass 1 (optional): backdrop capture
@@ -506,6 +518,7 @@ namespace systems::leal::campello_widgets
 
         if (!main_rpe) {
             std::fprintf(stderr, "[raster] beginRenderPass returned null\n");
+            prepared_offscreen_.clear();
             frame_encoder_ = nullptr;
             frame_target_.reset();
             // createCommandEncoder() already advanced the frames-in-flight
@@ -531,6 +544,10 @@ namespace systems::leal::campello_widgets
         markSubPhase("main flush");
         main_rpe->end();
         markSubPhase("main end");
+        prepared_offscreen_.clear();
+        last_pass_restarts_ = pass_restarts_;
+        if (print_sub_phases)
+            std::fprintf(stderr, "  [raster] pass restarts    %d\n", pass_restarts_);
 
         for (const auto& record : package.after_draw) record(*encoder);
 
@@ -868,6 +885,9 @@ namespace systems::leal::campello_widgets
         bool                  in_save_layer  = false;
         DrawList              save_layer_cmds;
         SaveLayerCmd          save_layer_info{Rect{}, Paint{}};
+        const void*           save_layer_key = nullptr;
+        const void*           shader_mask_key = nullptr;
+        const void*           clip_shape_key  = nullptr;
 
         // ClipRRect/ClipOval accumulation state. Unlike ShaderMask, clip
         // pushes share a single generic PopClipRectCmd with plain
@@ -905,7 +925,12 @@ namespace systems::leal::campello_widgets
 
         // Per-draw-command-type timing breakdown (diagnostic only — see
         // DebugFlags::printRasterSubPhaseTimings doc comment).
-        const bool print_breakdown = !backdrop_pass && DebugFlags::printRasterSubPhaseTimings;
+        const bool print_breakdown = !backdrop_pass && !preparing_offscreen_ && DebugFlags::printRasterSubPhaseTimings;
+        // prepareOffscreen()'s walk: only the offscreen work of the commands
+        // at this level runs; nothing is drawn on a target, and the
+        // accumulated regions below (masks, layers, clip shapes, surfaces)
+        // are left to the main pass.
+        const bool preparing = preparing_offscreen_;
         struct TypeStats { int count = 0; float ms = 0.0f; };
         TypeStats rect_stats, text_stats, image_stats, circle_stats, oval_stats, rrect_stats, line_stats;
         TypeStats backdrop_stats; // BackdropFilter's main-pass composite draw — previously untimed.
@@ -949,7 +974,8 @@ namespace systems::leal::campello_widgets
                         timeDraw(shader_mask_stats, [&] {
                             applyShaderMask(shader_mask_info, shader_mask_cmds,
                                             rpe, target_view, viewport_width, viewport_height, dpr,
-                                            current_transform, current_clip, rid, rinc, ridx);
+                                            current_transform, current_clip, rid, rinc, ridx,
+                                            shader_mask_key);
                         });
                         shader_mask_cmds.clear();
                     }
@@ -979,7 +1005,7 @@ namespace systems::leal::campello_widgets
                         }
                         applySaveLayer(save_layer_info, save_layer_cmds,
                                        rpe, target_view, viewport_width, viewport_height, dpr,
-                                       current_transform, current_clip, rid, rinc, ridx);
+                                       current_transform, current_clip, rid, rinc, ridx, save_layer_key);
                         save_layer_cmds.clear();
                     }
                     else
@@ -1020,7 +1046,8 @@ namespace systems::leal::campello_widgets
                                 applyClipShape(clip_shape_bounds, clip_shape_corner_r,
                                                clip_shape_is_oval, clip_shape_cmds,
                                                rpe, target_view, viewport_width, viewport_height, dpr,
-                                               current_transform, current_clip, rid, rinc, ridx);
+                                               current_transform, current_clip, rid, rinc, ridx,
+                                               clip_shape_key);
                             });
                             clip_shape_cmds.clear();
                         }
@@ -1042,8 +1069,9 @@ namespace systems::leal::campello_widgets
                     if constexpr (std::is_same_v<T, DrawSurfaceUpdateEndCmd>)
                     {
                         in_surface_update = false;
-                        applyDrawSurfaceUpdate(surface_update_info, surface_update_cmds,
-                                               rpe, target_view, viewport_width, viewport_height, dpr);
+                        if (!preparing)
+                            applyDrawSurfaceUpdate(surface_update_info, surface_update_cmds,
+                                                   rpe, target_view, viewport_width, viewport_height, dpr);
                         surface_update_cmds.clear();
                     }
                     else
@@ -1087,6 +1115,8 @@ namespace systems::leal::campello_widgets
                 // through applyMaskFilterBlur() (its local `bounds` must
                 // cover everything it draws, stroke included), else as is.
                 using DrawFn = std::function<void(const Matrix4&, const Rect&, GPU::RenderPassEncoder&)>;
+                // `&cmd` keys the texture prepareOffscreen() made for this
+                // command (the same address in both walks of the frame's list).
                 auto blurredOr = [&](TypeStats& stats, const Paint& paint, const Rect& bounds, const DrawFn& draw)
                 {
                     if (paint.mask_blur_sigma.has_value() && *paint.mask_blur_sigma > 0.0f)
@@ -1095,14 +1125,21 @@ namespace systems::leal::campello_widgets
                         timeDraw(stats, [&] {
                             applyMaskFilterBlur(bounds, *paint.mask_blur_sigma, draw,
                                 rpe, target_view, viewport_width, viewport_height, dpr,
-                                current_transform, current_clip, rid, rinc, ridx);
+                                current_transform, current_clip, rid, rinc, ridx, &cmd);
                         });
                     }
-                    else
+                    else if (!preparing)
                     {
                         timeDraw(stats, [&] { draw(current_transform, current_clip, *rpe); });
                     }
                 };
+
+                // Draws that have no offscreen work: nothing to prepare.
+                if constexpr (std::is_same_v<T, DrawImageCmd> || std::is_same_v<T, DrawTintedImageCmd> ||
+                              std::is_same_v<T, DrawVerticesCmd> || std::is_same_v<T, DrawBackdropFilterBeginCmd>)
+                {
+                    if (preparing) return;
+                }
 
                 if constexpr (std::is_same_v<T, DrawRectCmd>)
                 {
@@ -1128,10 +1165,10 @@ namespace systems::leal::campello_widgets
                                     drawCachedText(c, t, cl, enc);
                                 },
                                 rpe, target_view, viewport_width, viewport_height, dpr,
-                                current_transform, current_clip, rid, rinc, ridx);
+                                current_transform, current_clip, rid, rinc, ridx, &cmd);
                         });
                     }
-                    else
+                    else if (!preparing)
                     {
                         timeDraw(text_stats, [&] { drawCachedText(c, current_transform, current_clip, *rpe); });
                     }
@@ -1232,7 +1269,11 @@ namespace systems::leal::campello_widgets
                                 contours.push_back(std::move(pts));
                             }
                             auto [rid, rinc, ridx] = currentReplayKey();
-                            if (blurred)
+                            if (preparing)
+                            {
+                                // Not prepared yet: the main pass makes it.
+                            }
+                            else if (blurred)
                             {
                                 timeDraw(circle_stats, [&] {
                                     applyBlurredPathFill(contours, c, rpe, target_view, viewport_width,
@@ -1297,6 +1338,7 @@ namespace systems::leal::campello_widgets
                     // can be rendered offscreen and composited through an
                     // SDF rounded-rect/ellipse mask — see applyClipShape().
                     in_clip_shape    = true;
+                    clip_shape_key   = &cmd;  // keys its prepared texture
                     clip_shape_depth = 1;
                     clip_shape_cmds.clear();
                     if constexpr (std::is_same_v<T, PushClipRRectCmd>)
@@ -1341,6 +1383,7 @@ namespace systems::leal::campello_widgets
                 {
                     in_shader_mask  = true;
                     shader_mask_info = c;
+                    shader_mask_key  = &cmd;  // keys its prepared texture
                 }
                 else if constexpr (std::is_same_v<T, DrawShaderMaskEndCmd>)
                 {
@@ -1350,6 +1393,7 @@ namespace systems::leal::campello_widgets
                 {
                     in_save_layer  = true;
                     save_layer_info = c;
+                    save_layer_key  = &cmd;  // keys its prepared texture
                 }
                 else if constexpr (std::is_same_v<T, SaveLayerEndCmd>)
                 {
@@ -1387,7 +1431,7 @@ namespace systems::leal::campello_widgets
                     }
                     timeDraw(shadow_stats, [&] {
                         applyBoxShadow(c, rpe, target_view, viewport_width, viewport_height,
-                                       dpr, current_transform, current_clip, rid, rinc, ridx);
+                                       dpr, current_transform, current_clip, rid, rinc, ridx, &cmd);
                     });
                 }
 
@@ -1432,9 +1476,29 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
+
+        // Made by the prepare walk: only the composite is left.
+        if (!preparing_offscreen_ && command_key && rpe)
+        {
+            auto it = prepared_offscreen_.find(command_key);
+            if (it != prepared_offscreen_.end())
+            {
+                if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
+                    compositeFragmentShaderMask(cmd, *fs, it->second.texture, rpe, target_view,
+                                                dpr, transform, clip);
+                else
+                    draw_backend_->drawShaderMaskComposite(it->second.texture, cmd, transform, clip, *rpe);
+                return;
+            }
+        }
+        // The prepare walk draws the children now and keeps them for the
+        // pass they're composited into (see applySaveLayer()).
+        if (preparing_offscreen_ && !command_key) return;
+        const bool preparing = preparing_offscreen_;
 
         // Cache-hit path: this exact bracket was already composited on a
         // previous frame this same replay region was seen, and the region
@@ -1450,6 +1514,7 @@ namespace systems::leal::campello_widgets
             if (it != shader_mask_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
+                if (preparing) return;  // the main pass composites it from the cache
                 if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
                     compositeFragmentShaderMask(cmd, *fs, it->second.texture, rpe, target_view,
                                                 dpr, transform, clip);
@@ -1475,50 +1540,25 @@ namespace systems::leal::campello_widgets
         if (!child_tex) return;
 
         // End the current main render pass.
-        rpe->end();
+        if (!preparing) rpe->end();
 
+        // Translate child commands so they paint at (0,0) in the offscreen
+        // tex — see translateChildCommands()'s doc for why this can't be
+        // a bare PushTransformCmd wrap.
+        DrawList translated = translateChildCommands(child_cmds, cmd.bounds.x, cmd.bounds.y);
         // Render the ShaderMask's children into child_tex.
-        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
-        if (child_rpe)
-        {
-            // Translate child commands so they paint at (0,0) in the offscreen
-            // tex — see translateChildCommands()'s doc for why this can't be
-            // a bare PushTransformCmd wrap.
-            DrawList translated = translateChildCommands(child_cmds, cmd.bounds.x, cmd.bounds.y);
-
-            // See applyClipShape() for why the backend viewport must track
-            // the offscreen texture's own resolution during this sub-pass —
-            // and why this must be setViewportSize(), not setViewport(): the
-            // latter also cycles the uniform-buffer pools' per-frame ring
-            // generation, which must only advance once per real frame. Doing
-            // it here (mid-frame, possibly several times for several
-            // composites) wraps the ring around while earlier draws in this
-            // same not-yet-submitted command buffer still reference pooled
-            // buffers by index, so a later draw's upload() can silently
-            // overwrite an earlier draw's uniforms before the GPU ever reads
-            // them — corrupting unrelated draws recorded earlier in the pass.
-            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
-
-            // A view of child_tex itself, in case a nested ShaderMask/
-            // ClipRRect/ClipOval inside this one needs to restart against
-            // it (see flushDrawList()'s target_view contract).
-            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
-            flushDrawList(translated, child_rpe, child_view,
-                          static_cast<float>(tw), static_cast<float>(th), dpr,
-                          /*backdrop_pass=*/false);
-            child_rpe->end();
-
-            draw_backend_->setViewportSize(viewport_width, viewport_height);
-        }
+        const bool child_rpe = drawChildrenOffscreen(child_tex, translated, tw, th, dpr,
+                                                     viewport_width, viewport_height);
 
         // Restart whatever render pass was active before this composite.
-        rpe = restartRenderPass(target_view);
+        if (!preparing) rpe = restartRenderPass(target_view);
 
         // Composite child_tex × shader mask → main pass.
         // Pass the DPR transform so the compositor places the result in physical pixels.
         if (child_rpe)
         {
-            if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
+            if (preparing) addPrepared(command_key, PreparedOffscreen{child_tex, cmd.bounds});
+            else if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
                 compositeFragmentShaderMask(cmd, *fs, child_tex, rpe, target_view,
                                             dpr, transform, clip);
             else
@@ -1558,9 +1598,24 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
+
+        // Made by the prepare walk: only the composite is left.
+        if (!preparing_offscreen_ && command_key && rpe)
+        {
+            auto it = prepared_offscreen_.find(command_key);
+            if (it != prepared_offscreen_.end())
+            {
+                draw_backend_->drawClipShapeComposite(
+                    it->second.texture, bounds, corner_radius, is_oval, transform, clip, *rpe);
+                return;
+            }
+        }
+        if (preparing_offscreen_ && !command_key) return;
+        const bool preparing = preparing_offscreen_;
 
         // Cache-hit path — see applyShaderMask()'s identical comment and
         // clip_shape_gpu_cache_'s doc comment.
@@ -1572,6 +1627,7 @@ namespace systems::leal::campello_widgets
             if (it != clip_shape_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
+                if (preparing) return;  // the main pass composites it from the cache
                 draw_backend_->drawClipShapeComposite(
                     it->second.texture, it->second.bounds, it->second.corner_radius,
                     it->second.is_oval, transform, clip, *rpe);
@@ -1606,31 +1662,20 @@ namespace systems::leal::campello_widgets
             : draw_backend_->createOffscreenTexture(tw, th);
         if (!child_tex) return;
 
-        rpe->end();
+        if (!preparing) rpe->end();
 
-        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
-        if (child_rpe)
-        {
-            // See translateChildCommands()'s doc for why this can't be a
-            // bare PushTransformCmd wrap.
-            DrawList translated = translateChildCommands(child_cmds, bounds.x, bounds.y);
+        // See translateChildCommands()'s doc for why this can't be a
+        // bare PushTransformCmd wrap.
+        DrawList translated = translateChildCommands(child_cmds, bounds.x, bounds.y);
+        const bool child_rpe = drawChildrenOffscreen(child_tex, translated, tw, th, dpr,
+                                                     viewport_width, viewport_height);
 
-            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
-
-            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
-            flushDrawList(translated, child_rpe, child_view,
-                          static_cast<float>(tw), static_cast<float>(th), dpr,
-                          /*backdrop_pass=*/false);
-            child_rpe->end();
-
-            draw_backend_->setViewportSize(viewport_width, viewport_height);
-        }
-
-        rpe = restartRenderPass(target_view);
+        if (!preparing) rpe = restartRenderPass(target_view);
 
         if (child_rpe)
         {
-            draw_backend_->drawClipShapeComposite(
+            if (preparing) addPrepared(command_key, PreparedOffscreen{child_tex, bounds});
+            else draw_backend_->drawClipShapeComposite(
                 child_tex, bounds, corner_radius, is_oval, transform, clip, *rpe);
 
             // Populate the cache for a future replay — see
@@ -1648,6 +1693,20 @@ namespace systems::leal::campello_widgets
         }
     }
 
+    namespace
+    {
+        // The fraction of `dpr` a shape drawn with `transform` (which carries
+        // the pixel ratio) covers on screen, at most 1: a shape the
+        // transform shrinks needs no more pixels than it shows.
+        float rasterScale(const Matrix4& transform, float dpr)
+        {
+            const auto& m = transform.data;
+            const float on_screen = std::max(std::hypot(m[0], m[4]), std::hypot(m[1], m[5]));
+            if (!std::isfinite(on_screen) || on_screen <= 0.0f || !(dpr > 0.0f)) return 1.0f;
+            return std::clamp(on_screen / dpr, 1.0f / 16.0f, 1.0f);
+        }
+    }
+
     void Renderer::applyBoxShadow(
         const DrawShadowCmd&                                cmd,
         std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
@@ -1659,9 +1718,11 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_) return;
+        if (!preparing_offscreen_ && drawPrepared(command_key, transform, clip, rpe)) return;
 
         // Cache-hit path — see applyClipShape()'s identical comment and
         // shadow_gpu_cache_'s doc comment.
@@ -1673,6 +1734,7 @@ namespace systems::leal::campello_widgets
             if (it != shadow_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
+                if (preparing_offscreen_) return;  // the main pass draws it from the cache
                 const Rect& cb = it->second.bounds;
                 const float cm = it->second.margin;
                 DrawImageCmd img_cmd{
@@ -1729,11 +1791,42 @@ namespace systems::leal::campello_widgets
         // perceptually free once the blur itself is already wide enough to
         // dominate over the resolution loss.
         const float downsample    = (sigma >= 1.5f) ? 2.0f : 1.0f;
-        const float effective_dpr = dpr / downsample;
+        // At most at its scale on screen: a shape the transform shrinks
+        // (a show fitted to a smaller screen) is drawn and blurred at that
+        // size, its sigma with it; it looks the same once composited.
+        const float raster        = rasterScale(transform, dpr);
+        const float effective_dpr = dpr * raster / downsample;
 
         const uint32_t tw = static_cast<uint32_t>(std::ceil(padded_w * effective_dpr));
         const uint32_t th = static_cast<uint32_t>(std::ceil(padded_h * effective_dpr));
         if (tw == 0 || th == 0) return;
+
+        // Prepare walk: joins the batch, as in applyMaskFilterBlur().
+        if (preparing_offscreen_ && blur_jobs_ && command_key && replay_region_id == nullptr)
+        {
+            Matrix4 dpr_scale = Matrix4::identity();
+            dpr_scale.data[0] = effective_dpr;
+            dpr_scale.data[5] = effective_dpr;
+            const Rect  local_bounds = Rect::fromLTWH(margin, margin, bounds.width, bounds.height);
+            const Color color        = cmd.color;
+            auto draw = [this, rr, color, local_bounds](const Matrix4& t, const Rect& cl,
+                                                        GPU::RenderPassEncoder& enc) {
+                if (rr.radius_x > 0.0f || rr.radius_y > 0.0f)
+                {
+                    DrawRRectCmd c{RRect{local_bounds, rr.radius_x, rr.radius_y}, Paint::filled(color)};
+                    draw_backend_->drawRRect(c, t, cl, enc);
+                }
+                else
+                {
+                    DrawRectCmd c{local_bounds, Paint::filled(color)};
+                    draw_backend_->drawRect(c, t, cl, enc);
+                }
+            };
+            blur_jobs_->push_back(BlurJob{command_key, std::move(draw), dpr_scale,
+                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma * raster / downsample,
+                Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
+            return;
+        }
 
         // See applyClipShape()'s identical comment: a texture that will be
         // stashed in shadow_gpu_cache_ for future identity-replay reuse
@@ -1743,7 +1836,7 @@ namespace systems::leal::campello_widgets
             : draw_backend_->createOffscreenTexture(tw, th);
         if (!shadow_tex) return;
 
-        rpe->end();
+        if (!preparing_offscreen_) rpe->end();
 
         std::shared_ptr<campello_gpu::Texture> blurred;
         auto shadow_rpe = draw_backend_->beginOffscreenPass(shadow_tex, *frame_encoder_);
@@ -1792,22 +1885,39 @@ namespace systems::leal::campello_widgets
             // sigma-as-a-fraction-of-the-padded-region identical to the
             // non-downsampled path, so the result is the same blur, just
             // computed over fewer texels.
-            const float blur_sigma = sigma / downsample;
-            blurred = draw_backend_->blurTexture(shadow_tex, blur_sigma, blur_sigma, *frame_encoder_);
+            const float blur_sigma = sigma * raster / downsample;
+            // Drawn stretched over the padded bounds: any size will do; kept
+            // when a replay cache holds it.
+            BlurOptions blur_options;
+            blur_options.any_size = true;
+            blur_options.keep     = replay_region_id != nullptr;
+            blurred = draw_backend_->blurTexture(shadow_tex, blur_sigma, blur_sigma, *frame_encoder_, blur_options);
 
             draw_backend_->setViewportSize(viewport_width, viewport_height);
         }
 
-        rpe = restartRenderPass(target_view);
+        if (preparing_offscreen_)
+        {
+            if (blurred && command_key)
+                addPrepared(command_key, PreparedOffscreen{
+                    blurred, Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
+        }
+        else
+        {
+            rpe = restartRenderPass(target_view);
+        }
 
         if (blurred)
         {
-            DrawImageCmd img_cmd{
-                blurred,
-                Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f),
-                Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h),
-                1.0f };
-            draw_backend_->drawImage(img_cmd, transform, clip, *rpe);
+            if (!preparing_offscreen_)
+            {
+                DrawImageCmd img_cmd{
+                    blurred,
+                    Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f),
+                    Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h),
+                    1.0f };
+                draw_backend_->drawImage(img_cmd, transform, clip, *rpe);
+            }
 
             // Populate the cache for a future replay — see
             // applyClipShape()'s identical comment.
@@ -2001,9 +2111,11 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_) return;
+        if (!preparing_offscreen_ && drawPrepared(command_key, transform, clip, rpe)) return;
 
         // Cache-hit path — see applyClipShape()'s identical comment and
         // mask_blur_gpu_cache_'s doc comment.
@@ -2015,6 +2127,7 @@ namespace systems::leal::campello_widgets
             if (it != mask_blur_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
+                if (preparing_offscreen_) return;  // the main pass draws it from the cache
                 const Rect& cb = it->second.bounds;
                 const float cm = it->second.margin;
                 DrawImageCmd img_cmd{
@@ -2042,11 +2155,30 @@ namespace systems::leal::campello_widgets
         const float padded_h = bounds.height + 2.0f * margin;
 
         const float downsample    = (sigma >= 1.5f) ? 2.0f : 1.0f;
-        const float effective_dpr = dpr / downsample;
+        // At most at its scale on screen: a shape the transform shrinks
+        // (a show fitted to a smaller screen) is drawn and blurred at that
+        // size, its sigma with it; it looks the same once composited.
+        const float raster        = rasterScale(transform, dpr);
+        const float effective_dpr = dpr * raster / downsample;
 
         const uint32_t tw = static_cast<uint32_t>(std::ceil(padded_w * effective_dpr));
         const uint32_t th = static_cast<uint32_t>(std::ceil(padded_h * effective_dpr));
         if (tw == 0 || th == 0) return;
+
+        // Prepare walk: the shape and its blur join the batch of every blur
+        // at this level (one atlas, see runBlurJobs()), unless a replay
+        // cache keeps the result, which needs a texture of its own.
+        if (preparing_offscreen_ && blur_jobs_ && command_key && replay_region_id == nullptr)
+        {
+            Matrix4 dpr_scale = Matrix4::identity();
+            dpr_scale.data[0] = effective_dpr;
+            dpr_scale.data[5] = effective_dpr;
+            blur_jobs_->push_back(BlurJob{command_key, draw_shape,
+                dpr_scale * Matrix4::translate({margin - bounds.x, margin - bounds.y, 0.0f}),
+                Rect::fromLTWH(0.0f, 0.0f, padded_w, padded_h), tw, th, sigma * raster / downsample,
+                Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
+            return;
+        }
 
         // See applyClipShape()'s identical comment: a texture that will be
         // stashed in mask_blur_gpu_cache_ for future identity-replay reuse
@@ -2056,7 +2188,7 @@ namespace systems::leal::campello_widgets
             : draw_backend_->createOffscreenTexture(tw, th);
         if (!shape_tex) return;
 
-        rpe->end();
+        if (!preparing_offscreen_) rpe->end();
 
         std::shared_ptr<campello_gpu::Texture> blurred;
         auto shape_rpe = draw_backend_->beginOffscreenPass(shape_tex, *frame_encoder_);
@@ -2087,22 +2219,39 @@ namespace systems::leal::campello_widgets
 
             // See applyBoxShadow()'s identical comment for why sigma scales
             // down by the same factor as the texture resolution.
-            const float blur_sigma = sigma / downsample;
-            blurred = draw_backend_->blurTexture(shape_tex, blur_sigma, blur_sigma, *frame_encoder_);
+            const float blur_sigma = sigma * raster / downsample;
+            // Drawn stretched over the padded bounds: any size will do; kept
+            // when a replay cache holds it.
+            BlurOptions blur_options;
+            blur_options.any_size = true;
+            blur_options.keep     = replay_region_id != nullptr;
+            blurred = draw_backend_->blurTexture(shape_tex, blur_sigma, blur_sigma, *frame_encoder_, blur_options);
 
             draw_backend_->setViewportSize(viewport_width, viewport_height);
         }
 
-        rpe = restartRenderPass(target_view);
+        if (preparing_offscreen_)
+        {
+            if (blurred && command_key)
+                addPrepared(command_key, PreparedOffscreen{
+                    blurred, Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h)});
+        }
+        else
+        {
+            rpe = restartRenderPass(target_view);
+        }
 
         if (blurred)
         {
-            DrawImageCmd img_cmd{
-                blurred,
-                Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f),
-                Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h),
-                1.0f };
-            draw_backend_->drawImage(img_cmd, transform, clip, *rpe);
+            if (!preparing_offscreen_)
+            {
+                DrawImageCmd img_cmd{
+                    blurred,
+                    Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f),
+                    Rect::fromLTWH(bounds.x - margin, bounds.y - margin, padded_w, padded_h),
+                    1.0f };
+                draw_backend_->drawImage(img_cmd, transform, clip, *rpe);
+            }
 
             if (replay_region_id != nullptr)
             {
@@ -2128,9 +2277,25 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
+
+        // Made by the prepare walk: only the composite is left.
+        if (!preparing_offscreen_ && command_key && rpe)
+        {
+            auto it = prepared_offscreen_.find(command_key);
+            if (it != prepared_offscreen_.end())
+            {
+                draw_backend_->saveLayerComposite(it->second.texture, cmd, transform, clip, *rpe);
+                return;
+            }
+        }
+        // The prepare walk makes the layer now and keeps it for the pass
+        // it's drawn into; without a key there's nothing to keep it by.
+        if (preparing_offscreen_ && !command_key) return;
+        const bool preparing = preparing_offscreen_;
 
         // The layer is rasterized at its scale on screen (`transform`
         // includes the pixel ratio), not just the pixel ratio: a screen
@@ -2163,11 +2328,17 @@ namespace systems::leal::campello_widgets
                 {
                     // The cached layer is the unfiltered content: the filter
                     // (its uniforms may have changed) runs every time.
-                    rpe->end();
+                    if (!preparing) rpe->end();
                     layer = filterLayer(*cmd.paint.image_filter, layer,
                                         cmd.bounds.width, cmd.bounds.height, dpr);
+                    if (preparing)
+                    {
+                        if (layer) addPrepared(command_key, PreparedOffscreen{layer, cmd.bounds});
+                        return;
+                    }
                     rpe = restartRenderPass(target_view);
                 }
+                if (preparing) return;  // the main pass draws it from the cache
                 draw_backend_->saveLayerComposite(layer, cmd, transform, clip, *rpe);
                 return;
             }
@@ -2186,36 +2357,25 @@ namespace systems::leal::campello_widgets
             : draw_backend_->createOffscreenTexture(tw, th);
         if (!child_tex) return;
 
-        rpe->end();
+        if (!preparing) rpe->end();
 
-        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
-        if (child_rpe)
-        {
-            // See translateChildCommands()'s doc for why this can't be a
-            // bare PushTransformCmd wrap.
-            DrawList translated = translateChildCommands(child_cmds, cmd.bounds.x, cmd.bounds.y);
-
-            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
-
-            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
-            flushDrawList(translated, child_rpe, child_view,
-                          static_cast<float>(tw), static_cast<float>(th), dpr,
-                          /*backdrop_pass=*/false);
-            child_rpe->end();
-
-            draw_backend_->setViewportSize(viewport_width, viewport_height);
-        }
+        // See translateChildCommands()'s doc for why this can't be a
+        // bare PushTransformCmd wrap.
+        DrawList translated = translateChildCommands(child_cmds, cmd.bounds.x, cmd.bounds.y);
+        const bool child_rpe = drawChildrenOffscreen(child_tex, translated, tw, th, dpr,
+                                                     viewport_width, viewport_height);
 
         auto composite_tex = child_tex;
         if (child_rpe && cmd.paint.image_filter)
             composite_tex = filterLayer(*cmd.paint.image_filter, child_tex,
                                         cmd.bounds.width, cmd.bounds.height, dpr);
 
-        rpe = restartRenderPass(target_view);
+        if (!preparing) rpe = restartRenderPass(target_view);
 
         if (child_rpe)
         {
-            draw_backend_->saveLayerComposite(composite_tex, cmd, transform, clip, *rpe);
+            if (preparing) addPrepared(command_key, PreparedOffscreen{composite_tex, cmd.bounds});
+            else draw_backend_->saveLayerComposite(composite_tex, cmd, transform, clip, *rpe);
 
             if (replay_region_id != nullptr)
             {
@@ -2650,10 +2810,295 @@ namespace systems::leal::campello_widgets
         text_texture_cache_[*span] = std::move(entry);
     }
 
+    std::vector<const void*> Renderer::prepareOffscreen(const DrawList& commands, float viewport_width,
+                                                        float viewport_height, float dpr)
+    {
+        std::vector<const void*> added;
+        if (!draw_backend_ || !frame_encoder_) return added;
+        // No pass may be open: flushDrawList() draws nothing on a target
+        // while preparing_offscreen_ is set, it only runs the offscreen work.
+        // Nests: a layer prepared in an outer walk prepares its children
+        // with a walk of their own.
+        std::shared_ptr<GPU::RenderPassEncoder> no_pass;
+        std::vector<BlurJob> jobs;
+        const bool was_preparing = preparing_offscreen_;
+        auto* const was_log  = prepare_log_;
+        auto* const was_jobs = blur_jobs_;
+        preparing_offscreen_ = true;
+        prepare_log_ = &added;
+        blur_jobs_   = &jobs;
+        flushDrawList(commands, no_pass, nullptr, viewport_width, viewport_height, dpr,
+                      /*backdrop_pass=*/false);
+        blur_jobs_ = nullptr;
+        runBlurJobs(jobs, dpr);
+        prepare_log_ = was_log;
+        blur_jobs_   = was_jobs;
+        preparing_offscreen_ = was_preparing;
+        draw_backend_->setViewportSize(viewport_width, viewport_height);
+        return added;
+    }
+
+    void Renderer::forgetPrepared(const std::vector<const void*>& keys)
+    {
+        for (const void* key : keys) prepared_offscreen_.erase(key);
+    }
+
+    bool Renderer::drawChildrenOffscreen(const std::shared_ptr<campello_gpu::Texture>& child_tex,
+                                         const DrawList& translated, uint32_t tw, uint32_t th,
+                                         float dpr, float viewport_width, float viewport_height)
+    {
+        // The children's own offscreen work, before their pass begins.
+        const auto prepared = prepareOffscreen(translated, static_cast<float>(tw), static_cast<float>(th), dpr);
+
+        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
+        if (child_rpe)
+        {
+            // The backend viewport tracks the offscreen texture's own
+            // resolution during this pass. setViewportSize(), not
+            // setViewport(): the latter also cycles the uniform-buffer
+            // pools' per-frame ring generation, which must only advance once
+            // per real frame. Doing it here (mid-frame, possibly several
+            // times) wraps the ring around while earlier draws in this same
+            // not-yet-submitted command buffer still reference pooled
+            // buffers by index, so a later draw's upload() can overwrite an
+            // earlier draw's uniforms before the GPU ever reads them.
+            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
+
+            // The children draw for real, even inside a prepare walk.
+            const bool  was_preparing = preparing_offscreen_;
+            auto* const was_log       = prepare_log_;
+            auto* const was_jobs      = blur_jobs_;
+            preparing_offscreen_ = false;
+            prepare_log_ = nullptr;
+            blur_jobs_   = nullptr;
+            // A view of child_tex itself, in case something nested needs to
+            // restart against it (see flushDrawList()'s target_view contract).
+            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
+            flushDrawList(translated, child_rpe, child_view,
+                          static_cast<float>(tw), static_cast<float>(th), dpr,
+                          /*backdrop_pass=*/false);
+            child_rpe->end();
+            preparing_offscreen_ = was_preparing;
+            prepare_log_ = was_log;
+            blur_jobs_   = was_jobs;
+
+            draw_backend_->setViewportSize(viewport_width, viewport_height);
+        }
+        // `translated` may die after this: its addresses may be reused this frame.
+        forgetPrepared(prepared);
+        return child_rpe != nullptr;
+    }
+
+    bool Renderer::drawPrepared(const void* command_key, const Matrix4& transform, const Rect& clip,
+                                std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe)
+    {
+        if (!command_key || !rpe) return false;
+        auto it = prepared_offscreen_.find(command_key);
+        if (it == prepared_offscreen_.end()) return false;
+        DrawImageCmd img_cmd{
+            it->second.texture,
+            it->second.uv,
+            it->second.dst,
+            1.0f };
+        draw_backend_->drawImage(img_cmd, transform, clip, *rpe);
+        return true;
+    }
+
+    void Renderer::addPrepared(const void* key, PreparedOffscreen prepared)
+    {
+        prepared_offscreen_[key] = std::move(prepared);
+        if (prepare_log_) prepare_log_->push_back(key);
+    }
+
+    void Renderer::runBlurJobAlone(const BlurJob& job)
+    {
+        auto shape_tex = draw_backend_->createOffscreenTexture(job.width, job.height);
+        if (!shape_tex) return;
+        auto rpe = draw_backend_->beginOffscreenPass(shape_tex, *frame_encoder_);
+        if (!rpe) return;
+        draw_backend_->setViewportSize(static_cast<float>(job.width), static_cast<float>(job.height));
+        job.draw(job.shape_transform, job.shape_clip, *rpe);
+        rpe->end();
+        BlurOptions options;
+        options.any_size = true;
+        auto blurred = draw_backend_->blurTexture(shape_tex, job.sigma, job.sigma, *frame_encoder_, options);
+        if (blurred) addPrepared(job.key, PreparedOffscreen{blurred, job.dst});
+    }
+
+    // Every blurred shape and box shadow of one prepare walk, in one atlas
+    // (OFFSCREEN_PREPASS_PROPOSAL.md step 6). Each would otherwise be about
+    // seven small render passes (its shape, two halvings, the blur), and on
+    // a tile-based GPU a small pass costs about as much as its setup. Here:
+    // one pass draws every shape into its own cell; each halving
+    // (src/gpu/reduced_blur.hpp) runs once over the whole atlas; then, for
+    // each level a shape blurs at, one horizontal and one vertical pass
+    // blur every cell of that level, each with its own sigma
+    // (IDrawBackend::blurRegions()). The blur's taps aren't clamped to a
+    // cell, so cells sit apart, with room for what every pass spreads.
+    void Renderer::runBlurJobs(std::vector<BlurJob>& jobs, float dpr)
+    {
+        if (jobs.empty() || !draw_backend_ || !frame_encoder_) return;
+        using detail::BlurLevels;
+
+        constexpr uint32_t kMinSide = 256;   // atlas sides round up to this, so the pool reuses them
+        constexpr uint32_t kMaxSide = 4096;
+        auto roundUp = [](uint32_t v, uint32_t m) { return (v + m - 1) / m * m; };
+
+        struct Cell { size_t job; BlurLevels plan; uint32_t x = 0, y = 0; };
+        std::vector<Cell> cells;
+        cells.reserve(jobs.size());
+        int      max_levels = 0;
+        uint32_t spread     = 0;  // texels of the atlas a cell's passes reach past it
+        for (size_t i = 0; i < jobs.size(); ++i)
+        {
+            const auto plan = detail::planBlurLevels(jobs[i].width, jobs[i].height, jobs[i].sigma, jobs[i].sigma);
+            max_levels = std::max(max_levels, plan.levels);
+            const uint32_t scale = 1u << plan.levels;
+            const float    last  = std::max({plan.sigma_x, plan.sigma_y, 0.5f});
+            const uint32_t reach = 3u * (scale - 1u)  // each halving's taps and filtering
+                + (static_cast<uint32_t>(std::ceil(2.5f * last)) + 1u) * scale;
+            spread = std::max(spread, reach);
+            cells.push_back(Cell{i, plan});
+        }
+        const uint32_t align = 1u << max_levels;   // a cell halves exactly at every level
+        const uint32_t gap   = roundUp(2u * spread, align);
+
+        // Too big for an atlas: on its own, as before.
+        std::vector<Cell> packable;
+        for (const Cell& cell : cells)
+        {
+            const BlurJob& job = jobs[cell.job];
+            if (job.width + 2u * gap > kMaxSide || job.height + 2u * gap > kMaxSide) runBlurJobAlone(job);
+            else packable.push_back(cell);
+        }
+        // Tallest first, in rows.
+        std::stable_sort(packable.begin(), packable.end(), [&](const Cell& a, const Cell& b) {
+            return jobs[a.job].height > jobs[b.job].height;
+        });
+
+        size_t next = 0;
+        while (next < packable.size())
+        {
+            // One atlas: as many cells as fit in kMaxSide x kMaxSide.
+            uint32_t widest = 0;
+            for (size_t i = next; i < packable.size(); ++i) widest = std::max(widest, jobs[packable[i].job].width);
+            const uint32_t atlas_w = std::min(kMaxSide, roundUp(std::max(1024u, widest + 2u * gap), kMinSide));
+            uint32_t x = gap, y = gap, row_h = 0;
+            size_t   end = next;
+            for (; end < packable.size(); ++end)
+            {
+                const BlurJob& job = jobs[packable[end].job];
+                const uint32_t w = roundUp(job.width, align), h = roundUp(job.height, align);
+                if (x + w + gap > atlas_w) { x = gap; y += row_h + gap; row_h = 0; }
+                if (y + h + gap > kMaxSide) break;
+                packable[end].x = x;
+                packable[end].y = y;
+                x += w + gap;
+                row_h = std::max(row_h, h);
+            }
+            const uint32_t atlas_h = std::min(kMaxSide, roundUp(y + row_h + gap, kMinSide));
+            const std::vector<Cell> atlas(packable.begin() + static_cast<std::ptrdiff_t>(next),
+                                          packable.begin() + static_cast<std::ptrdiff_t>(end));
+            next = end;
+
+            auto runAlone = [&] { for (const Cell& cell : atlas) runBlurJobAlone(jobs[cell.job]); };
+
+            // Every shape, in its cell.
+            auto level0 = draw_backend_->createOffscreenTexture(atlas_w, atlas_h);
+            if (!level0) { runAlone(); continue; }
+            {
+                auto rpe = draw_backend_->beginOffscreenPass(level0, *frame_encoder_);
+                if (!rpe) { runAlone(); continue; }
+                draw_backend_->setViewportSize(static_cast<float>(atlas_w), static_cast<float>(atlas_h));
+                for (const Cell& cell : atlas)
+                {
+                    const BlurJob& job = jobs[cell.job];
+                    const float cx = static_cast<float>(cell.x), cy = static_cast<float>(cell.y);
+                    const Matrix4 t = Matrix4::translate({cx, cy, 0.0f}) * job.shape_transform;
+                    // The cell. The backend scales a clip by its own pixel
+                    // ratio, the frame's, not this walk's (a layer's may differ).
+                    const float clip_dpr = backend_dpr_ > 0.0f ? backend_dpr_ : dpr;
+                    const Rect clip = Rect::fromLTWH(cx / clip_dpr, cy / clip_dpr,
+                                                     static_cast<float>(job.width) / clip_dpr,
+                                                     static_cast<float>(job.height) / clip_dpr);
+                    job.draw(t, clip, *rpe);
+                }
+                rpe->end();
+            }
+
+            // The halvings, each over the whole atlas.
+            int levels = 0;
+            for (const Cell& cell : atlas) levels = std::max(levels, cell.plan.levels);
+            std::vector<std::shared_ptr<GPU::Texture>> level_tex{level0};
+            bool ok = true;
+            for (int l = 1; l <= levels && ok; ++l)
+            {
+                const auto& prev = level_tex.back();
+                auto half_w = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> (l - 1));
+                auto half   = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> l);
+                const Rect uv_all = Rect::fromLTWH(0.0f, 0.0f, 1.0f, 1.0f);
+                ok = half_w && half &&
+                     draw_backend_->blurRegions(prev, half_w, {BlurRegion{Rect::fromLTWH(0.0f, 0.0f,
+                         static_cast<float>(atlas_w >> l), static_cast<float>(atlas_h >> (l - 1))),
+                         uv_all, BlurLevels::kDownSigma}}, /*horizontal=*/true, *frame_encoder_) &&
+                     draw_backend_->blurRegions(half_w, half, {BlurRegion{Rect::fromLTWH(0.0f, 0.0f,
+                         static_cast<float>(atlas_w >> l), static_cast<float>(atlas_h >> l)),
+                         uv_all, BlurLevels::kDownSigma}}, /*horizontal=*/false, *frame_encoder_);
+                level_tex.push_back(half);
+            }
+            if (!ok) { runAlone(); continue; }
+
+            // The blur, once per level in use, every cell of it at once.
+            for (int l = 0; l <= levels; ++l)
+            {
+                std::vector<BlurRegion> h_regions, v_regions;
+                std::vector<const Cell*> at_level;
+                std::vector<Rect>        composite_uv;
+                const float lw = static_cast<float>(atlas_w >> l), lh = static_cast<float>(atlas_h >> l);
+                for (const Cell& cell : atlas)
+                {
+                    if (cell.plan.levels != l) continue;
+                    const BlurJob& job = jobs[cell.job];
+                    // The cell halves exactly (it sits on a multiple of
+                    // 2^levels), so at level l the shape covers its size
+                    // over 2^l texels, a fraction: the passes blur the
+                    // whole texels around it, the composite samples the
+                    // exact area (a whole-texel one would stretch it).
+                    const float scale = static_cast<float>(1u << l);
+                    const float x = static_cast<float>(cell.x >> l), y = static_cast<float>(cell.y >> l);
+                    const float w = static_cast<float>(job.width) / scale, h = static_cast<float>(job.height) / scale;
+                    const Rect px = Rect::fromLTWH(x, y, std::ceil(w), std::ceil(h));
+                    const Rect uv = Rect::fromLTWH(x / lw, y / lh, px.width / lw, px.height / lh);
+                    h_regions.push_back(BlurRegion{px, uv, cell.plan.sigma_x});
+                    v_regions.push_back(BlurRegion{px, uv, cell.plan.sigma_y});
+                    composite_uv.push_back(Rect::fromLTWH(x / lw, y / lh, w / lw, h / lh));
+                    at_level.push_back(&cell);
+                }
+                if (at_level.empty()) continue;
+                auto across = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> l);
+                auto result = draw_backend_->createOffscreenTexture(atlas_w >> l, atlas_h >> l);
+                if (!across || !result ||
+                    !draw_backend_->blurRegions(level_tex[static_cast<size_t>(l)], across, h_regions,
+                                                /*horizontal=*/true, *frame_encoder_) ||
+                    !draw_backend_->blurRegions(across, result, v_regions, /*horizontal=*/false, *frame_encoder_))
+                {
+                    for (const Cell* cell : at_level) runBlurJobAlone(jobs[cell->job]);
+                    continue;
+                }
+                for (size_t i = 0; i < at_level.size(); ++i)
+                {
+                    const BlurJob& job = jobs[at_level[i]->job];
+                    addPrepared(job.key, PreparedOffscreen{result, job.dst, composite_uv[i]});
+                }
+            }
+        }
+    }
+
     std::shared_ptr<campello_gpu::RenderPassEncoder> Renderer::restartRenderPass(
         std::shared_ptr<campello_gpu::TextureView> target_view)
     {
         if (!frame_encoder_) return nullptr;
+        ++pass_restarts_;
 
         GPU::ColorAttachment ca{};
         // target_view may be nullptr on Vulkan (swapchain), which is valid.
@@ -2711,6 +3156,7 @@ namespace systems::leal::campello_widgets
         // texture's existing content (all previously baked strokes, or the
         // blit just performed above) being preserved rather than cleared —
         // see DrawSurfaceUpdateBeginCmd's doc comment.
+        const auto prepared = prepareOffscreen(child_cmds, static_cast<float>(tw), static_cast<float>(th), dpr);
         auto surface_rpe = draw_backend_->beginOffscreenPass(
             cmd.target, *frame_encoder_, /*preserve_content=*/!cmd.clear_first);
         if (surface_rpe)
@@ -2725,6 +3171,7 @@ namespace systems::leal::campello_widgets
 
             draw_backend_->setViewportSize(viewport_width, viewport_height);
         }
+        forgetPrepared(prepared);
 
         // No composite step — unlike ShaderMask/ClipShape, the caller
         // displays cmd.target itself via a normal DrawImageCmd emitted

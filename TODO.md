@@ -1988,6 +1988,27 @@ and Android.**
       DXIL through Slang's HLSL and the Windows SDK's dxc, both stages in
       one `FragmentProgramBinary`; checked on an Intel Iris 550.
 
+- [~] **Offscreen work before the pass** (`OFFSCREEN_PREPASS_PROPOSAL.md`):
+      blurred shapes, shadows, layers and masks ended and restarted the pass
+      they're drawn into (16–19 times a frame in campello_fui's demo show,
+      which held an iPad's A10 at 47 fps).
+  - [x] Steps 1–2: `Renderer::renderPassRestarts()`; blurred shapes, text
+        and box shadows prepared before the pass, at every level (1 restart
+        a frame left, 51 fps).
+  - [x] Step 3: layers, shader masks (gradient fills), rounded and oval
+        clips prepared (0 restarts in the demo, 57–60 fps).
+  - [ ] Step 3, the rest: blurred and winding path fills, a FragmentShader
+        mask's composite, draw surfaces.
+  - [ ] Step 4: goldens on every backend, an Android tablet, a desktop check.
+  - [x] Step 5: the blur at reduced resolution on every backend, pooled on
+        Metal; `BlurOptions` (`any_size`, `keep`) (54–57 fps on a warm iPad,
+        60 without the glows).
+  - [x] Step 6: one atlas for a walk's blurs (`blurRegions()` on every
+        backend; 70 render passes a frame to 14, 58 fps steady).
+  - [ ] Later: precomputed blur weights with bilinear tap pairs.
+  - [x] Step 7: glows and shadows drawn and blurred at their scale on
+        screen (the demo show without its look: 40–45 fps to 60).
+
 - [ ] **Fragment programs, next**: shader, compose and bloom kinds on
       `BackdropFilter` (blur and glass only today); a FragmentShader in
       `ShaderMask` is `srcIn` whatever the blend mode; a layer's filter
