@@ -182,18 +182,20 @@ TEST(OffscreenPrepass, AShrunkGlowLooksLikeOneDrawnAtItsSize)
                                        60.0f * scale, 60.0f * scale), 8.0f * scale), glow);
         };
     };
-    cwt::WidgetTester shrunk_tester({240.0f, 120.0f});
-    shrunk_tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([&](cw::Canvas& canvas, cw::Size size) {
+    // One WidgetTester at a time.
+    auto render = [](std::function<void(cw::Canvas&, cw::Size)> paint) {
+        cwt::WidgetTester tester({240.0f, 120.0f});
+        tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>(std::move(paint))));
+        return tester.renderToImage(cw::Color::black());
+    };
+    auto shrunk = render([&](cw::Canvas& canvas, cw::Size size) {
         canvas.save();
         canvas.scale(0.5f, 0.5f);
         glows(1.0f)(canvas, size);
         canvas.restore();
-    })));
-    auto shrunk = shrunk_tester.renderToImage(cw::Color::black());
+    });
     if (!shrunk) GTEST_SKIP() << "no GPU device or draw backend";
-    cwt::WidgetTester sized_tester({240.0f, 120.0f});
-    sized_tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>(glows(0.5f))));
-    auto sized = sized_tester.renderToImage(cw::Color::black());
+    auto sized = render(glows(0.5f));
     ASSERT_TRUE(sized);
 
     EXPECT_GT(red(*shrunk, 35, 35), 150);  // the first glow, at half size

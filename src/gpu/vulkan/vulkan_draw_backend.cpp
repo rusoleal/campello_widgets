@@ -2514,6 +2514,9 @@ bool VulkanDrawBackend::blurRegions(
     if (!bind_group) { rpe->end(); return false; }
 
     rpe->setViewport(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th), 0.0f, 1.0f);
+    // The whole target: no scissor of an earlier pass (one shape's) applies.
+    rpe->setScissorRect(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th));
+    last_scissor_x_ = last_scissor_y_ = last_scissor_w_ = last_scissor_h_ = -1.0f;
     rpe->setPipeline(blur_pipeline_);
     rpe->setBindGroup(0, bind_group);
     for (const BlurRegion& r : regions)

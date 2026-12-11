@@ -2174,6 +2174,10 @@ bool D3DDrawBackend::runBlurRegions(
     // Fresh command list segment (new render pass) — this pass's viewport
     // must be set explicitly too, matching applyScissor()'s doc comment.
     rpe->setViewport(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th), 0.0f, 1.0f);
+    // And the scissor: D3D12 keeps it from the last pass, which may have
+    // clipped to one shape (an atlas's cell). The cache no longer holds.
+    rpe->setScissorRect(0.0f, 0.0f, static_cast<float>(tw), static_cast<float>(th));
+    last_scissor_x_ = last_scissor_y_ = last_scissor_w_ = last_scissor_h_ = -1.0f;
     rpe->setPipeline(blur_pipeline_);
     rpe->setBindGroup(1, src_bind_group);
     for (const BlurRegion& r : regions)
