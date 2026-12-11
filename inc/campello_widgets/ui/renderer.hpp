@@ -842,6 +842,8 @@ namespace systems::leal::campello_widgets
         // restartRenderPass() calls in the current and in the last rasterFrame().
         int pass_restarts_      = 0;
         int last_pass_restarts_ = 0;
+        // The pixel ratio the draw backend scales clips by this frame.
+        float backend_dpr_ = 0.0f;
 
         // Restarts a render pass on `target_view` with LoadOp::load (preserves
         // existing content).  Used after an offscreen composite operation.

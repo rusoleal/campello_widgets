@@ -389,6 +389,7 @@ namespace systems::leal::campello_widgets
         if (draw_backend_) {
             draw_backend_->setViewport(package.viewport_width, package.viewport_height);
             draw_backend_->setDevicePixelRatio(dpr);
+            backend_dpr_ = dpr;
         }
 
         // "Raster" phase: GPU command encoding + submission — mirrors
@@ -2992,10 +2993,12 @@ namespace systems::leal::campello_widgets
                     const BlurJob& job = jobs[cell.job];
                     const float cx = static_cast<float>(cell.x), cy = static_cast<float>(cell.y);
                     const Matrix4 t = Matrix4::translate({cx, cy, 0.0f}) * job.shape_transform;
-                    // A clip is logical points times the pixel ratio: the cell.
-                    const Rect clip = Rect::fromLTWH(cx / dpr, cy / dpr,
-                                                     static_cast<float>(job.width) / dpr,
-                                                     static_cast<float>(job.height) / dpr);
+                    // The cell. The backend scales a clip by its own pixel
+                    // ratio, the frame's, not this walk's (a layer's may differ).
+                    const float clip_dpr = backend_dpr_ > 0.0f ? backend_dpr_ : dpr;
+                    const Rect clip = Rect::fromLTWH(cx / clip_dpr, cy / clip_dpr,
+                                                     static_cast<float>(job.width) / clip_dpr,
+                                                     static_cast<float>(job.height) / clip_dpr);
                     job.draw(t, clip, *rpe);
                 }
                 rpe->end();

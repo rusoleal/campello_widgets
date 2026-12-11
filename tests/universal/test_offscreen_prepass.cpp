@@ -166,3 +166,29 @@ TEST(OffscreenPrepass, GlowsSharingAnAtlasDontBleedIntoEachOther)
         EXPECT_LT(image->at(static_cast<uint32_t>(cx), 15)[1], 2) << "glow " << i;  // nor of each other
     }
 }
+
+// Glows in a layer drawn at another scale than the pixel ratio's (the
+// layer is shrunk) share the layer walk's atlas: drawn, in their cells.
+TEST(OffscreenPrepass, GlowsInAShrunkLayerAreDrawn)
+{
+    cwt::WidgetTester tester({240.0f, 120.0f});
+    tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([](cw::Canvas& canvas, cw::Size) {
+        canvas.scale(0.5f, 0.5f);
+        canvas.saveLayer(cw::Rect::fromLTWH(0, 0, 480, 240), cw::Paint::filled(cw::Color::white()));
+        cw::Paint glow = cw::Paint::filled(cw::Color{1, 0, 0, 1});
+        glow.mask_blur_sigma = 6.0f;
+        for (int i = 0; i < 4; ++i)
+            canvas.drawRRect(cw::RRect::fromRectAndRadius(
+                cw::Rect::fromLTWH(40.0f + 100.0f * static_cast<float>(i), 40.0f, 60.0f, 60.0f), 8.0f), glow);
+        canvas.restore();
+    })));
+    auto image = tester.renderToImage(cw::Color::black());
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    for (int i = 0; i < 4; ++i)
+    {
+        const int cx = 35 + 50 * i;
+        EXPECT_GT(red(*image, cx, 35), 150) << "glow " << i;
+        EXPECT_GT(red(*image, cx - 17, 35), 5) << "glow " << i;  // blurred
+        EXPECT_LT(red(*image, cx, 90), 5) << "glow " << i;       // and nowhere else
+    }
+}
