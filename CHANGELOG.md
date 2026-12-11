@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-11
+
 ### Added
 
 - `IDrawBackend::blurRegions()` (`BlurRegion`): one blur pass over several areas of a texture, each with its own sigma; Metal, Vulkan and D3D12.
