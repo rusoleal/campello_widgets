@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `OFFSCREEN_PREPASS_PROPOSAL.md`: render the offscreen work of blurred shapes, shadows, layers and masks before the main pass instead of restarting it, for tile-based GPUs (proposal only, measured on an iPad).
+- `Renderer::renderPassRestarts()`: how many times the last frame ended a render pass and began it again for offscreen work (printed with `DebugFlags::printRasterSubPhaseTimings`). `WidgetTester::renderer()`: the renderer `renderToImage()` drew with.
+
+### Changed
+
+- **Blurred shapes, text shadows and box shadows no longer restart the pass they're drawn into** (`OFFSCREEN_PREPASS_PROPOSAL.md` steps 1–2): their textures are made before the frame's pass begins, and a layer's, mask's, clip shape's or draw surface's children before the child's pass. On a tile-based GPU each restart wrote the whole target out and read it back: campello_fui's demo show on an iPad (A10) went from 16–19 restarts a frame to 1 and from 47 to 51 fps. Images are unchanged. Tests: `OffscreenPrepass.*`.
 
 ## [0.38.0] - 2026-12-10
 

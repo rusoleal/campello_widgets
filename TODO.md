@@ -1988,11 +1988,17 @@ and Android.**
       DXIL through Slang's HLSL and the Windows SDK's dxc, both stages in
       one `FragmentProgramBinary`; checked on an Intel Iris 550.
 
-- [ ] **Offscreen work before the main pass** (`OFFSCREEN_PREPASS_PROPOSAL.md`):
-      blurred shapes, shadows, layers and masks end and restart the main
-      pass (17–19 times a frame in campello_fui's demo show, which holds an
-      iPad's A10 at 44–48 fps). Prepare their textures before the pass
-      begins; the main pass only composites.
+- [~] **Offscreen work before the pass** (`OFFSCREEN_PREPASS_PROPOSAL.md`):
+      blurred shapes, shadows, layers and masks ended and restarted the pass
+      they're drawn into (16–19 times a frame in campello_fui's demo show,
+      which held an iPad's A10 at 47 fps).
+  - [x] Steps 1–2: `Renderer::renderPassRestarts()`; blurred shapes, text
+        and box shadows prepared before the pass, at every level (1 restart
+        a frame left, 51 fps).
+  - [ ] Step 3: layers, clip shapes, shader masks, path fills, draw surfaces.
+  - [ ] Step 4: goldens on every backend, an Android tablet, a desktop check.
+  - [ ] Step 5: the blur pooled and at reduced resolution on every backend
+        (Metal test: 55–59 fps).
 
 - [ ] **Fragment programs, next**: shader, compose and bloom kinds on
       `BackdropFilter` (blur and glass only today); a FragmentShader in

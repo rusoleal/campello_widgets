@@ -190,6 +190,10 @@ namespace systems::leal::campello_widgets::testing
         /// The GPU device renderToImage() uses. Default: created on first use.
         void setDevice(std::shared_ptr<campello_gpu::Device> device);
 
+        /// The renderer renderToImage() last drew with, or nullptr before the
+        /// first call (or without a GPU).
+        const Renderer* renderer() const noexcept { return renderer_.get(); }
+
     private:
         template<typename W>
         static bool isWidget(const Element& e);

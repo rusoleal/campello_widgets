@@ -1,7 +1,8 @@
 # Proposal: offscreen work before the main pass (no main-pass restarts)
 
-Status: **proposed**. Every backend (the change is in the shared `Renderer`);
-the gain is on tile-based GPUs (iOS, Android).
+Status: **steps 1 and 2 implemented** (branch `feature/offscreen-prepass`),
+steps 3 and 4 proposed. Every backend (the change is in the shared
+`Renderer`); the gain is on tile-based GPUs (iOS, Android).
 
 Requested by campello_fui, whose iOS viewer plays its demo show
 (`access_terminal`) at 44–48 fps on an iPad (7th generation, A10) and needs
@@ -11,8 +12,8 @@ with shadows, a glowing HUD, a game's UI.
 
 | # | Item | Size |
 |---|------|------|
-| 1 | Count main-pass restarts per frame (a `Renderer` accessor, the debug print, a test) | S |
-| 2 | Prepare mask blurs, box shadows and text shadows before the main pass | M |
+| 1 | Count render-pass restarts per frame (a `Renderer` accessor, the debug print, a test) | S |
+| 2 | Prepare mask blurs, box shadows and text shadows before the pass they're drawn into | M |
 | 3 | The same for layers, clip shapes, shader masks, path fills and draw surfaces | M |
 | 4 | Measure on the iPad and on an Android tablet; goldens unchanged | S |
 
@@ -69,8 +70,23 @@ Release build:
   that's ~24 GB/s, about the A10's peak memory bandwidth (~25 GB/s). At
   60 fps it would be 30 GB/s, which the GPU can't reach.
 
-So the restarts are the limit. The blur's resolution and allocations are
-not: making the blur cheaper didn't move the frame rate.
+So the restarts were the first limit: making the blur cheaper didn't move
+the frame rate while they were there.
+
+**After step 2** (same iPad, same show):
+
+| Build | Restarts per frame | fps |
+|---|---|---|
+| 0.37.0 | 16–19 | 47–48 |
+| Step 2 | 1 (the look's layer) | 51 |
+| Step 2, and Metal's blur pooled and at reduced resolution (test) | 1 | 55–59 |
+
+The show draws inside a layer (campello_fui's look), so its glows restarted
+the layer's full-screen pass, not the frame's: step 2 prepares every
+layer's, mask's and clip shape's children before their own pass too. With
+the restarts gone, the blur's own cost shows: pooling its textures and
+uniform buffers and blurring at reduced resolution, which gained nothing
+before, now take the show from 51 to 55–59 fps.
 
 ## Design
 
@@ -91,9 +107,11 @@ up in the table. If it was prepared, it draws the texture with `drawImage`
 wasn't prepared keeps today's path, restart included, so a case the prepare
 walk doesn't cover yet still draws correctly.
 
-**Nested lists recurse.** A layer's or mask's children are a draw list too:
-their own offscreen work is prepared before the child's pass begins, the same
-way. A glow inside a layer costs no restart of the layer's pass either.
+**Nested lists recurse.** A layer's, mask's, clip shape's or draw surface's
+children are a draw list too: their own offscreen work is prepared before
+the child's pass begins, the same way, and forgotten after it (the child
+list is a temporary, so its addresses can come back later in the frame). A
+glow inside a layer costs no restart of the layer's pass either.
 
 **What stays the same:**
 - **Caches:** the prepare walk asks the identity-replay caches first and
@@ -114,29 +132,32 @@ way. A glow inside a layer costs no restart of the layer's pass either.
 **Culling:** the prepare walk uses the same clip as the flush, so it skips
 commands the flush would skip and prepares nothing that isn't drawn.
 
-**Counting:** `Renderer::mainPassRestarts()` returns the last frame's
-count, and `DebugFlags::printRasterSubPhaseTimings` prints it. A test draws N blurred
-shapes and expects 0 restarts.
+**Counting:** `Renderer::renderPassRestarts()` returns the last frame's
+count, `DebugFlags::printRasterSubPhaseTimings` prints it, and
+`WidgetTester::renderer()` gives tests the renderer. Tests draw blurred
+shapes, a box shadow and a text glow and expect 0 restarts, and the same
+inside a layer, 1.
 
 ## Steps
 
-1. **The restart counter**, with a test that records today's count (expected
-   to fail at 0 until step 2).
-2. **Mask blur, box shadow, text shadow:** this covers campello_fui's glows
-   and the common shadow case. Measure on the iPad.
+1. **The restart counter** (done).
+2. **Mask blur, box shadow, text shadow**, at every level (done): this
+   covers campello_fui's glows and the common shadow case.
 3. **Layers (including image filters and bloom), clip shapes, shader masks
    (gradient and FragmentShader), blurred and winding path fills, draw
    surfaces.** The restart path stays as the fallback for anything left.
 4. **Check:** the GPU goldens on every backend unchanged; the iPad and an
    Android tablet (Vulkan) measured; a desktop check that nothing got slower.
+5. **The blur itself, on every backend:** pool its textures and uniform
+   buffers (Metal allocates them every blur today), blur at reduced
+   resolution for a large sigma, then measure precomputed weights with
+   bilinear tap pairs. Metal's test of the first two: 51 → 55–59 fps.
 
 ## Not in this proposal
 
-- **The test changes that led here:** pooling Metal's blur textures and
-  uniform buffers (+2–3 fps on the iPad) is worth doing on its own,
-  separately. The reduced-resolution blur didn't help while the restarts
-  bound the frame; measure it again after this change. Its images differed
-  from today's by at most 12/255, at glow edges.
+- **Images:** the reduced-resolution blur of step 5 differs from today's
+  by at most 12/255, at glow edges (campello_fui's parity checkpoints on
+  Metal); steps 1–4 shouldn't change any image.
 - **Batching several glows into one blur**, or blurring at one level for a
   whole layer: more gain is possible, but the output changes. Revisit after
   measuring.

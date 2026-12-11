@@ -504,6 +504,21 @@ namespace systems::leal::campello_widgets
             uint64_t                        idle_gap_reset_ms = 200);
 
         /**
+         * @brief How many times the last rasterFrame() ended the render pass
+         * it was drawing into and began it again (LoadOp::load) to fit in
+         * offscreen work.
+         *
+         * On a tile-based GPU (Apple, Mali, Adreno) each restart writes the
+         * whole target out to memory and reads it back. Blurred shapes, text
+         * shadows and box shadows are prepared before the pass they're drawn
+         * into begins (the frame's, or a layer's, mask's, clip shape's or
+         * draw surface's) and don't restart it (see
+         * OFFSCREEN_PREPASS_PROPOSAL.md). Layers, clip shapes and masks
+         * themselves still restart the pass they're drawn into.
+         */
+        int renderPassRestarts() const noexcept { return last_pass_restarts_; }
+
+        /**
          * @brief The window (View) this renderer draws, or nullptr.
          *
          * Set by View::setRenderer(). buildFrame() makes it the ambient view
@@ -622,7 +637,8 @@ namespace systems::leal::campello_widgets
             const Rect&    clip,
             const void*    replay_region_id       = nullptr,
             uint64_t       replay_incarnation_id  = 0,
-            size_t         replay_bracket_index    = 0);
+            size_t         replay_bracket_index    = 0,
+            const void*    command_key            = nullptr);
 
         // Applies Paint::mask_blur_sigma for a single drawRect()/drawCircle()/
         // drawOval()/drawRRect() call: fills `bounds` (in *local*, pre-
@@ -684,7 +700,8 @@ namespace systems::leal::campello_widgets
             const Rect&    clip,
             const void*    replay_region_id       = nullptr,
             uint64_t       replay_incarnation_id  = 0,
-            size_t         replay_bracket_index    = 0);
+            size_t         replay_bracket_index    = 0,
+            const void*    command_key            = nullptr);
 
         // Applies a SaveLayer region: renders child commands to an offscreen
         // texture, then composites the texture back into the main pass using
@@ -765,6 +782,38 @@ namespace systems::leal::campello_widgets
 
         // Programs already reported as unsupported on this backend.
         std::unordered_set<std::uint64_t> fragment_programs_warned_;
+
+        // Offscreen work done before the main pass (OFFSCREEN_PREPASS_PROPOSAL.md).
+        // prepareOffscreen() walks the frame's draw list with
+        // preparing_offscreen_ set: flushDrawList() then draws nothing on a
+        // target, and applyMaskFilterBlur()/applyBoxShadow() render and blur
+        // their textures and keep them here, keyed by the command's address
+        // in the draw list (`command_key`). The main pass (and the backdrop
+        // pass) composite a prepared texture instead of ending the pass to
+        // make it. Cleared at the end of every rasterFrame().
+        struct PreparedOffscreen
+        {
+            std::shared_ptr<campello_gpu::Texture> texture;
+            Rect                                   dst;  // where it's drawn, local space
+        };
+        std::unordered_map<const void*, PreparedOffscreen> prepared_offscreen_;
+        bool preparing_offscreen_ = false;
+        // Returns the keys it added. The frame's list is prepared before the
+        // main pass; a layer's, mask's, clip shape's or draw surface's
+        // children before their own pass, and forgotten after it (their
+        // list is a temporary whose addresses can come back).
+        std::vector<const void*> prepareOffscreen(const DrawList& commands, float viewport_width,
+                                                  float viewport_height, float dpr);
+        void forgetPrepared(const std::vector<const void*>& keys);
+        std::vector<const void*>* prepare_log_ = nullptr;
+        // Draws the texture prepared for `command_key` into `rpe`; false if
+        // there's none (the caller then makes it the old way).
+        bool drawPrepared(const void* command_key, const Matrix4& transform, const Rect& clip,
+                          std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe);
+
+        // restartRenderPass() calls in the current and in the last rasterFrame().
+        int pass_restarts_      = 0;
+        int last_pass_restarts_ = 0;
 
         // Restarts a render pass on `target_view` with LoadOp::load (preserves
         // existing content).  Used after an offscreen composite operation.
