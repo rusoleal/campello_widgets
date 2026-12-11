@@ -1,6 +1,7 @@
-// Offscreen work before the main pass (OFFSCREEN_PREPASS_PROPOSAL.md):
-// blurred shapes, text glows and box shadows are made before the frame's
-// render pass begins, so drawing them doesn't end and restart it.
+// Offscreen work before the pass (OFFSCREEN_PREPASS_PROPOSAL.md): blurred
+// shapes, text glows, box shadows, layers, gradient fills (shader masks) and
+// rounded clips are made before the render pass they're drawn into begins,
+// so drawing them doesn't end and restart it.
 #include <gtest/gtest.h>
 #include <campello_widgets/campello_widgets.hpp>
 #include <campello_widgets/testing/widget_tester.hpp>
@@ -74,10 +75,10 @@ TEST(OffscreenPrepass, BlurredShapesAndShadowsDontRestartThePass)
     EXPECT_EQ(red(*again, 17, 35), red(*image, 17, 35));
 }
 
-TEST(OffscreenPrepass, ALayerRestartsThePassOnceWhateverItHolds)
+TEST(OffscreenPrepass, ALayerAndWhatItHoldsDontRestartThePass)
 {
-    // The layer itself still ends and restarts the pass it's drawn into
-    // (once); the glows inside it are prepared before the layer's own pass.
+    // The layer is made before the pass it's drawn into (step 3), and the
+    // glows inside it before the layer's own pass.
     cwt::WidgetTester tester({240.0f, 120.0f});
     tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([](cw::Canvas& canvas, cw::Size size) {
         cw::Paint half;
@@ -89,10 +90,51 @@ TEST(OffscreenPrepass, ALayerRestartsThePassOnceWhateverItHolds)
     auto image = tester.renderToImage(cw::Color::black());
     if (!image) GTEST_SKIP() << "no GPU device or draw backend";
     ASSERT_NE(tester.renderer(), nullptr);
-    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 1);
+    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0);
     EXPECT_GT(red(*image, 35, 35), 60);   // drawn, at half opacity
     EXPECT_GT(red(*image, 17, 35), 8);    // and blurred
     EXPECT_LT(red(*image, 17, 35), red(*image, 35, 35));
+}
+
+TEST(OffscreenPrepass, GradientsAndRoundedClipsDontRestartThePass)
+{
+    cwt::WidgetTester tester({240.0f, 120.0f});
+    tester.pumpWidget(cw::RawCustomPaint::create(std::make_shared<Painter>([](cw::Canvas& canvas, cw::Size) {
+        // A gradient fill is a shader mask.
+        cw::Paint gradient = cw::Paint::filled(cw::Color::white());
+        gradient.shader = cw::Shader{cw::LinearGradient{
+            .begin = {20.0f, 0.0f}, .end = {80.0f, 0.0f},
+            .colors = {cw::Color{1, 0, 0, 1}, cw::Color{0, 0, 1, 1}}}};
+        canvas.drawRect(cw::Rect::fromLTWH(20, 20, 60, 60), gradient);
+
+        // A rounded clip holding a glow.
+        canvas.save();
+        canvas.clipRRect(cw::RRect::fromRectAndRadius(cw::Rect::fromLTWH(120, 20, 80, 80), 30.0f));
+        cw::Paint fill = cw::Paint::filled(cw::Color{1, 0, 0, 1});
+        canvas.drawRect(cw::Rect::fromLTWH(100, 0, 120, 120), fill);
+        cw::Paint glow = cw::Paint::filled(cw::Color{0, 1, 0, 1});
+        glow.mask_blur_sigma = 4.0f;
+        canvas.drawRect(cw::Rect::fromLTWH(150, 50, 20, 20), glow);
+        canvas.restore();
+    })));
+    auto image = tester.renderToImage(cw::Color::black());
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0);
+
+    EXPECT_GT(red(*image, 24, 50), 180);                 // the gradient: red on the left,
+    EXPECT_GT(image->at(76, 50)[2], 120);                // turning blue to the right
+    EXPECT_GT(image->at(76, 50)[2], image->at(24, 50)[2] + 80);
+    EXPECT_LT(red(*image, 76, 50), red(*image, 24, 50) - 80);
+    EXPECT_GT(red(*image, 160, 25), 200);                // the clip: its inside drawn
+    EXPECT_LT(red(*image, 123, 23), 40);                 // its rounded corner cut
+    EXPECT_LT(red(*image, 110, 60), 5);                  // nothing outside it
+    EXPECT_GT(image->at(160, 60)[1], 150);               // the glow inside it
+    EXPECT_GT(image->at(146, 60)[1], 10);                // blurred
+
+    auto again = tester.renderToImage(cw::Color::black());
+    ASSERT_TRUE(again);
+    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0);
+    EXPECT_EQ(red(*again, 123, 23), red(*image, 123, 23));
 }
 
 // A frame's glows share one atlas (step 6): each must still blur alone,

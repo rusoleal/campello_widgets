@@ -1995,7 +1995,10 @@ and Android.**
   - [x] Steps 1–2: `Renderer::renderPassRestarts()`; blurred shapes, text
         and box shadows prepared before the pass, at every level (1 restart
         a frame left, 51 fps).
-  - [ ] Step 3: layers, clip shapes, shader masks, path fills, draw surfaces.
+  - [x] Step 3: layers, shader masks (gradient fills), rounded and oval
+        clips prepared (0 restarts in the demo, 57–60 fps).
+  - [ ] Step 3, the rest: blurred and winding path fills, a FragmentShader
+        mask's composite, draw surfaces.
   - [ ] Step 4: goldens on every backend, an Android tablet, a desktop check.
   - [x] Step 5: the blur at reduced resolution on every backend, pooled on
         Metal; `BlurOptions` (`any_size`, `keep`) (54–57 fps on a warm iPad,

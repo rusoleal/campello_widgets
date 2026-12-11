@@ -884,6 +884,9 @@ namespace systems::leal::campello_widgets
         bool                  in_save_layer  = false;
         DrawList              save_layer_cmds;
         SaveLayerCmd          save_layer_info{Rect{}, Paint{}};
+        const void*           save_layer_key = nullptr;
+        const void*           shader_mask_key = nullptr;
+        const void*           clip_shape_key  = nullptr;
 
         // ClipRRect/ClipOval accumulation state. Unlike ShaderMask, clip
         // pushes share a single generic PopClipRectCmd with plain
@@ -967,10 +970,11 @@ namespace systems::leal::campello_widgets
                             rinc = std::get<1>(top);
                             ridx = std::get<2>(top)++;
                         }
-                        if (!preparing) timeDraw(shader_mask_stats, [&] {
+                        timeDraw(shader_mask_stats, [&] {
                             applyShaderMask(shader_mask_info, shader_mask_cmds,
                                             rpe, target_view, viewport_width, viewport_height, dpr,
-                                            current_transform, current_clip, rid, rinc, ridx);
+                                            current_transform, current_clip, rid, rinc, ridx,
+                                            shader_mask_key);
                         });
                         shader_mask_cmds.clear();
                     }
@@ -998,10 +1002,9 @@ namespace systems::leal::campello_widgets
                             rinc = std::get<1>(top);
                             ridx = std::get<2>(top)++;
                         }
-                        if (!preparing)
-                            applySaveLayer(save_layer_info, save_layer_cmds,
-                                           rpe, target_view, viewport_width, viewport_height, dpr,
-                                           current_transform, current_clip, rid, rinc, ridx);
+                        applySaveLayer(save_layer_info, save_layer_cmds,
+                                       rpe, target_view, viewport_width, viewport_height, dpr,
+                                       current_transform, current_clip, rid, rinc, ridx, save_layer_key);
                         save_layer_cmds.clear();
                     }
                     else
@@ -1038,11 +1041,12 @@ namespace systems::leal::campello_widgets
                                 rinc = std::get<1>(top);
                                 ridx = std::get<2>(top)++;
                             }
-                            if (!preparing) timeDraw(clip_shape_stats, [&] {
+                            timeDraw(clip_shape_stats, [&] {
                                 applyClipShape(clip_shape_bounds, clip_shape_corner_r,
                                                clip_shape_is_oval, clip_shape_cmds,
                                                rpe, target_view, viewport_width, viewport_height, dpr,
-                                               current_transform, current_clip, rid, rinc, ridx);
+                                               current_transform, current_clip, rid, rinc, ridx,
+                                               clip_shape_key);
                             });
                             clip_shape_cmds.clear();
                         }
@@ -1333,6 +1337,7 @@ namespace systems::leal::campello_widgets
                     // can be rendered offscreen and composited through an
                     // SDF rounded-rect/ellipse mask — see applyClipShape().
                     in_clip_shape    = true;
+                    clip_shape_key   = &cmd;  // keys its prepared texture
                     clip_shape_depth = 1;
                     clip_shape_cmds.clear();
                     if constexpr (std::is_same_v<T, PushClipRRectCmd>)
@@ -1377,6 +1382,7 @@ namespace systems::leal::campello_widgets
                 {
                     in_shader_mask  = true;
                     shader_mask_info = c;
+                    shader_mask_key  = &cmd;  // keys its prepared texture
                 }
                 else if constexpr (std::is_same_v<T, DrawShaderMaskEndCmd>)
                 {
@@ -1386,6 +1392,7 @@ namespace systems::leal::campello_widgets
                 {
                     in_save_layer  = true;
                     save_layer_info = c;
+                    save_layer_key  = &cmd;  // keys its prepared texture
                 }
                 else if constexpr (std::is_same_v<T, SaveLayerEndCmd>)
                 {
@@ -1468,9 +1475,29 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
+
+        // Made by the prepare walk: only the composite is left.
+        if (!preparing_offscreen_ && command_key && rpe)
+        {
+            auto it = prepared_offscreen_.find(command_key);
+            if (it != prepared_offscreen_.end())
+            {
+                if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
+                    compositeFragmentShaderMask(cmd, *fs, it->second.texture, rpe, target_view,
+                                                dpr, transform, clip);
+                else
+                    draw_backend_->drawShaderMaskComposite(it->second.texture, cmd, transform, clip, *rpe);
+                return;
+            }
+        }
+        // The prepare walk draws the children now and keeps them for the
+        // pass they're composited into (see applySaveLayer()).
+        if (preparing_offscreen_ && !command_key) return;
+        const bool preparing = preparing_offscreen_;
 
         // Cache-hit path: this exact bracket was already composited on a
         // previous frame this same replay region was seen, and the region
@@ -1486,6 +1513,7 @@ namespace systems::leal::campello_widgets
             if (it != shader_mask_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
+                if (preparing) return;  // the main pass composites it from the cache
                 if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
                     compositeFragmentShaderMask(cmd, *fs, it->second.texture, rpe, target_view,
                                                 dpr, transform, clip);
@@ -1511,55 +1539,25 @@ namespace systems::leal::campello_widgets
         if (!child_tex) return;
 
         // End the current main render pass.
-        rpe->end();
+        if (!preparing) rpe->end();
 
         // Translate child commands so they paint at (0,0) in the offscreen
         // tex — see translateChildCommands()'s doc for why this can't be
         // a bare PushTransformCmd wrap.
         DrawList translated = translateChildCommands(child_cmds, cmd.bounds.x, cmd.bounds.y);
-        // The children's own offscreen work, before their pass begins.
-        const auto prepared = prepareOffscreen(translated, static_cast<float>(tw), static_cast<float>(th), dpr);
-
         // Render the ShaderMask's children into child_tex.
-        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
-        if (child_rpe)
-        {
-
-            // See applyClipShape() for why the backend viewport must track
-            // the offscreen texture's own resolution during this sub-pass —
-            // and why this must be setViewportSize(), not setViewport(): the
-            // latter also cycles the uniform-buffer pools' per-frame ring
-            // generation, which must only advance once per real frame. Doing
-            // it here (mid-frame, possibly several times for several
-            // composites) wraps the ring around while earlier draws in this
-            // same not-yet-submitted command buffer still reference pooled
-            // buffers by index, so a later draw's upload() can silently
-            // overwrite an earlier draw's uniforms before the GPU ever reads
-            // them — corrupting unrelated draws recorded earlier in the pass.
-            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
-
-            // A view of child_tex itself, in case a nested ShaderMask/
-            // ClipRRect/ClipOval inside this one needs to restart against
-            // it (see flushDrawList()'s target_view contract).
-            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
-            flushDrawList(translated, child_rpe, child_view,
-                          static_cast<float>(tw), static_cast<float>(th), dpr,
-                          /*backdrop_pass=*/false);
-            child_rpe->end();
-
-            draw_backend_->setViewportSize(viewport_width, viewport_height);
-        }
-        // `translated` dies here: its addresses may be reused this frame.
-        forgetPrepared(prepared);
+        const bool child_rpe = drawChildrenOffscreen(child_tex, translated, tw, th, dpr,
+                                                     viewport_width, viewport_height);
 
         // Restart whatever render pass was active before this composite.
-        rpe = restartRenderPass(target_view);
+        if (!preparing) rpe = restartRenderPass(target_view);
 
         // Composite child_tex × shader mask → main pass.
         // Pass the DPR transform so the compositor places the result in physical pixels.
         if (child_rpe)
         {
-            if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
+            if (preparing) addPrepared(command_key, PreparedOffscreen{child_tex, cmd.bounds});
+            else if (auto* fs = std::get_if<std::shared_ptr<FragmentShader>>(&cmd.shader); fs && *fs)
                 compositeFragmentShaderMask(cmd, *fs, child_tex, rpe, target_view,
                                             dpr, transform, clip);
             else
@@ -1599,9 +1597,24 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
+
+        // Made by the prepare walk: only the composite is left.
+        if (!preparing_offscreen_ && command_key && rpe)
+        {
+            auto it = prepared_offscreen_.find(command_key);
+            if (it != prepared_offscreen_.end())
+            {
+                draw_backend_->drawClipShapeComposite(
+                    it->second.texture, bounds, corner_radius, is_oval, transform, clip, *rpe);
+                return;
+            }
+        }
+        if (preparing_offscreen_ && !command_key) return;
+        const bool preparing = preparing_offscreen_;
 
         // Cache-hit path — see applyShaderMask()'s identical comment and
         // clip_shape_gpu_cache_'s doc comment.
@@ -1613,6 +1626,7 @@ namespace systems::leal::campello_widgets
             if (it != clip_shape_gpu_cache_.end())
             {
                 it->second.last_used_frame = frame_counter_;
+                if (preparing) return;  // the main pass composites it from the cache
                 draw_backend_->drawClipShapeComposite(
                     it->second.texture, it->second.bounds, it->second.corner_radius,
                     it->second.is_oval, transform, clip, *rpe);
@@ -1647,36 +1661,20 @@ namespace systems::leal::campello_widgets
             : draw_backend_->createOffscreenTexture(tw, th);
         if (!child_tex) return;
 
-        rpe->end();
+        if (!preparing) rpe->end();
 
         // See translateChildCommands()'s doc for why this can't be a
         // bare PushTransformCmd wrap.
         DrawList translated = translateChildCommands(child_cmds, bounds.x, bounds.y);
-        // The children's own offscreen work, before their pass begins.
-        const auto prepared = prepareOffscreen(translated, static_cast<float>(tw), static_cast<float>(th), dpr);
+        const bool child_rpe = drawChildrenOffscreen(child_tex, translated, tw, th, dpr,
+                                                     viewport_width, viewport_height);
 
-        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
-        if (child_rpe)
-        {
-
-            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
-
-            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
-            flushDrawList(translated, child_rpe, child_view,
-                          static_cast<float>(tw), static_cast<float>(th), dpr,
-                          /*backdrop_pass=*/false);
-            child_rpe->end();
-
-            draw_backend_->setViewportSize(viewport_width, viewport_height);
-        }
-        // `translated` dies here: its addresses may be reused this frame.
-        forgetPrepared(prepared);
-
-        rpe = restartRenderPass(target_view);
+        if (!preparing) rpe = restartRenderPass(target_view);
 
         if (child_rpe)
         {
-            draw_backend_->drawClipShapeComposite(
+            if (preparing) addPrepared(command_key, PreparedOffscreen{child_tex, bounds});
+            else draw_backend_->drawClipShapeComposite(
                 child_tex, bounds, corner_radius, is_oval, transform, clip, *rpe);
 
             // Populate the cache for a future replay — see
@@ -2256,9 +2254,25 @@ namespace systems::leal::campello_widgets
         const Rect&    clip,
         const void*    replay_region_id,
         uint64_t       replay_incarnation_id,
-        size_t         replay_bracket_index)
+        size_t         replay_bracket_index,
+        const void*    command_key)
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
+
+        // Made by the prepare walk: only the composite is left.
+        if (!preparing_offscreen_ && command_key && rpe)
+        {
+            auto it = prepared_offscreen_.find(command_key);
+            if (it != prepared_offscreen_.end())
+            {
+                draw_backend_->saveLayerComposite(it->second.texture, cmd, transform, clip, *rpe);
+                return;
+            }
+        }
+        // The prepare walk makes the layer now and keeps it for the pass
+        // it's drawn into; without a key there's nothing to keep it by.
+        if (preparing_offscreen_ && !command_key) return;
+        const bool preparing = preparing_offscreen_;
 
         // The layer is rasterized at its scale on screen (`transform`
         // includes the pixel ratio), not just the pixel ratio: a screen
@@ -2291,11 +2305,17 @@ namespace systems::leal::campello_widgets
                 {
                     // The cached layer is the unfiltered content: the filter
                     // (its uniforms may have changed) runs every time.
-                    rpe->end();
+                    if (!preparing) rpe->end();
                     layer = filterLayer(*cmd.paint.image_filter, layer,
                                         cmd.bounds.width, cmd.bounds.height, dpr);
+                    if (preparing)
+                    {
+                        if (layer) addPrepared(command_key, PreparedOffscreen{layer, cmd.bounds});
+                        return;
+                    }
                     rpe = restartRenderPass(target_view);
                 }
+                if (preparing) return;  // the main pass draws it from the cache
                 draw_backend_->saveLayerComposite(layer, cmd, transform, clip, *rpe);
                 return;
             }
@@ -2314,41 +2334,25 @@ namespace systems::leal::campello_widgets
             : draw_backend_->createOffscreenTexture(tw, th);
         if (!child_tex) return;
 
-        rpe->end();
+        if (!preparing) rpe->end();
 
         // See translateChildCommands()'s doc for why this can't be a
         // bare PushTransformCmd wrap.
         DrawList translated = translateChildCommands(child_cmds, cmd.bounds.x, cmd.bounds.y);
-        // The children's own offscreen work, before their pass begins.
-        const auto prepared = prepareOffscreen(translated, static_cast<float>(tw), static_cast<float>(th), dpr);
-
-        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
-        if (child_rpe)
-        {
-
-            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
-
-            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
-            flushDrawList(translated, child_rpe, child_view,
-                          static_cast<float>(tw), static_cast<float>(th), dpr,
-                          /*backdrop_pass=*/false);
-            child_rpe->end();
-
-            draw_backend_->setViewportSize(viewport_width, viewport_height);
-        }
-        // `translated` dies here: its addresses may be reused this frame.
-        forgetPrepared(prepared);
+        const bool child_rpe = drawChildrenOffscreen(child_tex, translated, tw, th, dpr,
+                                                     viewport_width, viewport_height);
 
         auto composite_tex = child_tex;
         if (child_rpe && cmd.paint.image_filter)
             composite_tex = filterLayer(*cmd.paint.image_filter, child_tex,
                                         cmd.bounds.width, cmd.bounds.height, dpr);
 
-        rpe = restartRenderPass(target_view);
+        if (!preparing) rpe = restartRenderPass(target_view);
 
         if (child_rpe)
         {
-            draw_backend_->saveLayerComposite(composite_tex, cmd, transform, clip, *rpe);
+            if (preparing) addPrepared(command_key, PreparedOffscreen{composite_tex, cmd.bounds});
+            else draw_backend_->saveLayerComposite(composite_tex, cmd, transform, clip, *rpe);
 
             if (replay_region_id != nullptr)
             {
@@ -2787,11 +2791,16 @@ namespace systems::leal::campello_widgets
                                                         float viewport_height, float dpr)
     {
         std::vector<const void*> added;
-        if (!draw_backend_ || !frame_encoder_ || preparing_offscreen_) return added;
+        if (!draw_backend_ || !frame_encoder_) return added;
         // No pass may be open: flushDrawList() draws nothing on a target
         // while preparing_offscreen_ is set, it only runs the offscreen work.
+        // Nests: a layer prepared in an outer walk prepares its children
+        // with a walk of their own.
         std::shared_ptr<GPU::RenderPassEncoder> no_pass;
         std::vector<BlurJob> jobs;
+        const bool was_preparing = preparing_offscreen_;
+        auto* const was_log  = prepare_log_;
+        auto* const was_jobs = blur_jobs_;
         preparing_offscreen_ = true;
         prepare_log_ = &added;
         blur_jobs_   = &jobs;
@@ -2799,8 +2808,9 @@ namespace systems::leal::campello_widgets
                       /*backdrop_pass=*/false);
         blur_jobs_ = nullptr;
         runBlurJobs(jobs, dpr);
-        prepare_log_ = nullptr;
-        preparing_offscreen_ = false;
+        prepare_log_ = was_log;
+        blur_jobs_   = was_jobs;
+        preparing_offscreen_ = was_preparing;
         draw_backend_->setViewportSize(viewport_width, viewport_height);
         return added;
     }
@@ -2808,6 +2818,52 @@ namespace systems::leal::campello_widgets
     void Renderer::forgetPrepared(const std::vector<const void*>& keys)
     {
         for (const void* key : keys) prepared_offscreen_.erase(key);
+    }
+
+    bool Renderer::drawChildrenOffscreen(const std::shared_ptr<campello_gpu::Texture>& child_tex,
+                                         const DrawList& translated, uint32_t tw, uint32_t th,
+                                         float dpr, float viewport_width, float viewport_height)
+    {
+        // The children's own offscreen work, before their pass begins.
+        const auto prepared = prepareOffscreen(translated, static_cast<float>(tw), static_cast<float>(th), dpr);
+
+        auto child_rpe = draw_backend_->beginOffscreenPass(child_tex, *frame_encoder_);
+        if (child_rpe)
+        {
+            // The backend viewport tracks the offscreen texture's own
+            // resolution during this pass. setViewportSize(), not
+            // setViewport(): the latter also cycles the uniform-buffer
+            // pools' per-frame ring generation, which must only advance once
+            // per real frame. Doing it here (mid-frame, possibly several
+            // times) wraps the ring around while earlier draws in this same
+            // not-yet-submitted command buffer still reference pooled
+            // buffers by index, so a later draw's upload() can overwrite an
+            // earlier draw's uniforms before the GPU ever reads them.
+            draw_backend_->setViewportSize(static_cast<float>(tw), static_cast<float>(th));
+
+            // The children draw for real, even inside a prepare walk.
+            const bool  was_preparing = preparing_offscreen_;
+            auto* const was_log       = prepare_log_;
+            auto* const was_jobs      = blur_jobs_;
+            preparing_offscreen_ = false;
+            prepare_log_ = nullptr;
+            blur_jobs_   = nullptr;
+            // A view of child_tex itself, in case something nested needs to
+            // restart against it (see flushDrawList()'s target_view contract).
+            auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
+            flushDrawList(translated, child_rpe, child_view,
+                          static_cast<float>(tw), static_cast<float>(th), dpr,
+                          /*backdrop_pass=*/false);
+            child_rpe->end();
+            preparing_offscreen_ = was_preparing;
+            prepare_log_ = was_log;
+            blur_jobs_   = was_jobs;
+
+            draw_backend_->setViewportSize(viewport_width, viewport_height);
+        }
+        // `translated` may die after this: its addresses may be reused this frame.
+        forgetPrepared(prepared);
+        return child_rpe != nullptr;
     }
 
     bool Renderer::drawPrepared(const void* command_key, const Matrix4& transform, const Rect& clip,

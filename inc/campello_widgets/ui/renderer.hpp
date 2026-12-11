@@ -589,7 +589,8 @@ namespace systems::leal::campello_widgets
             const Rect&    clip,
             const void*    replay_region_id       = nullptr,
             uint64_t       replay_incarnation_id  = 0,
-            size_t         replay_bracket_index    = 0);
+            size_t         replay_bracket_index    = 0,
+            const void*    command_key            = nullptr);
 
         // Applies a ClipRRect/ClipOval region: renders child commands to an
         // offscreen texture, then composites through a rounded-rect/ellipse
@@ -611,7 +612,8 @@ namespace systems::leal::campello_widgets
             const Rect&    clip,
             const void*    replay_region_id       = nullptr,
             uint64_t       replay_incarnation_id  = 0,
-            size_t         replay_bracket_index    = 0);
+            size_t         replay_bracket_index    = 0,
+            const void*    command_key            = nullptr);
 
         // Applies a box shadow (DrawShadowCmd): fills the shadow's shape
         // (recovered from the path via Path::simpleRRectShape(), falling
@@ -721,7 +723,8 @@ namespace systems::leal::campello_widgets
             const Rect&    clip,
             const void*    replay_region_id       = nullptr,
             uint64_t       replay_incarnation_id  = 0,
-            size_t         replay_bracket_index    = 0);
+            size_t         replay_bracket_index    = 0,
+            const void*    command_key            = nullptr);
 
         // Renders `child_cmds` (a `RenderDrawSurface`'s newly-added stroke
         // segments) directly into `cmd.target` — preserving its existing
@@ -827,6 +830,12 @@ namespace systems::leal::campello_widgets
         std::vector<const void*>* prepare_log_ = nullptr;
         // Draws the texture prepared for `command_key` into `rpe`; false if
         // there's none (the caller then makes it the old way).
+        // Draws `translated` into `child_tex` in a pass of its own (its own
+        // offscreen work prepared before), for real even inside a prepare
+        // walk. False if the pass couldn't begin.
+        bool drawChildrenOffscreen(const std::shared_ptr<campello_gpu::Texture>& child_tex,
+                                   const DrawList& translated, uint32_t tw, uint32_t th,
+                                   float dpr, float viewport_width, float viewport_height);
         bool drawPrepared(const void* command_key, const Matrix4& transform, const Rect& clip,
                           std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe);
 

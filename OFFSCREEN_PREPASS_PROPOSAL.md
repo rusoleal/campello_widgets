@@ -1,7 +1,7 @@
 # Proposal: offscreen work before the main pass (no main-pass restarts)
 
-Status: **steps 1, 2, 5 and 6 implemented** (branch
-`feature/offscreen-prepass`), steps 3 and 4 proposed. Every backend (the change is in the shared
+Status: **steps 1, 2, 3 (layers, shader masks, rounded clips), 5 and 6
+implemented** (branch `feature/offscreen-prepass`), step 4 proposed. Every backend (the change is in the shared
 `Renderer`); the gain is on tile-based GPUs (iOS, Android).
 
 Requested by campello_fui, whose iOS viewer plays its demo show
@@ -82,12 +82,19 @@ the frame rate while they were there.
 | Step 2, and Metal's blur pooled and at reduced resolution (test) | 1 | 55–59 |
 | Steps 2 and 5 | 1 | 54–57 |
 | Steps 2 and 5, the show without its glows (control) | 1 | 60 |
-
 | Steps 2, 5 and 6 | 1 | 58 (steady) |
+| Steps 2, 3, 5 and 6 | 0 | 57–60 (60 once warm, on an iPad that had cooled) |
 
 The last three rows ran on an iPad warm from hours of playing (step 5's
 runs started at 57–58 and settled lower; step 6's held 58). A Metal System
 Trace of step 6: 14 render passes a frame, from 70 in 0.37.0.
+
+With step 3 the frame takes about 15.7 ms of GPU time on the iPad
+(`CommandBuffer::getGPUExecutionTime()`, a cool device; up to ~22 ms warm).
+Switching parts of the glows off in turn: the blur passes cost ~1.1 ms, the
+composites ~0.4 ms, the shapes next to nothing; all the glow work ~1.5 ms.
+The rest is the show itself and campello_fui's look, which is where any
+further gain for this show has to come from.
 
 The show draws inside a layer (campello_fui's look), so its glows restarted
 the layer's full-screen pass, not the frame's: step 2 prepares every
@@ -151,9 +158,15 @@ inside a layer, 1.
 1. **The restart counter** (done).
 2. **Mask blur, box shadow, text shadow**, at every level (done): this
    covers campello_fui's glows and the common shadow case.
-3. **Layers (including image filters and bloom), clip shapes, shader masks
-   (gradient and FragmentShader), blurred and winding path fills, draw
-   surfaces.** The restart path stays as the fallback for anything left.
+3. **Layers, shader masks, rounded clips** (done): the prepare walk makes
+   a layer (with its image filter, bloom included), a shader mask's
+   children (every gradient fill is one) and a rounded or oval clip's
+   children in their own passes and keeps the textures for the pass
+   they're composited into; nested ones prepare theirs in turn
+   (`Renderer::drawChildrenOffscreen()`). Still restarting, as the
+   fallback: blurred and winding multi-contour path fills, a
+   FragmentShader mask's composite (its program runs after the children),
+   draw surfaces, and anything the walk couldn't prepare.
 4. **Check:** the GPU goldens on every backend unchanged; the iPad and an
    Android tablet (Vulkan) measured; a desktop check that nothing got slower.
 5. **The blur itself, on every backend** (done): Metal's blur textures and
