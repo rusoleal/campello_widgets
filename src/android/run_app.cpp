@@ -169,6 +169,97 @@ static bool setUnbufferedPointerDispatch(ANativeActivity* activity, bool on)
     return ok;
 }
 
+// SystemMouseCursor as an android.view.PointerIcon type (TYPE_NULL hides it).
+static jint pointerIconType(Widgets::SystemMouseCursor c)
+{
+    switch (c)
+    {
+        case Widgets::SystemMouseCursor::none:      return 0;     // TYPE_NULL
+        case Widgets::SystemMouseCursor::pointer:   return 1002;  // TYPE_HAND
+        case Widgets::SystemMouseCursor::text:      return 1008;  // TYPE_TEXT
+        case Widgets::SystemMouseCursor::forbidden: return 1012;  // TYPE_NO_DROP
+        case Widgets::SystemMouseCursor::resize_ns: return 1015;  // TYPE_VERTICAL_DOUBLE_ARROW
+        case Widgets::SystemMouseCursor::resize_ew: return 1014;  // TYPE_HORIZONTAL_DOUBLE_ARROW
+        default:                                    return 1000;  // TYPE_ARROW
+    }
+}
+
+// The pointer icon over an activity's window (mouse, and stylus hover where
+// the system draws one): decorView.setPointerIcon(PointerIcon.getSystemIcon()).
+// The view resolves it for hover events that reach it (see handleInputEvent).
+static void setPointerIconOn(ANativeActivity* activity, jint type)
+{
+    if (activity->sdkVersion < 24) return;
+    JNIEnv* env = mainEnv(activity);
+    if (!env) return;
+    jobject act = activity->clazz;
+    jclass activityClass = env->GetObjectClass(act);
+    jmethodID getWindow = env->GetMethodID(activityClass, "getWindow", "()Landroid/view/Window;");
+    jobject window = env->CallObjectMethod(act, getWindow);
+    if (!clearJavaException(env, "getWindow") && window)
+    {
+        jclass windowClass = env->FindClass("android/view/Window");
+        jmethodID getDecorView = env->GetMethodID(windowClass, "getDecorView", "()Landroid/view/View;");
+        jobject decorView = env->CallObjectMethod(window, getDecorView);
+        if (!clearJavaException(env, "getDecorView") && decorView)
+        {
+            jclass iconClass = env->FindClass("android/view/PointerIcon");
+            jmethodID getSystemIcon = env->GetStaticMethodID(iconClass, "getSystemIcon",
+                "(Landroid/content/Context;I)Landroid/view/PointerIcon;");
+            jobject icon = nullptr;
+            if (type == 0)
+            {
+                // Hidden as a transparent 1x1 custom icon: One UI shows its
+                // hover dot for TYPE_NULL, not for a custom icon.
+                jclass bitmapClass = env->FindClass("android/graphics/Bitmap");
+                jclass configClass = env->FindClass("android/graphics/Bitmap$Config");
+                jfieldID argb = env->GetStaticFieldID(configClass, "ARGB_8888", "Landroid/graphics/Bitmap$Config;");
+                jobject config = env->GetStaticObjectField(configClass, argb);
+                jmethodID createBitmap = env->GetStaticMethodID(bitmapClass, "createBitmap",
+                    "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;");
+                jobject bitmap = env->CallStaticObjectMethod(bitmapClass, createBitmap, 1, 1, config);
+                jmethodID create = env->GetStaticMethodID(iconClass, "create",
+                    "(Landroid/graphics/Bitmap;FF)Landroid/view/PointerIcon;");
+                if (!clearJavaException(env, "transparent icon") && bitmap)
+                    icon = env->CallStaticObjectMethod(iconClass, create, bitmap, 0.0f, 0.0f);
+                clearJavaException(env, "PointerIcon.create");
+                env->DeleteLocalRef(bitmapClass);
+                env->DeleteLocalRef(configClass);
+                if (config) env->DeleteLocalRef(config);
+                if (bitmap) env->DeleteLocalRef(bitmap);
+            }
+            else
+                icon = env->CallStaticObjectMethod(iconClass, getSystemIcon, act, type);
+            if (!clearJavaException(env, "PointerIcon.getSystemIcon") && icon)
+            {
+                jclass viewClass = env->FindClass("android/view/View");
+                jmethodID setPointerIcon = env->GetMethodID(viewClass, "setPointerIcon", "(Landroid/view/PointerIcon;)V");
+                env->CallVoidMethod(decorView, setPointerIcon, icon);
+                clearJavaException(env, "setPointerIcon");
+                // Samsung (One UI): Android doesn't resolve a view's icon for a
+                // stylus; One UI's pen pointer (the hover dot) takes one per tool
+                // type through this hidden method, where it exists. Tried on a
+                // Galaxy Tab (Android 14): with the transparent icon, no dot.
+                jmethodID semSet = env->GetMethodID(viewClass, "semSetPointerIcon", "(ILandroid/view/PointerIcon;)V");
+                if (env->ExceptionCheck()) { env->ExceptionClear(); semSet = nullptr; }
+                if (semSet)
+                {
+                    constexpr jint kToolTypeStylus = 2;  // MotionEvent.TOOL_TYPE_STYLUS
+                    env->CallVoidMethod(decorView, semSet, kToolTypeStylus, icon);
+                    clearJavaException(env, "semSetPointerIcon");
+                }
+                env->DeleteLocalRef(viewClass);
+                env->DeleteLocalRef(icon);
+            }
+            env->DeleteLocalRef(iconClass);
+            env->DeleteLocalRef(decorView);
+        }
+        env->DeleteLocalRef(windowClass);
+        env->DeleteLocalRef(window);
+    }
+    env->DeleteLocalRef(activityClass);
+}
+
 static void hideSoftInput(ANativeActivity* activity)
 {
     JNIEnv* env = mainEnv(activity);
@@ -516,6 +607,29 @@ static Widgets::PointerButton buttonForMotionEvent(const AInputEvent* event)
     return Widgets::PointerButton::primary;
 }
 
+// A stylus's barrel buttons as StylusButtons bits. Android reports the S Pen's
+// button as BUTTON_STYLUS_PRIMARY; some Samsung builds report it as
+// BUTTON_SECONDARY on a stylus tool instead, so that counts too.
+static uint32_t stylusButtonsForMotionEvent(const AInputEvent* event)
+{
+    const size_t n = AMotionEvent_getPointerCount(event);
+    bool stylus = false;
+    for (size_t j = 0; j < n; ++j)
+    {
+        const int32_t tool = AMotionEvent_getToolType(event, j);
+        if (tool == AMOTION_EVENT_TOOL_TYPE_STYLUS || tool == AMOTION_EVENT_TOOL_TYPE_ERASER)
+            stylus = true;
+    }
+    if (!stylus) return Widgets::StylusButtons::none;
+    const int32_t b = AMotionEvent_getButtonState(event);
+    uint32_t out = Widgets::StylusButtons::none;
+    if (b & (AMOTION_EVENT_BUTTON_STYLUS_PRIMARY | AMOTION_EVENT_BUTTON_SECONDARY))
+        out |= Widgets::StylusButtons::primary;
+    if (b & AMOTION_EVENT_BUTTON_STYLUS_SECONDARY)
+        out |= Widgets::StylusButtons::secondary;
+    return out;
+}
+
 
 // ---------------------------------------------------------------------------
 // App and activity state
@@ -614,6 +728,7 @@ struct ActivityHost
     bool                                    needs_frame = true;
     int                                     unbuffered_applied = -1;  // StylusInputOptions::unbuffered_input last applied
     bool                                    front_buffer_applied = false;  // DisplayOptions::front_buffer_rendering last applied
+    uint32_t                                stylus_buttons = 0;  // last seen, for PencilInput button_down/up
 
     // Applies StylusInputOptions::unbuffered_input if it changed. Main thread,
     // with the window attached.
@@ -852,6 +967,36 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                                     AMotionEvent_getY(event, j) / dpr - in.top };
         };
 
+        // Barrel buttons: a change, touching or hovering, goes to
+        // PencilInput as button_down/up (before the event it came with).
+        // A stylus leaving (up, hover exit, cancel) releases them.
+        uint32_t stylus_buttons = stylusButtonsForMotionEvent(event);
+        if (action_code == AMOTION_EVENT_ACTION_UP || action_code == AMOTION_EVENT_ACTION_CANCEL
+            || action_code == AMOTION_EVENT_ACTION_HOVER_EXIT)
+            stylus_buttons = Widgets::StylusButtons::none;
+        if (stylus_buttons != host->stylus_buttons)
+        {
+            const uint32_t changed = stylus_buttons ^ host->stylus_buttons;
+            host->stylus_buttons = stylus_buttons;
+            for (uint32_t bit : { Widgets::StylusButtons::primary, Widgets::StylusButtons::secondary })
+            {
+                if (!(changed & bit)) continue;
+                Widgets::PencilEvent pe;
+                pe.kind   = (stylus_buttons & bit) ? Widgets::PencilEventKind::button_down
+                                                   : Widgets::PencilEventKind::button_up;
+                pe.button = bit;
+                pe.has_hover_position = true;
+                pe.hover_position     = pos(0);
+                pe.timestamp_ns       = event_time_ns;
+                Widgets::PencilInput::dispatch(pe);
+            }
+        }
+
+        // Hover is also passed on (finished unhandled): the window's view
+        // then resolves its pointer icon (setPointerIconOn), which is how
+        // the system's stylus hover icon is hidden or changed.
+        bool pass_on = false;
+
         switch (action_code)
         {
         case AMOTION_EVENT_ACTION_DOWN:
@@ -867,7 +1012,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                 .button      = buttonForMotionEvent(event),
                 .tilt        = tiltForMotionEvent(event, idx),
                 .tilt_orientation = tiltOrientationForMotionEvent(event, idx),
-                .timestamp_ns = event_time_ns});
+                .timestamp_ns = event_time_ns,
+                .stylus_buttons = stylus_buttons});
             break;
         }
 
@@ -898,7 +1044,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                                            event, AMOTION_EVENT_AXIS_TILT, j, h),
                         .tilt_orientation = AMotionEvent_getHistoricalAxisValue(
                                            event, AMOTION_EVENT_AXIS_ORIENTATION, j, h),
-                        .timestamp_ns = t});
+                        .timestamp_ns = t,
+                        .stylus_buttons = stylus_buttons});
                 }
             }
             for (size_t j = 0; j < pointer_count; ++j)
@@ -911,7 +1058,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                     .device_kind = deviceKindForMotionEvent(event, j),
                     .tilt        = tiltForMotionEvent(event, j),
                     .tilt_orientation = tiltOrientationForMotionEvent(event, j),
-                    .timestamp_ns = event_time_ns});
+                    .timestamp_ns = event_time_ns,
+                    .stylus_buttons = stylus_buttons});
             }
             break;
         }
@@ -921,6 +1069,7 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
         case AMOTION_EVENT_ACTION_HOVER_ENTER:
         case AMOTION_EVENT_ACTION_HOVER_MOVE:
         {
+            pass_on = true;
             const size_t pointer_count = AMotionEvent_getPointerCount(event);
             for (size_t j = 0; j < pointer_count; ++j)
             {
@@ -939,6 +1088,7 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
         // Left proximity: one move far outside so the last hover exits.
         case AMOTION_EVENT_ACTION_HOVER_EXIT:
         {
+            pass_on = true;
             const size_t idx = static_cast<size_t>(pointer_index);
             dispatcher.handlePointerEvent({
                 .kind        = Widgets::PointerEventKind::move,
@@ -982,7 +1132,7 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
         default:
             break;
         }
-        return 1;
+        return pass_on ? 0 : 1;
     }
 
     if (event_type == AINPUT_EVENT_TYPE_KEY)
@@ -1471,6 +1621,16 @@ void initApp(ANativeActivity* activity, const std::function<Widgets::WidgetRef()
     gApp->view->makePrimary();
     gApp->ticker = std::make_unique<Widgets::TickerScheduler>();
     Widgets::TickerScheduler::setActive(gApp->ticker.get());
+
+    // MouseRegion's cursor: the pointer icon of every window (the mouse's,
+    // and the stylus's while hovering where the system shows one).
+    Widgets::registerCursorHandler([](Widgets::SystemMouseCursor c) {
+        static jint current = -1;
+        const jint type = pointerIconType(c);
+        if (type == current || !gApp) return;
+        current = type;
+        for (ActivityHost* host : gApp->hosts) setPointerIconOn(host->activity, type);
+    });
 
     // postTask() and vsync, both on the main looper.
     if (pipe(gApp->task_pipe) == 0)

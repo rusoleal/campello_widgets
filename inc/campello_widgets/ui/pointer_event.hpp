@@ -245,6 +245,12 @@ namespace systems::leal::campello_widgets
         /// See `StylusInputOptions::predicted_samples`.
         std::array<PointerSample, kMaxPredictedSamples> predicted{};
         uint8_t           predicted_count = 0;
+
+        /// Stylus barrel buttons held (`StylusButtons` bits), on stylus
+        /// events where the platform reports them (Android); 0 otherwise.
+        /// Their presses and releases, in contact or hovering, also go to
+        /// `PencilInput`'s handler. Appended last (positional aggregate init).
+        uint32_t          stylus_buttons = 0;
     };
 
 } // namespace systems::leal::campello_widgets
