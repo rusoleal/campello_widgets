@@ -261,7 +261,7 @@ Drawing API for custom painters and shape rendering.
 - [x] `RRect` (rounded rectangle) with per-corner radii
 - [x] `RRectComplex` for per-corner radii control
 - [x] `BlendMode` enum (srcOver, modulate, plus, etc.)
-- [ ] Layer blend modes on every backend, `BlendMode::screen`, `ColorFilter::matrix` / `luminanceToAlpha()` on layers, a `Mask` widget (`LAYER_BLENDING_PROPOSAL.md`, proposed; for campello_fui's masks)
+- [ ] Layer blend modes on every backend, `BlendMode::screen`, `ColorFilter::matrix` / `luminanceToAlpha()` on layers, a `Mask` widget (`LAYER_BLENDING_PROPOSAL.md`, agreed; for campello_fui's masks)
 - [x] `Paint` struct (color, style, strokeWidth, blendMode)
 - [x] DrawCommand variant system for GPU backend integration
 - [x] Fidelity tests for Canvas API:

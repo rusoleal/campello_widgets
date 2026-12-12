@@ -1,6 +1,6 @@
 # Proposal: layer blend modes and a colour-matrix filter (and so, masks)
 
-Status: **proposed (2026-12-12), not agreed.** Every backend: Metal, Vulkan (Linux, Android, the web through campello_gpu's WebGPU device) and D3D12.
+Status: **agreed (2026-12-12); items 1-5 to build, 6 later.** Every backend: Metal, Vulkan (Linux, Android, the web through campello_gpu's WebGPU device) and D3D12.
 
 Requested by campello_fui, whose designers will mask layers with other layers (campello_fui `docs/REPEATER_AND_MASKS.md`, D-058): a scan line wiping a panel on, text showing only inside a moving bar, a picture in a rounded frame, a hole cut by a shape. Any app with reveals, spotlights, fades at an edge or "frosted" cut-outs needs the same, and a compositor's blend modes (`plus`, `screen`) for light that adds up.
 
@@ -94,7 +94,7 @@ Paints `child` in a layer and `mask` in a nested layer with the mode above, both
 
 Its painter draws a masked run (`maskBegin`, the mask, `maskContent`, the content, `maskEnd`) as: `saveLayer` (content bounds), the content, `saveLayer(dstIn or dstOut, luminanceToAlpha for luma)`, the mask, `restore`, `restore`. The order is reversed from its display list (content first), which the painter handles by drawing the content items before the mask items. Its additive glows can later go in `plus` or `screen` layers.
 
-## Open questions
+## Decided
 
-- **Colour matrices on shapes**, not just layers: layers only for now (item 3)?
-- **`screen` only**, or also the separable modes that need the destination read (`multiply`, `overlay`, `difference`)? Those need a copy of the destination (or framebuffer fetch on Apple GPUs): a proposal of their own if asked for.
+- **Colour matrices on layers only** for now, said in `ColorFilter`'s doc comment; shapes keep `mode`.
+- **`screen` only.** The separable modes that read the destination (`multiply`, `overlay`, `difference`) would need a copy of it or framebuffer fetch: a proposal of their own if an app asks.
