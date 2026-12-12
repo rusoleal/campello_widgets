@@ -2121,7 +2121,9 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTexturedQuad(
     // Axis-aligned fast path: edges are horizontal/vertical, so the quad is
     // fully described by two rects (position + UV). Skip the vertex pool
     // acquire and vertex buffer bind — push constants only.
-    const bool is_axis_aligned = quad_aa_pipeline_ &&
+    // A layer composited with a blend mode (composite_pipeline_) takes the
+    // general path: only quad_pipeline_ has per-mode variants.
+    const bool is_axis_aligned = quad_aa_pipeline_ && !composite_pipeline_ &&
         std::abs(c00.y - c10.y) < 0.5f &&
         std::abs(c01.y - c11.y) < 0.5f &&
         std::abs(c00.x - c01.x) < 0.5f &&
