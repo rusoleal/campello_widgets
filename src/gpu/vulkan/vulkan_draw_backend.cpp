@@ -4,6 +4,7 @@
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
 #include "gpu/reduced_blur.hpp"
+#include "gpu/blend_state.hpp"
 #include "text_rasterizer.hpp"
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/text_span.hpp>
@@ -221,62 +222,8 @@ static GPU::BlendState premultipliedAlphaBlend()
     return bs;
 }
 
-// Builds a BlendState whose color and alpha components both use the same
-// (srcFactor, dstFactor) pair — valid for premultiplied-alpha Porter-Duff
-// compositing, since substituting the alpha channel's own value for "color"
-// reproduces the standard `Cr = Cs*Fs + Cd*Fd` formula for both channels.
-static GPU::BlendState porterDuffBlend(GPU::BlendFactor srcFactor, GPU::BlendFactor dstFactor)
-{
-    GPU::BlendState bs{};
-    bs.color = { srcFactor, dstFactor, GPU::BlendOperation::add };
-    bs.alpha = { srcFactor, dstFactor, GPU::BlendOperation::add };
-    return bs;
-}
-
-static std::optional<GPU::BlendState> blendStateForBlendMode(BlendMode mode)
-{
-    using BF = GPU::BlendFactor;
-    switch (mode) {
-        case BlendMode::srcOver:
-            return premultipliedAlphaBlend();
-        case BlendMode::modulate: {
-            GPU::BlendState bs{};
-            bs.color = { GPU::BlendFactor::dstColor, GPU::BlendFactor::zero, GPU::BlendOperation::add };
-            bs.alpha = { GPU::BlendFactor::dstAlpha, GPU::BlendFactor::zero, GPU::BlendOperation::add };
-            return bs;
-        }
-        case BlendMode::plus:
-            return porterDuffBlend(BF::one, BF::one);
-
-        // Standard Porter-Duff compositing operators (premultiplied alpha).
-        // See https://www.w3.org/TR/compositing-1/#advancedcompositing.
-        case BlendMode::clear:
-            return porterDuffBlend(BF::zero, BF::zero);
-        case BlendMode::src:
-            return porterDuffBlend(BF::one, BF::zero);
-        case BlendMode::dst:
-            return porterDuffBlend(BF::zero, BF::one);
-        case BlendMode::dstOver:
-            return porterDuffBlend(BF::oneMinusDstAlpha, BF::one);
-        case BlendMode::srcIn:
-            return porterDuffBlend(BF::dstAlpha, BF::zero);
-        case BlendMode::dstIn:
-            return porterDuffBlend(BF::zero, BF::srcAlpha);
-        case BlendMode::srcOut:
-            return porterDuffBlend(BF::oneMinusDstAlpha, BF::zero);
-        case BlendMode::dstOut:
-            return porterDuffBlend(BF::zero, BF::oneMinusSrcAlpha);
-        case BlendMode::srcATop:
-            return porterDuffBlend(BF::dstAlpha, BF::oneMinusSrcAlpha);
-        case BlendMode::dstATop:
-            return porterDuffBlend(BF::oneMinusDstAlpha, BF::srcAlpha);
-        case BlendMode::xorMode:
-            return porterDuffBlend(BF::oneMinusDstAlpha, BF::oneMinusSrcAlpha);
-
-        default:
-            return premultipliedAlphaBlend();
-    }
-}
+// The blend states for each BlendMode are shared with the other backends.
+using gpu::blendStateForBlendMode;
 
 std::shared_ptr<GPU::RenderPipeline> VulkanDrawBackend::pipelineForBlendMode(
     BlendMode mode,
@@ -446,7 +393,7 @@ VulkanDrawBackend::VulkanDrawBackend(
                  BlendMode::clear,      BlendMode::src,       BlendMode::dst,
                  BlendMode::dstOver,    BlendMode::srcIn,     BlendMode::dstIn,
                  BlendMode::srcOut,     BlendMode::dstOut,    BlendMode::srcATop,
-                 BlendMode::dstATop,    BlendMode::xorMode,
+                 BlendMode::dstATop,    BlendMode::xorMode,   BlendMode::screen,
              }) {
             auto bs = blendStateForBlendMode(mode);
             if (!bs) continue;
@@ -918,6 +865,7 @@ VulkanDrawBackend::VulkanDrawBackend(
 
         quad_pipeline_ = device_->createRenderPipeline(desc);
         if (!quad_pipeline_) std::fprintf(stderr, "[VulkanDrawBackend] quad_pipeline_ creation FAILED\n");
+        quad_pipeline_desc_ = desc;  // layers composited with a blend mode (layerPipeline())
     }
 
     // Icon pipeline — tinted template images (see icon.vert/icon.frag).
@@ -2173,7 +2121,9 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTexturedQuad(
     // Axis-aligned fast path: edges are horizontal/vertical, so the quad is
     // fully described by two rects (position + UV). Skip the vertex pool
     // acquire and vertex buffer bind — push constants only.
-    const bool is_axis_aligned = quad_aa_pipeline_ &&
+    // A layer composited with a blend mode (composite_pipeline_) takes the
+    // general path: only quad_pipeline_ has per-mode variants.
+    const bool is_axis_aligned = quad_aa_pipeline_ && !composite_pipeline_ &&
         std::abs(c00.y - c10.y) < 0.5f &&
         std::abs(c01.y - c11.y) < 0.5f &&
         std::abs(c00.x - c01.x) < 0.5f &&
@@ -2227,7 +2177,7 @@ std::shared_ptr<GPU::BindGroup> VulkanDrawBackend::drawTexturedQuad(
     u.viewport[1] = vp_h_;
     u.opacity     = opacity;
     u.brightness  = brightness;
-    encoder.setPipeline(quad_pipeline_);
+    encoder.setPipeline(composite_pipeline_ ? composite_pipeline_ : quad_pipeline_);
     encoder.setBindGroup(0, bind_group);
     encoder.setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(QuadUniforms), &u);
     encoder.setVertexBuffer(0, vbuf);
@@ -3153,6 +3103,11 @@ void VulkanDrawBackend::saveLayerComposite(
     auto c01 = transform * vm::Vector4<float>(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
     auto c11 = transform * vm::Vector4<float>(cmd.bounds.right(), cmd.bounds.bottom(), 0.0f, 1.0f);
 
+    // The layer's blend mode; srcOver draws exactly as before (null).
+    composite_pipeline_ = cmd.paint.blend_mode == BlendMode::srcOver
+        ? nullptr
+        : gpu::pipelineForBlend(*device_, quad_pipeline_, quad_pipeline_desc_,
+                                cmd.paint.blend_mode, layer_blend_pipelines_);
     drawTexturedQuad(
         child_tex,
         {c00.x(), c00.y(), c00.w(), 0.0f, 0.0f},
@@ -3162,6 +3117,7 @@ void VulkanDrawBackend::saveLayerComposite(
         cmd.paint.color.a,
         clip,
         encoder);
+    composite_pipeline_ = nullptr;
 }
 
 } // namespace systems::leal::campello_widgets

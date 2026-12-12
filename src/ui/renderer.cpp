@@ -47,6 +47,7 @@
 // The built-in fragment programs (CMakeLists.txt: src/shaders/bloom/generated).
 #include "bloom_combine_program.h"
 #include "bloom_down_program.h"
+#include "color_matrix_program.h"
 #include <variant>
 
 namespace GPU = systems::leal::campello_gpu;
@@ -68,6 +69,13 @@ namespace systems::leal::campello_widgets
 
     namespace
     {
+        // A layer's paint changes its pixels before it's composited
+        // (Renderer::filterLayerPaint()).
+        bool filtersLayer(const Paint& p) noexcept
+        {
+            return p.image_filter || (p.color_filter && p.color_filter->kind == ColorFilterKind::matrix);
+        }
+
         // Mirrors the Gaussian kernel radius the blur shader actually uses
         // (shaders/metal/widgets.metal: RADIUS = min(ceil(2.5 * sigma), 12))
         // so the dirty-region margin matches how far blur sampling actually
@@ -883,6 +891,8 @@ namespace systems::leal::campello_widgets
 
         // SaveLayer accumulation state.
         bool                  in_save_layer  = false;
+        int                   save_layer_depth  = 0;  // layers opened inside it, not yet closed
+        int                   shader_mask_depth = 0;  // the same for shader masks
         DrawList              save_layer_cmds;
         SaveLayerCmd          save_layer_info{Rect{}, Paint{}};
         const void*           save_layer_key = nullptr;
@@ -958,8 +968,20 @@ namespace systems::leal::campello_widgets
                 // ── ShaderMask child accumulation ────────────────────────
                 if (in_shader_mask)
                 {
-                    if constexpr (std::is_same_v<T, DrawShaderMaskEndCmd>)
+                    // A mask inside it is one of its children: its end isn't this one's.
+                    if constexpr (std::is_same_v<T, DrawShaderMaskBeginCmd>)
                     {
+                        ++shader_mask_depth;
+                        shader_mask_cmds.push_back(c);
+                    }
+                    else if constexpr (std::is_same_v<T, DrawShaderMaskEndCmd>)
+                    {
+                        if (shader_mask_depth > 0)
+                        {
+                            --shader_mask_depth;
+                            shader_mask_cmds.push_back(c);
+                            return;
+                        }
                         in_shader_mask = false;
                         const void* rid  = nullptr;
                         uint64_t    rinc = 0;
@@ -990,8 +1012,21 @@ namespace systems::leal::campello_widgets
                 // ── SaveLayer child accumulation ─────────────────────────
                 if (in_save_layer)
                 {
-                    if constexpr (std::is_same_v<T, SaveLayerEndCmd>)
+                    // A layer inside it (a mask, say) is one of its children:
+                    // its end isn't this one's.
+                    if constexpr (std::is_same_v<T, SaveLayerCmd>)
                     {
+                        ++save_layer_depth;
+                        save_layer_cmds.push_back(c);
+                    }
+                    else if constexpr (std::is_same_v<T, SaveLayerEndCmd>)
+                    {
+                        if (save_layer_depth > 0)
+                        {
+                            --save_layer_depth;
+                            save_layer_cmds.push_back(c);
+                            return;
+                        }
                         in_save_layer = false;
                         const void* rid  = nullptr;
                         uint64_t    rinc = 0;
@@ -2324,13 +2359,12 @@ namespace systems::leal::campello_widgets
             {
                 it->second.last_used_frame = frame_counter_;
                 auto layer = it->second.texture;
-                if (cmd.paint.image_filter)
+                if (filtersLayer(cmd.paint))
                 {
                     // The cached layer is the unfiltered content: the filter
                     // (its uniforms may have changed) runs every time.
                     if (!preparing) rpe->end();
-                    layer = filterLayer(*cmd.paint.image_filter, layer,
-                                        cmd.bounds.width, cmd.bounds.height, dpr);
+                    layer = filterLayerPaint(cmd.paint, layer, cmd.bounds.width, cmd.bounds.height, dpr);
                     if (preparing)
                     {
                         if (layer) addPrepared(command_key, PreparedOffscreen{layer, cmd.bounds});
@@ -2366,9 +2400,8 @@ namespace systems::leal::campello_widgets
                                                      viewport_width, viewport_height);
 
         auto composite_tex = child_tex;
-        if (child_rpe && cmd.paint.image_filter)
-            composite_tex = filterLayer(*cmd.paint.image_filter, child_tex,
-                                        cmd.bounds.width, cmd.bounds.height, dpr);
+        if (child_rpe && filtersLayer(cmd.paint))
+            composite_tex = filterLayerPaint(cmd.paint, child_tex, cmd.bounds.width, cmd.bounds.height, dpr);
 
         if (!preparing) rpe = restartRenderPass(target_view);
 
@@ -2459,6 +2492,43 @@ namespace systems::leal::campello_widgets
         }
         }
         return layer;
+    }
+
+    namespace
+    {
+        const FragmentProgram* colorMatrixProgram()
+        {
+            static const std::shared_ptr<FragmentProgram> program =
+                FragmentProgram::fromDesc(color_matrix_program::desc());
+            return program.get();
+        }
+    }
+
+    std::shared_ptr<campello_gpu::Texture> Renderer::filterLayerPaint(
+        const Paint&                            paint,
+        std::shared_ptr<campello_gpu::Texture>  layer,
+        float logical_w, float logical_h, float dpr)
+    {
+        if (paint.image_filter)
+            layer = filterLayer(*paint.image_filter, std::move(layer), logical_w, logical_h, dpr);
+        if (!layer || !paint.color_filter || paint.color_filter->kind != ColorFilterKind::matrix)
+            return layer;
+        const FragmentProgram* program = colorMatrixProgram();
+        if (!program)
+            return layer;
+        auto shader = program->fragmentShader();
+        const auto& v = paint.color_filter->values;
+        static constexpr const char* kRows[4] = {"row0", "row1", "row2", "row3"};
+        for (std::size_t row = 0; row < 4; ++row)
+        {
+            for (std::size_t col = 0; col < 4; ++col)
+                shader->setFloat(kRows[row], v[row * 5 + col], col);
+            shader->setFloat("offset", v[row * 5 + 4], row);
+        }
+        auto out = runFragmentShader(*shader, static_cast<std::uint32_t>(layer->getWidth()),
+                                     static_cast<std::uint32_t>(layer->getHeight()), {layer}, nullptr,
+                                     logical_w, logical_h, dpr);
+        return out ? out : layer;
     }
 
     namespace

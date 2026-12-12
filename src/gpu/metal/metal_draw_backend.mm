@@ -1,5 +1,6 @@
 #import "metal_draw_backend.hpp"
 #include "gpu/path_tessellation.hpp"
+#include "gpu/blend_state.hpp"
 #include "gpu/text_quad.hpp"
 #include "gpu/stroke_geometry.hpp"
 #include "gpu/path_fill_aa.hpp"
@@ -448,6 +449,7 @@ MetalDrawBackend::MetalDrawBackend(
         desc.frontFace = GPU::FrontFace::ccw;
 
         quad_pipeline_ = device_->createRenderPipeline(desc);
+        quad_pipeline_desc_ = desc;  // layers composited with a blend mode (layerPipeline())
     }
 
     // --- Icon pipeline — tinted template images, premultiplied-alpha blend ---
@@ -1680,6 +1682,11 @@ void MetalDrawBackend::saveLayerComposite(
     auto c01 = transform * vm::Vector4<float>(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
     auto c11 = transform * vm::Vector4<float>(cmd.bounds.right(), cmd.bounds.bottom(), 0.0f, 1.0f);
 
+    // The layer's blend mode; srcOver draws exactly as before (null).
+    composite_pipeline_ = cmd.paint.blend_mode == BlendMode::srcOver
+        ? nullptr
+        : gpu::pipelineForBlend(*device_, quad_pipeline_, quad_pipeline_desc_,
+                                cmd.paint.blend_mode, layer_blend_pipelines_);
     drawTexturedQuad(
         child_tex,
         ProjectedCorner{c00.x(), c00.y(), c00.w(), 0.0f, 0.0f},
@@ -1688,6 +1695,7 @@ void MetalDrawBackend::saveLayerComposite(
         ProjectedCorner{c11.x(), c11.y(), c11.w(), 1.0f, 1.0f},
         cmd.paint.color.a,
         encoder);
+    composite_pipeline_ = nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -2076,7 +2084,7 @@ std::shared_ptr<GPU::BindGroup> MetalDrawBackend::drawTexturedQuad(
     auto ubuf = quad_uniform_pool_.acquire(*device_, sizeof(QuadUniforms), &u);
     if (!ubuf) return bindGroup;
 
-    encoder.setPipeline(quad_pipeline_);
+    encoder.setPipeline(composite_pipeline_ ? composite_pipeline_ : quad_pipeline_);
     encoder.setBindGroup(0, bindGroup);
     encoder.setVertexBuffer(0, vbuf);
     encoder.setVertexBuffer(1, ubuf);

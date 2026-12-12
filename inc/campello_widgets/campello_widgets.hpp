@@ -320,6 +320,9 @@
 #include <campello_widgets/widgets/backdrop_filter.hpp>
 #include <campello_widgets/widgets/image_filtered.hpp>
 #include <campello_widgets/widgets/shader_mask.hpp>
+#include <campello_widgets/ui/render_mask.hpp>
+#include <campello_widgets/widgets/mask.hpp>
+#include <campello_widgets/widgets/color_filtered.hpp>
 #include <campello_widgets/ui/debug_flags.hpp>
 
 // High-priority composited widgets

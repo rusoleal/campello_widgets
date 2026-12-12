@@ -3,6 +3,7 @@
 #include <campello_widgets/ui/color.hpp>
 #include <campello_widgets/ui/image_filter.hpp>
 #include <campello_widgets/ui/shader.hpp>
+#include <array>
 #include <optional>
 
 namespace systems::leal::campello_widgets
@@ -63,24 +64,92 @@ namespace systems::leal::campello_widgets
         xorMode,     /// XOR of source and destination
         plus,        /// Sum of source and destination
         modulate,    /// Product of source and destination
+        screen,      /// Source plus destination minus their product: lightens, never past white
+    };
+
+    /** @brief What a ColorFilter does. */
+    enum class ColorFilterKind
+    {
+        mode,    ///< Blends `color` against what is drawn, with `blend_mode`.
+        matrix,  ///< Multiplies each colour by the 4x5 `values`.
     };
 
     /**
-     * @brief Blends a fixed color against a shape's own drawn color, using
-     * one of the existing `BlendMode` values. Mirrors Flutter's
-     * `ColorFilter.mode(color, blendMode)` -- the general 4x5 color-matrix
-     * filter is not implemented.
+     * @brief Changes the colours of what is drawn. Mirrors Flutter's
+     * `ColorFilter`: `mode(color, blendMode)`, `matrix(values)` and
+     * `luminanceToAlpha()` (LAYER_BLENDING_PROPOSAL.md).
      *
-     * See `Paint::color_filter`'s doc comment for how/where this resolves
-     * and its exactness caveats.
+     * - `mode` blends a fixed colour against a shape's own colour (see
+     *   `Paint::color_filter`). On a layer it has no effect.
+     * - `matrix` maps each pixel's straight (not premultiplied) colour:
+     *   `r' = values[0]*r + values[1]*g + values[2]*b + values[3]*a + values[4]`,
+     *   then g', b' and a' from the next rows, clamped to 0..1. **Offsets
+     *   are in 0..1**, not Flutter's 0..255: invert is `{-1,0,0,0,1, ...}`.
+     *   On a layer (`saveLayer()`, `ColorFiltered`) every pixel of it is
+     *   mapped, on the GPU, after its image filter. On a shape it maps the
+     *   shape's solid colour once, on the CPU (gradients and images are
+     *   left alone); drawing in a layer maps everything.
      */
-    struct ColorFilterMode
+    struct ColorFilter
     {
-        Color     color;
-        BlendMode blend_mode = BlendMode::srcIn;
+        Color           color;
+        BlendMode       blend_mode = BlendMode::srcIn;
+        ColorFilterKind kind       = ColorFilterKind::mode;
+        /// matrix: four rows of five, row-major (identity by default).
+        std::array<float, 20> values{1, 0, 0, 0, 0,
+                                     0, 1, 0, 0, 0,
+                                     0, 0, 1, 0, 0,
+                                     0, 0, 0, 1, 0};
 
-        bool operator==(const ColorFilterMode&) const noexcept = default;
+        static ColorFilter mode(Color c, BlendMode m) noexcept { return ColorFilter{c, m}; }
+
+        static ColorFilter matrix(const std::array<float, 20>& v) noexcept
+        {
+            ColorFilter f;
+            f.kind   = ColorFilterKind::matrix;
+            f.values = v;
+            return f;
+        }
+
+        /// Alpha from brightness (Rec. 709 luminance), colour black: a
+        /// layer's light becomes its coverage. What luma masks are made of.
+        static ColorFilter luminanceToAlpha() noexcept
+        {
+            return matrix({0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0,
+                           0, 0, 0, 0, 0,
+                           0.2126f, 0.7152f, 0.0722f, 0, 0});
+        }
+
+        /// No colour: luminance into r, g and b, alpha kept.
+        static ColorFilter greyscale() noexcept
+        {
+            return matrix({0.2126f, 0.7152f, 0.0722f, 0, 0,
+                           0.2126f, 0.7152f, 0.0722f, 0, 0,
+                           0.2126f, 0.7152f, 0.0722f, 0, 0,
+                           0, 0, 0, 1, 0});
+        }
+
+        /// `c` mapped by this filter as a matrix (mode filters: unchanged).
+        Color applyMatrix(const Color& c) const noexcept
+        {
+            if (kind != ColorFilterKind::matrix) return c;
+            const float in[4] = {c.r, c.g, c.b, c.a};
+            float out[4];
+            for (int row = 0; row < 4; ++row)
+            {
+                const float* m = values.data() + row * 5;
+                const float v = m[0] * in[0] + m[1] * in[1] + m[2] * in[2] + m[3] * in[3] + m[4];
+                out[row] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+            }
+            return Color::fromRGBA(out[0], out[1], out[2], out[3]);
+        }
+
+        bool operator==(const ColorFilter&) const noexcept = default;
     };
+
+    /// The name ColorFilter had when it could only blend a colour.
+    using ColorFilterMode = ColorFilter;
 
     /**
      * @brief Sampling/mipmapping quality for texture-based draws.

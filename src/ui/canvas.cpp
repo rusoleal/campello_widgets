@@ -75,7 +75,8 @@ namespace systems::leal::campello_widgets
     // see Paint::invert_colors's/Paint::color_filter's doc comments for
     // their (deliberate) scope boundaries: neither applies to
     // drawImage()/drawTintedImage() (per-pixel texture content) or
-    // saveLayer()'s Paint (the layer's contents aren't a single color).
+    // saveLayer()'s Paint (the layer's contents aren't a single color: the
+    // renderer maps a matrix filter over them on the GPU).
     static void resolvePaint(Paint& p, float opacity)
     {
         if (p.invert_colors)
@@ -85,7 +86,9 @@ namespace systems::leal::campello_widgets
         }
         if (p.color_filter)
         {
-            p.color = blendColors(p.color_filter->color, p.color, p.color_filter->blend_mode);
+            p.color = p.color_filter->kind == ColorFilterKind::matrix
+                ? p.color_filter->applyMatrix(p.color)
+                : blendColors(p.color_filter->color, p.color, p.color_filter->blend_mode);
             p.color_filter.reset();
         }
         if (opacity < 1.0f)
