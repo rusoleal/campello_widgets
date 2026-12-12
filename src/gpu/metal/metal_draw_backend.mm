@@ -1682,9 +1682,11 @@ void MetalDrawBackend::saveLayerComposite(
     auto c01 = transform * vm::Vector4<float>(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
     auto c11 = transform * vm::Vector4<float>(cmd.bounds.right(), cmd.bounds.bottom(), 0.0f, 1.0f);
 
-    // The layer's blend mode: srcOver is quad_pipeline_ itself.
-    composite_pipeline_ = gpu::pipelineForBlend(*device_, quad_pipeline_, quad_pipeline_desc_,
-                                                cmd.paint.blend_mode, layer_blend_pipelines_);
+    // The layer's blend mode; srcOver draws exactly as before (null).
+    composite_pipeline_ = cmd.paint.blend_mode == BlendMode::srcOver
+        ? nullptr
+        : gpu::pipelineForBlend(*device_, quad_pipeline_, quad_pipeline_desc_,
+                                cmd.paint.blend_mode, layer_blend_pipelines_);
     drawTexturedQuad(
         child_tex,
         ProjectedCorner{c00.x(), c00.y(), c00.w(), 0.0f, 0.0f},
