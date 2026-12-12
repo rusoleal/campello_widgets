@@ -359,6 +359,10 @@ namespace {
 // The View's input managers, frame hook and keyboard hook.
 - (void)hookUpView
 {
+    // UIView delivers one touch at a time unless asked: every finger, for
+    // multi-finger gestures (pinch, two-finger taps).
+    self.multipleTouchEnabled = YES;
+
     // Apple Pencil double-tap and squeeze, to PencilInput.
     UIPencilInteraction* pencil = [[UIPencilInteraction alloc] init];
     pencil.delegate = self;
