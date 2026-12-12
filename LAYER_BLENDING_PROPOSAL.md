@@ -46,7 +46,7 @@ Masks with it:
 | Luma | the inner layer with `dstIn` and `ColorFilter::luminanceToAlpha()` (item 3) |
 | Luma inverted | `dstOut` and `luminanceToAlpha()` |
 
-Bounds: the inner layer's bounds clip the mask; outside them the content is kept by `dstIn`'s factors only where the mask layer wrote. The `Mask` widget (item 5) gives both layers the content's bounds, so outside the mask's drawing nothing shows, as expected.
+Bounds: the inner layer's composite only touches its own bounds, so outside them `dstIn` never runs and the content stays unmasked. The mask layer must cover the content's bounds, transparent where nothing is drawn. The `Mask` widget (item 5) gives both layers the content's bounds, so outside the mask's drawing nothing shows, as expected.
 
 ## 2. `BlendMode::screen`
 
