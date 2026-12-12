@@ -1,6 +1,6 @@
 # Proposal: layer blend modes and a colour-matrix filter (and so, masks)
 
-Status: **agreed (2026-12-12); items 1-5 to build, 6 later.** Every backend: Metal, Vulkan (Linux, Android, the web through campello_gpu's WebGPU device) and D3D12.
+Status: **items 1-5 implemented (0.41.0); 6 later.** Item 4 found nested layers weren't drawn at all (a layer ended at its first inner layer's end): fixed. Every backend: Metal, Vulkan (Linux, Android, the web through campello_gpu's WebGPU device) and D3D12.
 
 Requested by campello_fui, whose designers will mask layers with other layers (campello_fui `docs/REPEATER_AND_MASKS.md`, D-058): a scan line wiping a panel on, text showing only inside a moving bar, a picture in a rounded frame, a hole cut by a shape. Any app with reveals, spotlights, fades at an edge or "frosted" cut-outs needs the same, and a compositor's blend modes (`plus`, `screen`) for light that adds up.
 

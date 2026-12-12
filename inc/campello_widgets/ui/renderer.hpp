@@ -752,6 +752,14 @@ namespace systems::leal::campello_widgets
             std::shared_ptr<campello_gpu::Texture>  layer,
             float logical_w, float logical_h, float dpr);
 
+        // What a layer's paint does to its pixels before it's composited:
+        // its image filter, then a matrix colour filter. `layer` itself if
+        // neither (or the backend can't).
+        std::shared_ptr<campello_gpu::Texture> filterLayerPaint(
+            const Paint&                            paint,
+            std::shared_ptr<campello_gpu::Texture>  layer,
+            float logical_w, float logical_h, float dpr);
+
         // Runs `shader` into a new `width` x `height` texture, with `inputs`
         // as its inputs 0.. (unset ones: the shader's own images) and
         // `mask`'s alpha cutting the result (if set). The area is

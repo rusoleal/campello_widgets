@@ -7,7 +7,9 @@
 #include <campello_gpu/constants/texture_usage.hpp>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <campello_gpu/descriptors/render_pipeline_descriptor.hpp>
 #include <unordered_map>
 #include <vector>
 
@@ -625,6 +627,13 @@ private:
     std::shared_ptr<campello_gpu::RenderPipeline>  arc_pipeline_;
     std::shared_ptr<campello_gpu::RenderPipeline>  line_pipeline_;
     std::shared_ptr<campello_gpu::RenderPipeline>  quad_pipeline_;
+    // Layers composited with a blend mode other than srcOver
+    // (LAYER_BLENDING_PROPOSAL.md): quad_pipeline_ with that mode's blend
+    // state, made on first use. composite_pipeline_ is the one the next
+    // drawTexturedQuad() binds instead of quad_pipeline_ (saveLayerComposite()).
+    campello_gpu::RenderPipelineDescriptor                              quad_pipeline_desc_;
+    std::map<BlendMode, std::shared_ptr<campello_gpu::RenderPipeline>> layer_blend_pipelines_;
+    std::shared_ptr<campello_gpu::RenderPipeline>                       composite_pipeline_;
     std::shared_ptr<campello_gpu::BindGroupLayout>  quad_bgl_;
     std::shared_ptr<campello_gpu::Sampler>          quad_sampler_;
 

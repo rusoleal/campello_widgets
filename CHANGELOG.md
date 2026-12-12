@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-12
+
+Layer blend modes, a colour-matrix filter and masks (`LAYER_BLENDING_PROPOSAL.md`), for campello_fui's masks.
+
+### Added
+
+- **Layers composite with their `Paint::blend_mode`** on Metal, Vulkan and D3D12 (they were always source-over). Every mode, made per backend on first use (`gpu/blend_state.hpp`, one table for the three); `srcOver` layers draw as before, bit for bit. A layer composited into another layer blends with what that one holds: `dstIn` / `dstOut` mask it.
+- `BlendMode::screen` (`s + d - s·d`), for layers and on the CPU (`blendColors()`).
+- **`ColorFilter::matrix()`** (4x5, offsets in 0..1), `ColorFilter::luminanceToAlpha()` and `ColorFilter::greyscale()`. On a layer (`saveLayer()`, `ColorFiltered`) every pixel is mapped on the GPU after its image filter, by a built-in fragment program (`color_matrix`); on a shape, its solid colour on the CPU. `ColorFilterMode` is now an alias of `ColorFilter`; `ColorFilter::mode()` is what it did.
+- **`Mask`** widget: its child shown only where the mask is opaque (`MaskMode::alpha`) or bright (`MaskMode::luma`), or with `inverted`, only where it isn't. **`ColorFiltered`** widget.
+- Gallery (Clipping & FX): layer blend modes, colour matrices and masks.
+- Tests: `LayerBlending.*`, `ColorMatrix.*`, `MaskWidget.*`, `ColorFilteredWidget.*`, including no render-pass restarts for masked and nested-masked layers.
+
+### Fixed
+
+- **A layer inside a layer is drawn.** The renderer ended a layer at the first layer end it met, which was the inner one's: the rest of the inner layer was lost, and the outer one's end ignored. The same for a shader mask inside a shader mask. Test: `LayerBlending.ALayerInsideALayerIsDrawn`.
+
 ## [0.40.1] - 2026-12-12
 
 ### Fixed

@@ -1,5 +1,6 @@
 #include "d3d_draw_backend.hpp"
 #include "gpu/path_tessellation.hpp"
+#include "gpu/blend_state.hpp"
 #include "gpu/text_quad.hpp"
 #include "ui/font_registry_internal.hpp"
 #include "gpu/stroke_geometry.hpp"
@@ -814,6 +815,7 @@ D3DDrawBackend::D3DDrawBackend(
         desc.layout    = quad_layout;
 
         quad_pipeline_ = device_->createRenderPipeline(desc);
+        quad_pipeline_desc_ = desc;  // layers composited with a blend mode (layerPipeline())
     }
 
     // --- Icon pipeline — tinted template images (see icon.hlsl) ---
@@ -1860,6 +1862,9 @@ void D3DDrawBackend::saveLayerComposite(
     auto c01 = transform * vm::Vector4<float>(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
     auto c11 = transform * vm::Vector4<float>(cmd.bounds.right(), cmd.bounds.bottom(), 0.0f, 1.0f);
 
+    // The layer's blend mode: srcOver is quad_pipeline_ itself.
+    composite_pipeline_ = gpu::pipelineForBlend(*device_, quad_pipeline_, quad_pipeline_desc_,
+                                                cmd.paint.blend_mode, layer_blend_pipelines_);
     drawTexturedQuad(
         child_tex,
         ProjectedCorner{c00.x(), c00.y(), c00.w(), 0.0f, 0.0f},
@@ -1868,6 +1873,7 @@ void D3DDrawBackend::saveLayerComposite(
         ProjectedCorner{c11.x(), c11.y(), c11.w(), 1.0f, 1.0f},
         cmd.paint.color.a,
         encoder);
+    composite_pipeline_ = nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -1927,7 +1933,7 @@ std::shared_ptr<GPU::BindGroup> D3DDrawBackend::drawTexturedQuad(
     auto uniformSlot = quad_uniform_pool_.acquire(*device_, quad_uniform_bgl_, sizeof(QuadUniforms), &u);
     if (!uniformSlot.bind_group) return texBindGroup;
 
-    encoder.setPipeline(quad_pipeline_);
+    encoder.setPipeline(composite_pipeline_ ? composite_pipeline_ : quad_pipeline_);
     encoder.setBindGroup(0, uniformSlot.bind_group);
     encoder.setBindGroup(1, texBindGroup);
     encoder.setVertexBuffer(0, vbuf);

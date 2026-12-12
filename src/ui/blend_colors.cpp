@@ -16,6 +16,15 @@ namespace systems::leal::campello_widgets
                 : Color::fromRGBA(0.0f, 0.0f, 0.0f, 0.0f);
         }
 
+        if (mode == BlendMode::screen)
+        {
+            const float r = sr + dr - sr * dr, g = sg + dg - sg * dg, b = sb + db - sb * db;
+            const float a = sa + da - sa * da;
+            return (a > 1e-5f)
+                ? Color::fromRGBA(r / a, g / a, b / a, a)
+                : Color::fromRGBA(0.0f, 0.0f, 0.0f, 0.0f);
+        }
+
         float fa = 1.0f, fb = 0.0f;
         switch (mode)
         {
@@ -32,7 +41,8 @@ namespace systems::leal::campello_widgets
             case BlendMode::dstATop: fa = 1.0f - da; fb = sa;        break;
             case BlendMode::xorMode: fa = 1.0f - da; fb = 1.0f - sa; break;
             case BlendMode::plus:    fa = 1.0f;      fb = 1.0f;      break;
-            case BlendMode::modulate: break; // handled above
+            case BlendMode::modulate:
+            case BlendMode::screen: break; // handled above
         }
 
         float r = sr * fa + dr * fb;

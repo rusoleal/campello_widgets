@@ -1952,6 +1952,86 @@ static void colorFilterModulateDemo(cw::Canvas& canvas, cw::Size size)
     canvas.drawCircle(center, radius, p);
 }
 
+// Layer blending (LAYER_BLENDING_PROPOSAL.md): an orange disc and, in a
+// layer composited with `mode`, a teal one overlapping it. Both inside a
+// layer of their own, so the mode blends the discs, not the card under them.
+static std::function<void(cw::Canvas&, cw::Size)> layerBlendDemo(cw::BlendMode mode)
+{
+    return [mode](cw::Canvas& canvas, cw::Size size) {
+        const float r = std::min(size.width, size.height) * 0.3f;
+        const float cy = size.height * 0.5f;
+        const cw::Rect all = cw::Rect::fromLTWH(0, 0, size.width, size.height);
+        canvas.saveLayer(all, cw::Paint{});
+        canvas.drawCircle({size.width * 0.38f, cy}, r, cw::Paint::filled(kOrange));
+        cw::Paint layer;
+        layer.blend_mode = mode;
+        canvas.saveLayer(all, layer);
+        canvas.drawCircle({size.width * 0.62f, cy}, r, cw::Paint::filled(kTeal));
+        canvas.restore();
+        canvas.restore();
+    };
+}
+
+// Stripes in three colours: what the colour-matrix demos filter.
+static void stripesDemo(cw::Canvas& canvas, cw::Size size)
+{
+    const cw::Color colours[] = {kRed, kOrange, kTeal, kBlue};
+    const float w = size.width / 4.0f;
+    for (int i = 0; i < 4; ++i)
+        canvas.drawRect(cw::Rect::fromLTWH(w * static_cast<float>(i), 0, w, size.height),
+                        cw::Paint::filled(colours[i]));
+}
+
+static std::function<void(cw::Canvas&, cw::Size)> colorMatrixDemo(cw::ColorFilter filter)
+{
+    return [filter](cw::Canvas& canvas, cw::Size size) {
+        cw::Paint layer;
+        layer.color_filter = filter;
+        canvas.saveLayer(cw::Rect::fromLTWH(0, 0, size.width, size.height), layer);
+        stripesDemo(canvas, size);
+        canvas.restore();
+    };
+}
+
+// A Mask: the stripes through a mask drawn by `mask` (white = through).
+static cw::WidgetRef maskSample(const std::string& label, cw::MaskMode mode, bool inverted,
+                                std::function<void(cw::Canvas&, cw::Size)> mask, cw::Color label_color)
+{
+    auto content = cw::RawCustomPaint::create(std::make_shared<LambdaCustomPainter>(stripesDemo));
+    auto matte   = cw::RawCustomPaint::create(std::make_shared<LambdaCustomPainter>(std::move(mask)));
+    auto masked  = std::make_shared<cw::Mask>(matte, content, mode, inverted);
+    return cw::mw<cw::Column>(cw::MainAxisAlignment::start, cw::CrossAxisAlignment::center,
+        cw::WidgetList{
+            std::make_shared<cw::SizedBox>(150.0f, 110.0f, masked),
+            vspace(6.0f),
+            cw::mw<cw::Text>(label, ts(11.0f, label_color)),
+        });
+}
+
+static void maskTextDemo(cw::Canvas& canvas, cw::Size size)
+{
+    cw::TextStyle s;
+    s.font_size   = 44.0f;
+    s.font_weight = cw::FontWeight::bold;
+    s.color       = cw::Color::white();
+    canvas.drawText(cw::TextSpan{"FUI", s}, {size.width * 0.18f, size.height * 0.22f});
+}
+
+static void maskGradientDemo(cw::Canvas& canvas, cw::Size size)
+{
+    cw::Paint p = cw::Paint::filled(cw::Color::white());
+    p.shader = cw::Shader{cw::LinearGradient{
+        .begin = {0.0f, 0.0f}, .end = {size.width, 0.0f},
+        .colors = {cw::Color::white(), cw::Color::black()}}};
+    canvas.drawRect(cw::Rect::fromLTWH(0, 0, size.width, size.height), p);
+}
+
+static void maskCircleDemo(cw::Canvas& canvas, cw::Size size)
+{
+    canvas.drawCircle({size.width * 0.5f, size.height * 0.5f}, size.height * 0.32f,
+                      cw::Paint::filled(cw::Color::white()));
+}
+
 // Paint::mask_blur_sigma -- three filled circles with increasing blur, to
 // show the soft edge growing with sigma.
 static void maskFilterFillDemo(cw::Canvas& canvas, cw::Size size)
@@ -2341,6 +2421,47 @@ public:
                 strokeSample("modulate", 150.0f, 110.0f, colorFilterModulateDemo, colors.on_surface_variant),
             });
 
+        // Layers composited with a blend mode, colour matrices on layers,
+        // and the Mask widget (LAYER_BLENDING_PROPOSAL.md).
+        auto layer_blend_row = cw::mw<cw::Row>(cw::MainAxisAlignment::start, cw::CrossAxisAlignment::start,
+            cw::WidgetList{
+                strokeSample("srcOver", 120.0f, 90.0f, layerBlendDemo(cw::BlendMode::srcOver), colors.on_surface_variant),
+                hspace(12.0f),
+                strokeSample("plus", 120.0f, 90.0f, layerBlendDemo(cw::BlendMode::plus), colors.on_surface_variant),
+                hspace(12.0f),
+                strokeSample("screen", 120.0f, 90.0f, layerBlendDemo(cw::BlendMode::screen), colors.on_surface_variant),
+                hspace(12.0f),
+                strokeSample("modulate", 120.0f, 90.0f, layerBlendDemo(cw::BlendMode::modulate), colors.on_surface_variant),
+                hspace(12.0f),
+                strokeSample("dstOver", 120.0f, 90.0f, layerBlendDemo(cw::BlendMode::dstOver), colors.on_surface_variant),
+            });
+        auto color_matrix_row = cw::mw<cw::Row>(cw::MainAxisAlignment::start, cw::CrossAxisAlignment::start,
+            cw::WidgetList{
+                strokeSample("no filter", 150.0f, 70.0f, stripesDemo, colors.on_surface_variant),
+                hspace(16.0f),
+                strokeSample("greyscale()", 150.0f, 70.0f, colorMatrixDemo(cw::ColorFilter::greyscale()), colors.on_surface_variant),
+                hspace(16.0f),
+                strokeSample("invert", 150.0f, 70.0f,
+                             colorMatrixDemo(cw::ColorFilter::matrix({-1, 0, 0, 0, 1, 0, -1, 0, 0, 1,
+                                                                      0, 0, -1, 0, 1, 0, 0, 0, 1, 0})),
+                             colors.on_surface_variant),
+                hspace(16.0f),
+                strokeSample("sepia", 150.0f, 70.0f,
+                             colorMatrixDemo(cw::ColorFilter::matrix({0.393f, 0.769f, 0.189f, 0, 0,
+                                                                      0.349f, 0.686f, 0.168f, 0, 0,
+                                                                      0.272f, 0.534f, 0.131f, 0, 0,
+                                                                      0, 0, 0, 1, 0})),
+                             colors.on_surface_variant),
+            });
+        auto mask_row = cw::mw<cw::Row>(cw::MainAxisAlignment::start, cw::CrossAxisAlignment::start,
+            cw::WidgetList{
+                maskSample("alpha: text", cw::MaskMode::alpha, false, maskTextDemo, colors.on_surface_variant),
+                hspace(16.0f),
+                maskSample("inverted: a hole", cw::MaskMode::alpha, true, maskCircleDemo, colors.on_surface_variant),
+                hspace(16.0f),
+                maskSample("luma: a gradient", cw::MaskMode::luma, false, maskGradientDemo, colors.on_surface_variant),
+            });
+
         // Paint::mask_blur_sigma -- MaskFilter.blur(BlurStyle.normal, sigma),
         // reusing the same offscreen-capture-then-blur mechanism BoxShadow
         // rendering already uses (Renderer::applyMaskFilterBlur()).
@@ -2506,6 +2627,15 @@ public:
                     vspace(20.0f),
                     subheading("PAINT.COLOR_FILTER — ColorFilter.mode(color, blendMode), CPU-resolved", colors.on_surface_variant),
                     card(color_filter_row, 16.0f, colors.surface),
+                    vspace(20.0f),
+                    subheading("LAYER BLEND MODES — saveLayer with Paint::blend_mode (the teal disc is the layer)", colors.on_surface_variant),
+                    card(layer_blend_row, 16.0f, colors.surface),
+                    vspace(20.0f),
+                    subheading("COLOUR MATRIX — ColorFilter::matrix on a layer, on the GPU", colors.on_surface_variant),
+                    card(color_matrix_row, 16.0f, colors.surface),
+                    vspace(20.0f),
+                    subheading("MASK — a child shown through another widget (alpha, inverted, luma)", colors.on_surface_variant),
+                    card(mask_row, 16.0f, colors.surface),
                     vspace(20.0f),
                     subheading("PAINT.MASK_BLUR_SIGMA — MaskFilter.blur(BlurStyle.normal, sigma)", colors.on_surface_variant),
                     card(mask_filter_row, 16.0f, colors.surface),
