@@ -516,6 +516,29 @@ static Widgets::PointerButton buttonForMotionEvent(const AInputEvent* event)
     return Widgets::PointerButton::primary;
 }
 
+// A stylus's barrel buttons as StylusButtons bits. Android reports the S Pen's
+// button as BUTTON_STYLUS_PRIMARY; some Samsung builds report it as
+// BUTTON_SECONDARY on a stylus tool instead, so that counts too.
+static uint32_t stylusButtonsForMotionEvent(const AInputEvent* event)
+{
+    const size_t n = AMotionEvent_getPointerCount(event);
+    bool stylus = false;
+    for (size_t j = 0; j < n; ++j)
+    {
+        const int32_t tool = AMotionEvent_getToolType(event, j);
+        if (tool == AMOTION_EVENT_TOOL_TYPE_STYLUS || tool == AMOTION_EVENT_TOOL_TYPE_ERASER)
+            stylus = true;
+    }
+    if (!stylus) return Widgets::StylusButtons::none;
+    const int32_t b = AMotionEvent_getButtonState(event);
+    uint32_t out = Widgets::StylusButtons::none;
+    if (b & (AMOTION_EVENT_BUTTON_STYLUS_PRIMARY | AMOTION_EVENT_BUTTON_SECONDARY))
+        out |= Widgets::StylusButtons::primary;
+    if (b & AMOTION_EVENT_BUTTON_STYLUS_SECONDARY)
+        out |= Widgets::StylusButtons::secondary;
+    return out;
+}
+
 
 // ---------------------------------------------------------------------------
 // App and activity state
@@ -614,6 +637,7 @@ struct ActivityHost
     bool                                    needs_frame = true;
     int                                     unbuffered_applied = -1;  // StylusInputOptions::unbuffered_input last applied
     bool                                    front_buffer_applied = false;  // DisplayOptions::front_buffer_rendering last applied
+    uint32_t                                stylus_buttons = 0;  // last seen, for PencilInput button_down/up
 
     // Applies StylusInputOptions::unbuffered_input if it changed. Main thread,
     // with the window attached.
@@ -852,6 +876,31 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                                     AMotionEvent_getY(event, j) / dpr - in.top };
         };
 
+        // Barrel buttons: a change, touching or hovering, goes to
+        // PencilInput as button_down/up (before the event it came with).
+        // A stylus leaving (up, hover exit, cancel) releases them.
+        uint32_t stylus_buttons = stylusButtonsForMotionEvent(event);
+        if (action_code == AMOTION_EVENT_ACTION_UP || action_code == AMOTION_EVENT_ACTION_CANCEL
+            || action_code == AMOTION_EVENT_ACTION_HOVER_EXIT)
+            stylus_buttons = Widgets::StylusButtons::none;
+        if (stylus_buttons != host->stylus_buttons)
+        {
+            const uint32_t changed = stylus_buttons ^ host->stylus_buttons;
+            host->stylus_buttons = stylus_buttons;
+            for (uint32_t bit : { Widgets::StylusButtons::primary, Widgets::StylusButtons::secondary })
+            {
+                if (!(changed & bit)) continue;
+                Widgets::PencilEvent pe;
+                pe.kind   = (stylus_buttons & bit) ? Widgets::PencilEventKind::button_down
+                                                   : Widgets::PencilEventKind::button_up;
+                pe.button = bit;
+                pe.has_hover_position = true;
+                pe.hover_position     = pos(0);
+                pe.timestamp_ns       = event_time_ns;
+                Widgets::PencilInput::dispatch(pe);
+            }
+        }
+
         switch (action_code)
         {
         case AMOTION_EVENT_ACTION_DOWN:
@@ -867,7 +916,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                 .button      = buttonForMotionEvent(event),
                 .tilt        = tiltForMotionEvent(event, idx),
                 .tilt_orientation = tiltOrientationForMotionEvent(event, idx),
-                .timestamp_ns = event_time_ns});
+                .timestamp_ns = event_time_ns,
+                .stylus_buttons = stylus_buttons});
             break;
         }
 
@@ -898,7 +948,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                                            event, AMOTION_EVENT_AXIS_TILT, j, h),
                         .tilt_orientation = AMotionEvent_getHistoricalAxisValue(
                                            event, AMOTION_EVENT_AXIS_ORIENTATION, j, h),
-                        .timestamp_ns = t});
+                        .timestamp_ns = t,
+                        .stylus_buttons = stylus_buttons});
                 }
             }
             for (size_t j = 0; j < pointer_count; ++j)
@@ -911,7 +962,8 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                     .device_kind = deviceKindForMotionEvent(event, j),
                     .tilt        = tiltForMotionEvent(event, j),
                     .tilt_orientation = tiltOrientationForMotionEvent(event, j),
-                    .timestamp_ns = event_time_ns});
+                    .timestamp_ns = event_time_ns,
+                    .stylus_buttons = stylus_buttons});
             }
             break;
         }

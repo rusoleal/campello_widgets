@@ -234,7 +234,7 @@ namespace {
 // Draws one View's render tree and feeds it this view's touches, keys and
 // text input. The View (and the widget tree) belong to someone else: the
 // app for the main window, an IOSPlatformWindow for the others.
-@interface CampelloMTKView : MTKView <MTKViewDelegate, UITextInput>
+@interface CampelloMTKView : MTKView <MTKViewDelegate, UITextInput, UIPencilInteractionDelegate>
 - (instancetype)initWithFrame:(CGRect)frame
                        device:(id<MTLDevice>)device
                   widgetsView:(Widgets::View*)widgetsView
@@ -359,6 +359,11 @@ namespace {
 // The View's input managers, frame hook and keyboard hook.
 - (void)hookUpView
 {
+    // Apple Pencil double-tap and squeeze, to PencilInput.
+    UIPencilInteraction* pencil = [[UIPencilInteraction alloc] init];
+    pencil.delegate = self;
+    [self addInteraction:pencil];
+
     _dispatcher       = _widgetsView->sharedPointerDispatcher();
     _focusManager     = _widgetsView->sharedFocusManager();
     _textInputManager = _widgetsView->sharedTextInputManager();
@@ -592,6 +597,83 @@ namespace {
 - (void)releasePointerIdForTouch:(UITouch*)touch
 {
     _touchIds.erase((__bridge void*)touch);
+}
+
+// ---------------------------------------------------------------------------
+// Apple Pencil double-tap and squeeze → PencilInput
+// ---------------------------------------------------------------------------
+
+static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAction a)
+{
+    switch (a)
+    {
+        case UIPencilPreferredActionIgnore:           return Widgets::PencilPreferredAction::ignore;
+        case UIPencilPreferredActionSwitchEraser:     return Widgets::PencilPreferredAction::switch_eraser;
+        case UIPencilPreferredActionSwitchPrevious:   return Widgets::PencilPreferredAction::switch_previous;
+        case UIPencilPreferredActionShowColorPalette: return Widgets::PencilPreferredAction::show_color_palette;
+        default: break;
+    }
+    if (@available(iOS 17.5, *))
+    {
+        switch (a)
+        {
+            case UIPencilPreferredActionShowInkAttributes:     return Widgets::PencilPreferredAction::show_ink_attributes;
+            case UIPencilPreferredActionShowContextualPalette: return Widgets::PencilPreferredAction::show_contextual_palette;
+            case UIPencilPreferredActionRunSystemShortcut:     return Widgets::PencilPreferredAction::run_system_shortcut;
+            default: break;
+        }
+    }
+    return Widgets::PencilPreferredAction::unknown;
+}
+
+- (void)sendPencilEvent:(Widgets::PencilEvent)event hoverPose:(id)pose API_AVAILABLE(ios(17.5))
+{
+    if (pose)
+    {
+        UIPencilHoverPose* p = (UIPencilHoverPose*)pose;
+        const CGPoint pt = [p locationInView:self];
+        const Widgets::EdgeInsets insets = _renderer ? _renderer->viewInsets() : Widgets::EdgeInsets::zero();
+        event.has_hover_position = true;
+        event.hover_position = { (float)pt.x - insets.left, (float)pt.y - insets.top };
+    }
+    CW_VIEW_SCOPE;
+    Widgets::PencilInput::dispatch(event);
+}
+
+- (void)pencilInteraction:(UIPencilInteraction*)interaction
+            didReceiveTap:(UIPencilInteractionTap*)tap API_AVAILABLE(ios(17.5))
+{
+    Widgets::PencilEvent e;
+    e.kind      = Widgets::PencilEventKind::double_tap;
+    e.preferred = pencilPreferredAction(UIPencilInteraction.preferredTapAction);
+    e.timestamp_ns = steadyNsFromMediaTime(tap.timestamp);
+    [self sendPencilEvent:e hoverPose:tap.hoverPose];
+}
+
+// Before iOS 17.5 (UIKit calls only the method above where it exists).
+- (void)pencilInteractionDidTap:(UIPencilInteraction*)interaction
+{
+    Widgets::PencilEvent e;
+    e.kind      = Widgets::PencilEventKind::double_tap;
+    e.preferred = pencilPreferredAction(UIPencilInteraction.preferredTapAction);
+    CW_VIEW_SCOPE;
+    Widgets::PencilInput::dispatch(e);
+}
+
+- (void)pencilInteraction:(UIPencilInteraction*)interaction
+        didReceiveSqueeze:(UIPencilInteractionSqueeze*)squeeze API_AVAILABLE(ios(17.5))
+{
+    Widgets::PencilEvent e;
+    switch (squeeze.phase)
+    {
+        case UIPencilInteractionPhaseBegan:     e.kind = Widgets::PencilEventKind::squeeze_began; break;
+        case UIPencilInteractionPhaseEnded:     e.kind = Widgets::PencilEventKind::squeeze_ended; break;
+        case UIPencilInteractionPhaseCancelled: e.kind = Widgets::PencilEventKind::squeeze_cancelled; break;
+        default: return;  // changed: nothing to report
+    }
+    e.preferred = pencilPreferredAction(UIPencilInteraction.preferredSqueezeAction);
+    e.timestamp_ns = steadyNsFromMediaTime(squeeze.timestamp);
+    [self sendPencilEvent:e hoverPose:squeeze.hoverPose];
 }
 
 - (Widgets::Offset)offsetForTouch:(UITouch*)touch
