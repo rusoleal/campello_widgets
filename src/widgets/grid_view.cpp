@@ -1,3 +1,4 @@
+#include <functional>
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
@@ -41,14 +42,33 @@ namespace systems::leal::campello_widgets
             wireCallback();
         }
 
+        // The mounted items, so walks over the tree (Element::visitDescendants,
+        // a WidgetTester's find*, Hero) reach them.
+        void visitChildren(const std::function<void(Element*)>& visitor) const override
+        {
+            for (const auto& [idx, elem] : item_elements_)
+                if (elem) visitor(elem.get());
+        }
+
     protected:
         void performBuild() override
         {
             const auto& w  = static_cast<const GridView&>(*widget_);
             auto&       rv = renderGridView();
 
-            if (!w.builder || w.item_count <= 0 || w.item_extent <= 0.0f) return;
+            if (!w.builder || w.item_count <= 0 || w.item_extent <= 0.0f)
+            {
+                // Nothing to show now: what was mounted goes.
+                for (auto& [idx, elem] : item_elements_)
+                {
+                    if (elem) elem->unmount();
+                    rv.removeItemBox(idx);
+                }
+                item_elements_.clear();
+                return;
+            }
 
+            // (Indices past a smaller item_count are outside [first, last].)
             const int first = std::max(0, rv.firstVisibleIndex() - w.cross_axis_count);
             const int last  = std::min(w.item_count - 1,
                 rv.lastVisibleIndex() + w.cross_axis_count);
@@ -66,13 +86,19 @@ namespace systems::leal::campello_widgets
             }
             for (int idx : to_remove) item_elements_.erase(idx);
 
-            // Mount items newly in view.
+            // Mount items newly in view, and refresh the ones already
+            // mounted with this build's builder() output (as ListView does,
+            // 37a0739): a rebuild that changes an index's content -- a
+            // selection, a thumbnail that arrived, items removed so the
+            // others move up -- must show it, not the first widget that
+            // index ever had. updateChild() reuses the element when the
+            // widget's type and key match and recreates it when not.
             for (int i = first; i <= last; ++i)
             {
-                if (item_elements_.count(i)) continue;
-
                 WidgetRef item_widget = w.builder(*this, i);
-                auto elem = updateChild(nullptr, item_widget, this);
+                auto it = item_elements_.find(i);
+                auto existing = (it != item_elements_.end()) ? it->second : nullptr;
+                auto elem = updateChild(existing, item_widget, this);
                 if (elem)
                 {
                     auto* roe = elem->findDescendantRenderObjectElement();
@@ -83,6 +109,11 @@ namespace systems::leal::campello_widgets
                         if (box) rv.setItemBox(i, std::move(box));
                     }
                     item_elements_[i] = std::move(elem);
+                }
+                else if (it != item_elements_.end())
+                {
+                    rv.removeItemBox(i);
+                    item_elements_.erase(it);
                 }
             }
         }
