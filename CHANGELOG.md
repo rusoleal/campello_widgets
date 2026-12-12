@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-12
+
+### Added
+
+- `PencilInput` (`ui/pencil_input.hpp`): one process-wide handler, like `FocusManager::setGlobalKeyHandler()`, for pencil input that isn't a contact (`PencilEvent`):
+  - iOS: Apple Pencil double-tap (`UIPencilInteraction`, with the user's preferred action, `PencilPreferredAction`) and, on iOS 17.5+, squeeze (began, ended, cancelled) with the hover position.
+  - Android: stylus barrel buttons (`BUTTON_STYLUS_PRIMARY`/`SECONDARY`, and the S Pen's button where Samsung reports it as `BUTTON_SECONDARY`), touching or hovering, as `button_down`/`button_up`.
+  - Tests: `PencilInput.*`.
+- `PointerEvent::stylus_buttons` (`StylusButtons` bits): the barrel buttons held, on Android stylus events.
+- Android: `MouseRegion` cursors (`SystemMouseCursor`) as the window's pointer icon, for the mouse and for the stylus's hover. On Samsung One UI the stylus's icon goes through `semSetPointerIcon` (Android itself doesn't resolve a view's icon for a stylus), and `none` is a transparent 1x1 icon: One UI shows its hover dot for `TYPE_NULL`. Tried on a Galaxy Tab (Android 14): the dot is hidden.
+
+### Changed
+
+- Android: hover events are finished unhandled after the app sees them, so the window's view resolves its pointer icon.
+
+### Fixed
+
+- iOS: only the first finger reached the app (`multipleTouchEnabled` was off): two-finger taps and pinches never saw their second finger.
+
 ## [0.39.0] - 2026-12-11
 
 ### Added
