@@ -631,7 +631,7 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
     if (pose)
     {
         UIPencilHoverPose* p = (UIPencilHoverPose*)pose;
-        const CGPoint pt = [p locationInView:self];
+        const CGPoint pt = p.location;  // in the interaction's view: this one
         const Widgets::EdgeInsets insets = _renderer ? _renderer->viewInsets() : Widgets::EdgeInsets::zero();
         event.has_hover_position = true;
         event.hover_position = { (float)pt.x - insets.left, (float)pt.y - insets.top };
