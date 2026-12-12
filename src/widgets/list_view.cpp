@@ -1,3 +1,4 @@
+#include <functional>
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
@@ -39,6 +40,14 @@ namespace systems::leal::campello_widgets
         {
             RenderObjectElement::update(std::move(new_widget));
             wireCallback();
+        }
+
+        // The mounted items, so walks over the tree (Element::visitDescendants,
+        // a WidgetTester's find*, Hero) reach them.
+        void visitChildren(const std::function<void(Element*)>& visitor) const override
+        {
+            for (const auto& [idx, elem] : item_elements_)
+                if (elem) visitor(elem.get());
         }
 
     protected:

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-12
+
+### Fixed
+
+- `GridView` refreshes its mounted items on every rebuild: it rebuilt only the items newly in view, so an index whose content changed while visible (a selection, an image that arrived, items removed so the rest move up) kept showing its first widget. Same fix as `ListView`'s; when the grid empties, its items are unmounted.
+- `GridView` and `ListView` elements visit their mounted items (`visitChildren()`), so walks over the tree (`WidgetTester`'s `find*`, `visitDescendants()`, `Hero`) reach them.
+- Test: `GridViewItems.RebuildRefreshesMountedCells`.
+
 ## [0.40.0] - 2026-12-12
 
 ### Added
