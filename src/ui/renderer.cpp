@@ -48,6 +48,7 @@
 #include "bloom_combine_program.h"
 #include "bloom_down_program.h"
 #include "color_matrix_program.h"
+#include <optional>
 #include <variant>
 
 namespace GPU = systems::leal::campello_gpu;
@@ -65,6 +66,74 @@ namespace systems::leal::campello_widgets
     {
         if (paint.style != PaintStyle::stroke) return r;
         return outsetBy(r, paint.stroke_width * 0.5f * join_factor);
+    }
+
+    // The backends' circle, oval, rounded-rect and arc pipelines place the
+    // shape from two transformed corners of its box, so they only hold for
+    // a transform that moves and scales without turning, skewing or
+    // mirroring (circles, rounded rects and arcs: by one factor, since their
+    // radii are scaled by one). Under any other transform the shape is drawn
+    // as the equivalent path, which every backend transforms per vertex.
+    static bool fitsShapePipeline(const Matrix4& t, bool uniform_only)
+    {
+        const auto ex = t * systems::leal::vector_math::Vector4<float>(1.0f, 0.0f, 0.0f, 0.0f);
+        const auto ey = t * systems::leal::vector_math::Vector4<float>(0.0f, 1.0f, 0.0f, 0.0f);
+        const float sx = ex.x();
+        const float sy = ey.y();
+        if (sx <= 0.0f || sy <= 0.0f) return false;  // mirrored or collapsed
+        constexpr float tolerance = 1e-4f;
+        if (std::fabs(ex.y()) > tolerance * sx || std::fabs(ey.x()) > tolerance * sy) return false;
+        if (uniform_only && std::fabs(sx - sy) > tolerance * std::max(sx, sy)) return false;
+        return true;
+    }
+
+    /// `cmd` as a DrawPathCmd if it's a shape its pipeline can't draw under
+    /// `t` (fitsShapePipeline()); nothing otherwise.
+    static std::optional<DrawCommand> shapeAsPath(const DrawCommand& cmd, const Matrix4& t)
+    {
+        return std::visit([&](const auto& c) -> std::optional<DrawCommand> {
+            using T = std::decay_t<decltype(c)>;
+            Path path;
+            if constexpr (std::is_same_v<T, DrawCircleCmd>)
+            {
+                if (fitsShapePipeline(t, true)) return std::nullopt;
+                path.addOval(Rect::fromLTWH(c.center.x - c.radius, c.center.y - c.radius,
+                                            c.radius * 2.0f, c.radius * 2.0f));
+                return DrawCommand{DrawPathCmd{std::move(path), c.paint}};
+            }
+            else if constexpr (std::is_same_v<T, DrawOvalCmd>)
+            {
+                if (fitsShapePipeline(t, false)) return std::nullopt;
+                path.addOval(c.rect);
+                return DrawCommand{DrawPathCmd{std::move(path), c.paint}};
+            }
+            else if constexpr (std::is_same_v<T, DrawRRectCmd>)
+            {
+                if (fitsShapePipeline(t, true)) return std::nullopt;
+                path.addRRect(c.rrect);
+                return DrawCommand{DrawPathCmd{std::move(path), c.paint}};
+            }
+            else if constexpr (std::is_same_v<T, DrawArcCmd>)
+            {
+                if (fitsShapePipeline(t, true)) return std::nullopt;
+                if (c.use_center)
+                {
+                    // A pie: from the centre, round the arc and back.
+                    path.moveTo(c.rect.x + c.rect.width * 0.5f, c.rect.y + c.rect.height * 0.5f);
+                    path.arcTo(c.rect, c.start_angle, c.sweep_angle, false);
+                    path.close();
+                }
+                else
+                {
+                    path.addArc(c.rect, c.start_angle, c.sweep_angle);
+                }
+                return DrawCommand{DrawPathCmd{std::move(path), c.paint}};
+            }
+            else
+            {
+                return std::nullopt;
+            }
+        }, cmd);
     }
 
     namespace
@@ -391,6 +460,7 @@ namespace systems::leal::campello_widgets
         }
 
         ++frame_counter_;
+        applyQueuedReplayEvictions();
         evictStaleGpuCaches();
 
         const float dpr = package.device_pixel_ratio;
@@ -959,8 +1029,11 @@ namespace systems::leal::campello_widgets
             ++stats.count;
         };
 
-        for (const auto& cmd : commands)
+        for (const auto& original : commands)
         {
+            // A turned, skewed or mirrored shape: drawn as its path.
+            const std::optional<DrawCommand> as_path = shapeAsPath(original, current_transform);
+            const DrawCommand& cmd = as_path ? *as_path : original;
             std::visit([&](auto&& c)
             {
                 using T = std::decay_t<decltype(c)>;
@@ -2710,6 +2783,29 @@ namespace systems::leal::campello_widgets
     }
 
     void Renderer::evictReplayCacheEntries(const void* region_id) noexcept
+    {
+        try
+        {
+            std::lock_guard<std::mutex> lock(replay_evictions_mutex_);
+            queued_replay_evictions_.push_back(region_id);
+        }
+        catch (...)
+        {
+            // Out of memory: the idle sweep reclaims the entries later.
+        }
+    }
+
+    void Renderer::applyQueuedReplayEvictions()
+    {
+        std::vector<const void*> queued;
+        {
+            std::lock_guard<std::mutex> lock(replay_evictions_mutex_);
+            queued.swap(queued_replay_evictions_);
+        }
+        for (const void* region_id : queued) evictReplayCacheEntriesNow(region_id);
+    }
+
+    void Renderer::evictReplayCacheEntriesNow(const void* region_id)
     {
         auto eraseByRegion = [&](auto& cache)
         {

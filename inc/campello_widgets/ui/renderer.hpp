@@ -394,6 +394,15 @@ namespace systems::leal::campello_widgets
          * scrolling a `GridView`/`ListView` whose cells clip their content
          * can make a newly-mounted cell briefly render a previous,
          * unrelated cell's cached appearance.
+         *
+         * Thread-safe: callers run on the UI thread (an `OffsetLayer`
+         * destroyed or re-recorded) while the raster thread may be using
+         * those caches for the frame in flight. The eviction is queued and
+         * applied by the raster thread at the start of its next frame,
+         * before any cache lookup (`applyQueuedReplayEvictions()`); the
+         * frame in flight belongs to the old picture, so it may still use
+         * the old entries. Erasing here directly raced the raster thread
+         * (a heap-buffer-overflow in `retireTexture()`, found by ASan).
          */
         void evictReplayCacheEntries(const void* region_id) noexcept;
 
@@ -1258,6 +1267,11 @@ namespace systems::leal::campello_widgets
         uint64_t frame_counter_ = 0;
 
         void evictStaleGpuCaches();
+        /// Raster thread: the evictions evictReplayCacheEntries() queued.
+        void applyQueuedReplayEvictions();
+        void evictReplayCacheEntriesNow(const void* region_id);
+        std::mutex                 replay_evictions_mutex_;
+        std::vector<const void*>   queued_replay_evictions_;  ///< Guarded by replay_evictions_mutex_.
 
         // --- frame-scoped pointers (valid only during renderFrame) ---
         campello_gpu::CommandEncoder*              frame_encoder_ = nullptr;

@@ -1686,11 +1686,11 @@ void VulkanDrawBackend::drawArc(
 
     namespace vm = systems::leal::vector_math;
 
-    // Transform the bounding rect's corners to screen space — same approach
-    // drawCircle()/drawRRect() already use. Like those, this assumes the
-    // ambient transform is translate+uniform-scale (no rotation), a
-    // pre-existing limitation of the whole shape/SDF family in this
-    // backend, not something newly introduced here.
+    // Transform the bounding rect's corners to screen space, like
+    // drawCircle()/drawOval() ahead of drawShape(). That holds for a move
+    // and a uniform scale only: the renderer sends a turned, skewed,
+    // mirrored or unevenly scaled arc as its path instead (shapeAsPath()
+    // in renderer.cpp), so this sees only transforms it can draw.
     const auto tl = transform * vm::Vector4<float>(cmd.rect.x, cmd.rect.y, 0.0f, 1.0f);
     const auto br = transform * vm::Vector4<float>(cmd.rect.x + cmd.rect.width,
                                                      cmd.rect.y + cmd.rect.height, 0.0f, 1.0f);

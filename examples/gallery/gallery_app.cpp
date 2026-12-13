@@ -2,6 +2,9 @@
 #include "assets/mountains_jpeg.h"
 #include <campello_widgets/campello_widgets.hpp>
 #include <campello_gpu/texture.hpp>
+#include <cstdlib>
+#include <cstdio>
+#include <cstdint>
 #include <campello_ui/campello_design_system.hpp>
 #include <campello_material/material_design_system.hpp>
 #include <campello_cupertino/cupertino_design_system.hpp>
@@ -3588,12 +3591,42 @@ public:
                 setState([this, i] { selected_ = i; });
             };
         }
+        // CW_GALLERY_STRESS=1: switch section every few frames, and design
+        // system and brightness every few more, with no one at the mouse.
+        // The heavy widget churn that brought out the Metal presentDrawable
+        // crash (TODO.md, "Known issue"), to chase it under ASan, zombies
+        // and MTL_DEBUG_LAYER.
+        if (std::getenv("CW_GALLERY_STRESS") != nullptr) {
+            if (auto* ts = cw::TickerScheduler::active()) {
+                stress_ticker_ = ts->subscribe([this](uint64_t) { stressTick(); });
+            }
+        }
     }
 
     void dispose() override
     {
+        if (stress_ticker_ != 0) {
+            if (auto* ts = cw::TickerScheduler::active()) ts->unsubscribe(stress_ticker_);
+            stress_ticker_ = 0;
+        }
         if (auto& controller = widget().controller)
             controller->on_navigate = nullptr;
+    }
+
+    void stressTick()
+    {
+        constexpr int kSections = 15;
+        constexpr int kDesignSystems = 5;
+        ++stress_frame_;
+        if (stress_frame_ % 3 == 0) {
+            setState([this] { selected_ = (selected_ + 1) % kSections; });
+        }
+        if (stress_frame_ % 7 == 0) {
+            setDesignSystemKind((static_cast<int>(kind_) + 1) % kDesignSystems);
+        }
+        if (stress_frame_ % 11 == 0) toggleBrightness();
+        if (stress_frame_ % 600 == 0) std::fprintf(stderr, "[gallery stress] %llu frames\n",
+                                                    static_cast<unsigned long long>(stress_frame_));
     }
 
     void toggleBrightness()
@@ -3908,6 +3941,8 @@ private:
     int keyboard_focused_ = -1; ///< Index of the sidebar nav item with keyboard/D-pad focus, or -1.
     std::shared_ptr<const cw::DesignSystem> ds_;
     GalleryDesignSystemKind kind_ = GalleryDesignSystemKind::campello_ui;
+    uint64_t stress_ticker_ = 0;  ///< CW_GALLERY_STRESS's subscription, or 0.
+    uint64_t stress_frame_  = 0;
 };
 
 std::unique_ptr<cw::StateBase> GalleryShell::createState() const
