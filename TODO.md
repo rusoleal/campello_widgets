@@ -1938,6 +1938,9 @@ and Android.**
 
 ## Backlog / Future
 
+- [x] **Turned shapes** (2026-12-13): circles, ovals, rounded rects and arcs under rotation, skew, mirroring or uneven scale are drawn as their paths (`shapeAsPath()` in `renderer.cpp`); found by campello_fui (a rotated, squashed radar).
+- [ ] **Turned shapes, faster:** give the shape and arc pipelines the full transform (a tilted quad, the SDF in the shape's own space), so turned circles and ovals stay on the fast path instead of tessellating. Also clip ovals and clip rounded rects (`PushClipOvalCmd`, `PushClipRRectCmd`) under rotation: not checked yet.
+
 - [ ] **Text system and paragraph styling on Windows, Linux, Android and
       the web** (`TEXT_AND_PATHS_PROPOSAL.md` item 1; macOS/iOS done in
       `feat/paragraph`). Each platform: a `detail::platformTextSystem()`
