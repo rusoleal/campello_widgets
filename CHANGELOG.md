@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-13
+
+Hover on iPad, and a multi-finger crash fixed.
+
+### Added
+- **Hover on iOS.** A trackpad or mouse pointer, or an Apple Pencil hovering above the screen, now sends hover moves, as the Mac's mouse does: `MouseRegion`'s `on_enter`, `on_exit` and `on_hover` work on iPad. A hovering pencil comes as `PointerDeviceKind::stylus`, a trackpad or mouse as `mouse`; the hover's pointer id is -1 (never a touch's). When the hover ends, every region exits.
+
 ### Fixed
 - **A crash with several fingers down** on a `GestureDetector`: `ScaleGestureRecognizer::addPointer` walked its arena entries while a rejection erased from them (a freed map node read). It now walks a copy of the pointer ids.
 
