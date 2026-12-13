@@ -1,4 +1,5 @@
 #include <cmath>
+#include <vector>
 #include <campello_widgets/ui/scale_gesture_recognizer.hpp>
 #include <campello_widgets/ui/render_gesture_detector.hpp>
 #include <campello_widgets/ui/pointer_dispatcher.hpp>
@@ -79,8 +80,15 @@ namespace
         resolveIfPending(down.pointer_id);
         // A pointer that's been down since before this one may still be
         // waiting on its own solo slop gate -- two simultaneous touches is
-        // unambiguous evidence, so stop waiting on it too.
+        // unambiguous evidence, so stop waiting on it too. Over a copy of the
+        // ids: a rejection (no scale handlers, or another member already won)
+        // calls rejectGesture() -> removePointer(), which erases from
+        // arena_entries_ while it would be walked.
+        std::vector<int32_t> ids;
+        ids.reserve(arena_entries_.size());
         for (const auto& [id, entry] : arena_entries_)
+            ids.push_back(id);
+        for (int32_t id : ids)
             resolveIfPending(id);
     }
 

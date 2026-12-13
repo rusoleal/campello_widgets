@@ -1124,3 +1124,28 @@ TEST_F(ForcePressFixture, StylusTapThatCrossesThresholdsStillFiresBothTapAndForc
     EXPECT_EQ(force_end_count, 1);
     EXPECT_EQ(tap_count, 1) << "force-press must not steal the arena win from the tap recognizer";
 }
+
+// Several fingers on a detector with no scale handlers: each new finger makes
+// the scale recognizer resolve every pointer it holds, and a rejection removes
+// that pointer from the map being walked. It crashed the iPad app (a freed
+// map node read); AddressSanitizer catches it here.
+TEST_F(GestureDetectorFixture, SeveralFingersDownDontBreakTheScaleRecognizer)
+{
+    for (int32_t id = 0; id < 4; ++id)
+    {
+        cw::PointerEvent down;
+        down.kind       = cw::PointerEventKind::down;
+        down.pointer_id = id;
+        down.position   = {20.0f + 30.0f * float(id), 50.0f};
+        dispatcher->handlePointerEvent(down);
+    }
+    for (int32_t id = 0; id < 4; ++id)
+    {
+        cw::PointerEvent up;
+        up.kind       = cw::PointerEventKind::up;
+        up.pointer_id = id;
+        up.position   = {20.0f + 30.0f * float(id), 50.0f};
+        dispatcher->handlePointerEvent(up);
+    }
+    EXPECT_EQ(pan_end_count, 0);
+}
