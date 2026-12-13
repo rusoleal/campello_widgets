@@ -13,19 +13,19 @@ target_include_directories(campello_widgets
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-        $<INSTALL_INTERFACE:inc>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_link_libraries(campello_widgets
     PUBLIC
-        campello_gpu
-        campello_input
-        vector_math
-        campello_image
-        Clipper2
+        campello_gpu::campello_gpu
+        vector_math::vector_math
     PRIVATE
+        # Implementation only: none of their headers is public.
+        campello_image::campello_image
+        Clipper2::Clipper2
         "-framework Cocoa"
         "-framework Metal"
         "-framework MetalKit"

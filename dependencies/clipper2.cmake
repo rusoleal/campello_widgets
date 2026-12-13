@@ -1,9 +1,18 @@
 cmake_minimum_required(VERSION 3.5.0 FATAL_ERROR)
 cmake_policy(SET CMP0077 NEW)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
+set(CAMPELLO_WIDGETS_CLIPPER2_VERSION 2.0.1)
+
 # Skip if Clipper2 target is already defined (e.g., by parent project)
-if(TARGET Clipper2)
+if(TARGET Clipper2 OR TARGET Clipper2::Clipper2)
     message(STATUS "Clipper2 target already exists, skipping FetchContent")
+    campello_widgets_alias(Clipper2::Clipper2 Clipper2)
+    return()
+endif()
+
+campello_widgets_find_installed(Clipper2 ${CAMPELLO_WIDGETS_CLIPPER2_VERSION})
+if(Clipper2_FOUND)
     return()
 endif()
 
@@ -12,7 +21,7 @@ include(FetchContent)
 FetchContent_Declare(
     clipper2
     GIT_REPOSITORY https://github.com/AngusJohnson/Clipper2.git
-    GIT_TAG        Clipper2_2.0.1
+    GIT_TAG        Clipper2_${CAMPELLO_WIDGETS_CLIPPER2_VERSION}
 )
 
 if(NOT clipper2_POPULATED)
@@ -38,3 +47,5 @@ if(NOT clipper2_POPULATED)
         endif()
     endif()
 endif()
+
+campello_widgets_alias(Clipper2::Clipper2 Clipper2)

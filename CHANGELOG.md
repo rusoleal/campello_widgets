@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Installable package.** `cmake --install` writes the libraries (campello_widgets and the design systems campello_ui, campello_material, campello_cupertino, campello_fluent), headers, the fragment-program helpers and `lib/cmake/campello_widgets`, so an app can `find_package(campello_widgets CONFIG)` and link the prebuilt libraries instead of compiling them (README "Consume as Dependency"). campello_gpu, vector_math and campello_image are installed with it when the build fetched them. The installed library finds them next to itself (`@loader_path` / `$ORIGIN`). Shared builds only (macOS, Windows, Linux, Android). New options `CAMPELLO_WIDGETS_INSTALL` (on when top level) and `CAMPELLO_WIDGETS_USE_INSTALLED_DEPS` (on).
+- **Installed dependencies are used before fetching.** Each `dependencies/*.cmake` first looks for an installed package of the pinned version, up to the next minor (excluded), and only fetches and builds from source when there is none.
+- **Namespaced targets** `campello_widgets::campello_widgets` and `campello_widgets::campello_ui` / `campello_material` / `campello_cupertino` / `campello_fluent`, the same names whether the library comes from source or from the package.
+
+### Changed
+- **campello_image and Clipper2 are linked privately**: none of their headers is public. Code that used campello_image through campello_widgets links `campello_image::campello_image` itself (as this repo's tests now do).
+- **campello_image 0.12.0** (was 0.11.1): the first release with a `find_package` package.
+- Dependencies are linked by their namespaced names (`campello_gpu::campello_gpu`, `vector_math::vector_math`, `campello_image::campello_image`, `Clipper2::Clipper2`); for a dependency the parent project builds without one, the alias is added.
+- Installed headers go to `include/` (was `inc/`).
+
+### Removed
+- **The campello_input dependency.** campello_widgets never used it (on iOS, Android, Linux and the web it was an empty stand-in). Projects that use campello_input fetch it themselves (campello_editor already does).
+
 ## [0.41.0] - 2026-12-12
 
 Layer blend modes, a colour-matrix filter and masks (`LAYER_BLENDING_PROPOSAL.md`), for campello_fui's masks.

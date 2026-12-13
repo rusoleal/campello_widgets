@@ -1,9 +1,19 @@
 cmake_minimum_required(VERSION 3.5.0 FATAL_ERROR)
 cmake_policy(SET CMP0077 NEW)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
+# 0.12.0: the first release that installs a find_package package.
+set(CAMPELLO_WIDGETS_IMAGE_VERSION 0.12.0)
+
 # Skip if campello_image target is already defined (e.g., by parent project)
-if(TARGET campello_image)
+if(TARGET campello_image OR TARGET campello_image::campello_image)
     message(STATUS "campello_image target already exists, skipping FetchContent")
+    campello_widgets_alias(campello_image::campello_image campello_image)
+    return()
+endif()
+
+campello_widgets_find_installed(campello_image ${CAMPELLO_WIDGETS_IMAGE_VERSION})
+if(campello_image_FOUND)
     return()
 endif()
 
@@ -14,7 +24,7 @@ include(FetchContent)
 FetchContent_Declare(
     campello_image
     GIT_REPOSITORY https://github.com/rusoleal/campello_image.git
-    GIT_TAG        v0.11.1
+    GIT_TAG        v${CAMPELLO_WIDGETS_IMAGE_VERSION}
 )
 
 if(NOT campello_image_POPULATED)
@@ -43,3 +53,5 @@ if(NOT campello_image_POPULATED)
         endif()
     endforeach()
 endif()
+
+campello_widgets_alias(campello_image::campello_image campello_image)

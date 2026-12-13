@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-`campello_widgets` is a C++20 UI framework modelled on Flutter's three-tree architecture (Widget / Element / RenderObject), built on top of `campello_gpu` (rendering) and `campello_input` (input handling). It targets macOS, iOS, Android, Windows, and Linux.
+`campello_widgets` is a C++20 UI framework modelled on Flutter's three-tree architecture (Widget / Element / RenderObject), built on top of `campello_gpu` (rendering). It targets macOS, iOS, Android, Windows, and Linux.
 
 ## Namespace
 
@@ -22,11 +22,13 @@ tests/
   universal/            # CPU-only unit tests (no GPU required)
   platform/             # Platform integration tests
 examples/               # One subdirectory per platform
-dependencies/           # *.cmake FetchContent wrappers
-  campello_gpu.cmake    # pinned to v0.34.0
-  campello_input.cmake  # pinned to v0.2.1
+dependencies/           # *.cmake: parent's target, else installed package (same minor), else FetchContent
+  campello_gpu.cmake    # version pinned in each file (CAMPELLO_WIDGETS_*_VERSION)
+  campello_image.cmake
   vector_math.cmake
+  clipper2.cmake
   googletest.cmake
+cmake/                  # CampelloWidgetsDeps.cmake (the lookup above), package config, shader helpers
 macos.cmake             # Platform-specific CMake logic (included by CMakeLists.txt)
 ios.cmake
 android.cmake

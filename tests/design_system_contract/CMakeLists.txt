@@ -8,6 +8,7 @@ add_executable(design_system_contract_tests test_design_system_contract.cpp)
 
 target_link_libraries(design_system_contract_tests PRIVATE
     campello_widgets
+    campello_image::campello_image  # widgets links it privately
     campello_ui
     campello_material
     campello_cupertino
@@ -21,8 +22,8 @@ if(WIN32)
             $<TARGET_FILE:campello_ui>
             $<TARGET_FILE:campello_material>
             $<TARGET_FILE:campello_cupertino>
-            $<TARGET_FILE:campello_gpu>
-            $<TARGET_FILE:campello_image>
+            $<TARGET_FILE:campello_gpu::campello_gpu>
+            $<TARGET_FILE:campello_image::campello_image>
             $<TARGET_FILE_DIR:design_system_contract_tests>
     )
 endif()

@@ -15,6 +15,14 @@ option(CAMPELLO_WIDGETS_TESTER "Build WidgetTester (headless widget tests, inc/c
 option(ENABLE_UNITY_BUILD     "Enable Unity Build for faster compilation"     ON)
 option(CAMPELLO_GPU_VALIDATION "Enable Vulkan validation layers (debug only)" OFF)
 
+# Packaging (see "Install" below and README.md). Dependencies come from an
+# installed package of the pinned minor version when there is one (else they
+# are fetched and built from source); `cmake --install` writes a package that
+# find_package(campello_widgets CONFIG) reads.
+option(CAMPELLO_WIDGETS_USE_INSTALLED_DEPS "Use installed packages of the pinned dependency versions before fetching them" ON)
+option(CAMPELLO_WIDGETS_INSTALL "Generate install rules and the find_package package" ${PROJECT_IS_TOP_LEVEL})
+include(GNUInstallDirs)
+
 # WebAssembly SIMD (-msimd128), on by default: every browser with WebGPU has
 # it. Compiles this directory with it (the library and the third-party code it
 # builds); the target passes it on to its consumers below.
@@ -66,7 +74,6 @@ configure_file(
 # Dependencies
 # ---------------------------------------------------------------------------
 include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/campello_gpu.cmake)
-include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/campello_input.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/vector_math.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/campello_image.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/clipper2.cmake)
@@ -129,6 +136,8 @@ if(EMSCRIPTEN AND CAMPELLO_WIDGETS_WASM_SIMD)
     target_link_options(campello_widgets INTERFACE -msimd128)
 endif()
 
+add_library(campello_widgets::campello_widgets ALIAS campello_widgets)
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -161,6 +170,12 @@ if(BUILD_FLUENT)
     add_subdirectory(campello_fluent)
 endif()
 
+foreach(_cw_design_system campello_ui campello_material campello_cupertino campello_fluent)
+    if(TARGET ${_cw_design_system})
+        add_library(campello_widgets::${_cw_design_system} ALIAS ${_cw_design_system})
+    endif()
+endforeach()
+
 # Cross-cutting abstract-contract suite (needs all three design systems
 # defined above plus BUILD_TESTS' GTest, hence the extra guards).
 if(BUILD_TESTS AND BUILD_UI AND BUILD_MATERIAL AND BUILD_CUPERTINO)
@@ -172,4 +187,83 @@ endif()
 # ---------------------------------------------------------------------------
 if(BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+# ---------------------------------------------------------------------------
+# Install: `cmake --install <build>` writes the libraries, headers, the
+# fragment-program CMake helpers and lib/cmake/campello_widgets, so that
+#
+#   find_package(campello_widgets 0.42 CONFIG REQUIRED)
+#   target_link_libraries(app PRIVATE campello_widgets::campello_widgets
+#                                     campello_widgets::campello_material)
+#
+# links the prebuilt libraries instead of compiling them. campello_gpu and
+# vector_math (public dependencies) are installed with it when this build
+# fetched them; campello_image is a shared library installed with it too;
+# Clipper2 is linked in. Only shared builds are packaged (macOS, Windows,
+# Linux, Android): a static library (iOS, web) would also have to export its
+# private dependencies.
+# ---------------------------------------------------------------------------
+get_target_property(_cw_library_type campello_widgets TYPE)
+if(CAMPELLO_WIDGETS_INSTALL AND NOT _cw_library_type STREQUAL "SHARED_LIBRARY")
+    message(STATUS "campello_widgets: ${_cw_library_type} on this platform, no install rules")
+elseif(CAMPELLO_WIDGETS_INSTALL)
+    include(CMakePackageConfigHelpers)
+    set(_cw_cmake_dir ${CMAKE_INSTALL_LIBDIR}/cmake/campello_widgets)
+
+    # Installed, the library finds campello_gpu and campello_image next to it.
+    if(APPLE)
+        set_target_properties(campello_widgets PROPERTIES INSTALL_RPATH "@loader_path")
+    elseif(UNIX)
+        set_target_properties(campello_widgets PROPERTIES INSTALL_RPATH "$ORIGIN")
+    endif()
+
+    set(_cw_install_targets campello_widgets)
+    foreach(_cw_design_system campello_ui campello_material campello_cupertino campello_fluent)
+        if(TARGET ${_cw_design_system})
+            list(APPEND _cw_install_targets ${_cw_design_system})
+            install(DIRECTORY ${_cw_design_system}/inc/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+        endif()
+    endforeach()
+    install(TARGETS ${_cw_install_targets}
+        EXPORT campello_widgetsTargets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(DIRECTORY inc/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/campello_widgets_config.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(EXPORT campello_widgetsTargets
+        FILE        campello_widgetsTargets.cmake
+        NAMESPACE   campello_widgets::
+        DESTINATION ${_cw_cmake_dir})
+    install(FILES
+        cmake/CampelloWidgetsShaders.cmake
+        cmake/CampelloSlang.cmake
+        cmake/campello_fragment_embed.cmake
+        DESTINATION ${_cw_cmake_dir})
+
+    # Upper bounds of the dependency versions the package accepts (next minor).
+    foreach(_cw_dep gpu vm)
+        if(_cw_dep STREQUAL "gpu")
+            set(_cw_version ${CAMPELLO_WIDGETS_GPU_VERSION})
+        else()
+            set(_cw_version ${CAMPELLO_WIDGETS_VECTOR_MATH_VERSION})
+        endif()
+        string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _cw_match "${_cw_version}")
+        math(EXPR _cw_minor "${CMAKE_MATCH_2} + 1")
+        set(_cw_${_cw_dep}_next ${CMAKE_MATCH_1}.${_cw_minor})
+    endforeach()
+    configure_package_config_file(cmake/campello_widgetsConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/campello_widgetsConfig.cmake
+        INSTALL_DESTINATION ${_cw_cmake_dir}
+        PATH_VARS CMAKE_INSTALL_INCLUDEDIR)
+    # 0.x: a minor release may break the API, so only the same minor matches.
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/campello_widgetsConfigVersion.cmake
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMinorVersion)
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/campello_widgetsConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/campello_widgetsConfigVersion.cmake
+        DESTINATION ${_cw_cmake_dir})
 endif()

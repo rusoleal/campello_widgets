@@ -57,6 +57,7 @@ if(UNIVERSAL_TEST_SOURCES)
     
     target_link_libraries(campello_widgets_tests PRIVATE
         campello_widgets
+        campello_image::campello_image  # its own API + the stb_image it carries; widgets links it privately
         GTest::gtest_main
     )
 
@@ -78,6 +79,7 @@ if(UNIVERSAL_TEST_SOURCES)
     )
     target_link_libraries(campello_widgets_thematic_fidelity PRIVATE
         campello_widgets
+        campello_image::campello_image  # its own API + the stb_image it carries; widgets links it privately
         campello_ui
         campello_material
         campello_cupertino
@@ -97,19 +99,19 @@ if(UNIVERSAL_TEST_SOURCES)
             COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:campello_widgets_tests>
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 $<TARGET_FILE:campello_widgets>
-                $<TARGET_FILE:campello_gpu>
-                $<TARGET_FILE:campello_image>
+                $<TARGET_FILE:campello_gpu::campello_gpu>
+                $<TARGET_FILE:campello_image::campello_image>
                 $<TARGET_FILE_DIR:campello_widgets_tests>
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 $<TARGET_FILE:campello_widgets>
-                $<TARGET_FILE:campello_gpu>
-                $<TARGET_FILE:campello_image>
+                $<TARGET_FILE:campello_gpu::campello_gpu>
+                $<TARGET_FILE:campello_image::campello_image>
                 $<TARGET_FILE_DIR:campello_widgets_thematic_fidelity>
             COMMAND ${CMAKE_COMMAND} -E touch ${_cw_test_dll_stamp}
-            DEPENDS campello_widgets campello_gpu campello_image
+            DEPENDS campello_widgets campello_gpu::campello_gpu campello_image::campello_image
                     $<TARGET_FILE:campello_widgets>
-                    $<TARGET_FILE:campello_gpu>
-                    $<TARGET_FILE:campello_image>
+                    $<TARGET_FILE:campello_gpu::campello_gpu>
+                    $<TARGET_FILE:campello_image::campello_image>
             VERBATIM
         )
         add_custom_target(campello_widgets_tests_copy_dlls DEPENDS ${_cw_test_dll_stamp})
@@ -144,7 +146,8 @@ if(BUILD_INTEGRATION_TESTS)
 
     if(PLATFORM_TEST_SOURCES)
         add_executable(campello_widgets_integration_tests ${PLATFORM_TEST_SOURCES})
-        target_link_libraries(campello_widgets_integration_tests PRIVATE campello_widgets)
+        target_link_libraries(campello_widgets_integration_tests PRIVATE campello_widgets
+            campello_image::campello_image)  # test_frame_capture: stb_image, carried by campello_image
         target_include_directories(campello_widgets_integration_tests PRIVATE
             ${CMAKE_CURRENT_BINARY_DIR}/generated)  # test_font_data.hpp
         # Fragment programs for test_fragment_program.cpp, compiled with the

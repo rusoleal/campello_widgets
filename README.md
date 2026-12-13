@@ -41,9 +41,13 @@ The library is fully multiplatform and targets:
 | Package | Role |
 |---|---|
 | [`campello_gpu`](https://github.com/rusoleal/campello_gpu) | Graphics rendering backend (multiplatform) |
-| [`campello_input`](https://github.com/rusoleal/campello_input) | Input event handling (keyboard, mouse, touch, gamepad) |
-| [`campello_image`](https://github.com/rusoleal/campello_image) | Image loading (JPEG, PNG, WebP, GIF, BMP, TGA) |
+| [`campello_image`](https://github.com/rusoleal/campello_image) | Image loading (JPEG, PNG, WebP, GIF, BMP, TGA); linked privately |
 | [`vector_math`](https://github.com/rusoleal/vector_math) | SIMD-optimized vector and matrix math |
+| [`Clipper2`](https://github.com/AngusJohnson/Clipper2) | Path boolean operations; linked privately |
+
+Each comes from, in order: a target the parent project already defines, an
+installed package of the pinned minor version (`CAMPELLO_WIDGETS_USE_INSTALLED_DEPS`),
+or `FetchContent` at the pinned tag (`dependencies/*.cmake`).
 
 ## Architecture
 
@@ -224,13 +228,42 @@ cmake -B build -DENABLE_UNITY_BUILD=OFF -DBUILD_EXAMPLES=ON
 | `BUILD_EXAMPLES` | OFF | Build example applications |
 | `BUILD_TESTS` | OFF | Build unit tests |
 | `ENABLE_UNITY_BUILD` | ON | Enable unity build for faster compilation |
+| `CAMPELLO_WIDGETS_USE_INSTALLED_DEPS` | ON | Use installed packages of the pinned dependency versions (same minor) before fetching them; `CMAKE_DISABLE_FIND_PACKAGE_<Package>=ON` skips one |
+| `CAMPELLO_WIDGETS_INSTALL` | ON when top level | Install rules and the `find_package` package |
 
 ### Consume as Dependency
 
+From source, as a subdirectory (compiles campello_widgets with your app):
+
 ```cmake
-find_package(campello_widgets REQUIRED)
-target_link_libraries(my_app PRIVATE campello_widgets)
+include(FetchContent)
+FetchContent_Declare(campello_widgets
+    GIT_REPOSITORY https://github.com/rusoleal/campello_widgets.git
+    GIT_TAG        v0.42.0)
+FetchContent_MakeAvailable(campello_widgets)
+target_link_libraries(my_app PRIVATE campello_widgets::campello_widgets)
 ```
+
+Or prebuilt: build and install once, then only link it.
+
+```bash
+cmake -S campello_widgets -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+cmake --install build --prefix ~/campello   # also campello_gpu, campello_image, vector_math
+```
+
+```cmake
+# configure with -DCMAKE_PREFIX_PATH=~/campello
+find_package(campello_widgets 0.42 CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE campello_widgets::campello_widgets
+                                     campello_widgets::campello_material)
+# campello_widgets_add_fragment_program() is defined too.
+```
+
+The package matches the same minor version only (0.x). Packages are made
+for shared builds (macOS, Windows, Linux, Android); iOS and web build a
+static library and install nothing yet. The `campello_widgets::` names work
+in both cases, so a project can switch between them.
 
 ## Platform Development
 

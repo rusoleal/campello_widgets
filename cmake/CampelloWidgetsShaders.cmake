@@ -32,7 +32,11 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/CampelloSlang.cmake")
 set(CAMPELLO_WIDGETS_SHADER_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE INTERNAL "")
-set(CAMPELLO_WIDGETS_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../inc" CACHE INTERNAL "")
+# Headers (fragment.slang): the source tree's inc/, or in an installed package
+# the include directory campello_widgetsConfig.cmake sets before including this.
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../inc/campello_widgets")
+    set(CAMPELLO_WIDGETS_SHADER_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../inc" CACHE INTERNAL "")
+endif()
 set(CAMPELLO_WIDGETS_IOS_SHADER_TARGET "16.0" CACHE STRING "iOS deployment target for app fragment programs")
 if(CMAKE_HOST_APPLE)
     set(_campello_portable_default ON)
