@@ -29,6 +29,7 @@ namespace systems::leal::campello_widgets
         std::function<void(const PointerEvent&)> on_pointer_move;
         std::function<void(const PointerEvent&)> on_pointer_up;
         std::function<void(const PointerEvent&)> on_pointer_cancel;
+        /// Scroll and trackpad pinch signals (PointerEventKind::scroll / pinch).
         std::function<void(const PointerEvent&)> on_pointer_signal;
 
         Listener() = default;

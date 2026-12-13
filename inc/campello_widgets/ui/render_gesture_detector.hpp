@@ -66,7 +66,9 @@ namespace systems::leal::campello_widgets
      *                    number of concurrent pointers for pinch/rotate,
      *                    degrading to pan-like single-finger behavior (with
      *                    scale pinned at 1.0) when only one pointer is
-     *                    down — see scale_gesture_recognizer.hpp.
+     *                    down — see scale_gesture_recognizer.hpp. A
+     *                    trackpad's pinch and rotate (PointerEventKind::
+     *                    pinch, macOS) fire them too, as two pointers.
      *  - on_force_press_start/peak/update/end — staged pressure for a
      *                    stylus pointer only (see
      *                    ForcePressGestureRecognizer's doc comment for why
@@ -256,7 +258,14 @@ namespace systems::leal::campello_widgets
 
     private:
         void onPointerEvent(const PointerEvent& event);
+        /// A trackpad pinch (PointerEventKind::pinch) to on_scale_*: two
+        /// fingers, the scale and rotation multiplied and added up.
+        void onPinch(const PointerEvent& event);
         void onTick(uint64_t now_ms);
+
+        bool  pinching_       = false;
+        float pinch_scale_    = 1.0f;
+        float pinch_rotation_ = 0.0f;
 
         void syncFocusRegistration();
         bool handleFocusKey(const KeyEvent& event);

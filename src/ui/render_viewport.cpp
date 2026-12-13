@@ -396,6 +396,9 @@ namespace systems::leal::campello_widgets
                 FrameScheduler::scheduleFrame();
             break;
 
+        case PointerEventKind::pinch:
+            break;   // a trackpad pinch doesn't scroll
+
         case PointerEventKind::scroll:
         {
             const bool  is_v         = (axis == Axis::vertical);

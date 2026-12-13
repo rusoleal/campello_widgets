@@ -378,6 +378,31 @@ namespace systems::leal::campello_widgets::testing
         sendPointerEvent(e);
     }
 
+    void WidgetTester::pinch(Offset at, float scale, float rotation, int steps)
+    {
+        steps = std::max(1, steps);
+        auto send = [&](ScrollPhase phase, float s, float r) {
+            PointerEvent e;
+            e.kind           = PointerEventKind::pinch;
+            e.position       = at;
+            e.device_kind    = PointerDeviceKind::trackpad;
+            e.pressure       = 0.0f;
+            e.scroll_phase   = phase;
+            e.pinch_scale    = s;
+            e.pinch_rotation = r;
+            e.timestamp_ms   = g_now_ms;
+            sendPointerEvent(e);
+        };
+        send(ScrollPhase::began, 1.0f, 0.0f);
+        const float each = std::pow(scale, 1.0f / float(steps));
+        for (int i = 0; i < steps; ++i)
+        {
+            send(ScrollPhase::update, each, rotation / float(steps));
+            pump(std::chrono::milliseconds{16});
+        }
+        send(ScrollPhase::ended, 1.0f, 0.0f);
+    }
+
     void WidgetTester::sendKeyEvent(const KeyEvent& event)
     {
         View::Scope scope(view_.get());
