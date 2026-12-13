@@ -368,6 +368,13 @@ namespace {
     pencil.delegate = self;
     [self addInteraction:pencil];
 
+    // A hovering pointer (a trackpad or mouse, a hovering Apple Pencil) as
+    // hover moves, like the Mac's mouseMoved: MouseRegion's enter and exit.
+    UIHoverGestureRecognizer* hover = [[UIHoverGestureRecognizer alloc] initWithTarget:self
+                                                                                action:@selector(hoverChanged:)];
+    hover.cancelsTouchesInView = NO;
+    [self addGestureRecognizer:hover];
+
     _dispatcher       = _widgetsView->sharedPointerDispatcher();
     _focusManager     = _widgetsView->sharedFocusManager();
     _textInputManager = _widgetsView->sharedTextInputManager();
@@ -587,6 +594,25 @@ namespace {
 // ------------------------------------------------------------------
 // Touch → PointerEvent helpers
 // ------------------------------------------------------------------
+
+- (void)hoverChanged:(UIHoverGestureRecognizer*)hover
+{
+    CW_VIEW_SCOPE;
+    if (!_dispatcher) return;
+    // Never a touch's id (those count up from 0): a hover is never "down".
+    constexpr int32_t kHoverPointerId = -1;
+    Widgets::PointerDeviceKind kind = Widgets::PointerDeviceKind::mouse;
+    if (@available(iOS 16.1, *))
+        if (hover.zOffset > 0.0) kind = Widgets::PointerDeviceKind::stylus;   // a pencil above the screen
+    Widgets::Offset at{-1.0e6f, -1.0e6f};   // ended: far away, so every hover exits
+    if (hover.state == UIGestureRecognizerStateBegan || hover.state == UIGestureRecognizerStateChanged)
+    {
+        const CGPoint pt = [hover locationInView:self];
+        const Widgets::EdgeInsets insets = _renderer ? _renderer->viewInsets() : Widgets::EdgeInsets::zero();
+        at = {(float)pt.x - insets.left, (float)pt.y - insets.top};
+    }
+    _dispatcher->handlePointerEvent({Widgets::PointerEventKind::move, kHoverPointerId, at, 0.0f, kind});
+}
 
 - (int32_t)acquirePointerIdForTouch:(UITouch*)touch
 {
