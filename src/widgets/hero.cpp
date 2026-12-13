@@ -77,8 +77,8 @@ namespace systems::leal::campello_widgets
             auto* to_re   = m.to_element->nearestRenderObjectElement();
             if (!from_re || !to_re) continue;
 
-            auto* from_hero = dynamic_cast<RenderHero*>(from_re->renderObject());
-            auto* to_hero   = dynamic_cast<RenderHero*>(to_re->renderObject());
+            auto from_hero = std::dynamic_pointer_cast<RenderHero>(from_re->sharedRenderObject());
+            auto to_hero   = std::dynamic_pointer_cast<RenderHero>(to_re->sharedRenderObject());
             if (!from_hero || !to_hero) continue;
 
             from_hero->setHidden(true);
@@ -121,15 +121,24 @@ namespace systems::leal::campello_widgets
             auto entry = OverlayEntry::create(vlb);
             Overlay::insert(entry);
 
+            // Weak: either end can be unmounted while the flight runs (its
+            // route popped or rebuilt away). The flight then ends where it
+            // is instead of reading a freed RenderHero (found by ASan).
+            std::weak_ptr<RenderHero> from_weak = from_hero;
+            std::weak_ptr<RenderHero> to_weak   = to_hero;
             auto listener_id = std::make_shared<uint64_t>(0);
             *listener_id = animation->addListener(
-                [animation, evaluateShuttleRect, notifier, entry, from_hero, to_hero, listener_id]() {
-                    notifier->setValue(evaluateShuttleRect(*from_hero, *to_hero, *animation));
-                    if (animation->status() == AnimationStatus::completed ||
-                        animation->status() == AnimationStatus::dismissed)
+                [animation, evaluateShuttleRect, notifier, entry, from_weak, to_weak, listener_id]() {
+                    const auto from = from_weak.lock();
+                    const auto to   = to_weak.lock();
+                    const bool ended = !from || !to ||
+                                       animation->status() == AnimationStatus::completed ||
+                                       animation->status() == AnimationStatus::dismissed;
+                    if (from && to) notifier->setValue(evaluateShuttleRect(*from, *to, *animation));
+                    if (ended)
                     {
                         Overlay::remove(entry);
-                        to_hero->setHidden(false);
+                        if (to) to->setHidden(false);
                         animation->removeListener(*listener_id);
                     }
                 });

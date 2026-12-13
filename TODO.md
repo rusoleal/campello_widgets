@@ -1939,6 +1939,7 @@ and Android.**
 ## Backlog / Future
 
 - [x] **Turned shapes** (2026-12-13): circles, ovals, rounded rects and arcs under rotation, skew, mirroring or uneven scale are drawn as their paths (`shapeAsPath()` in `renderer.cpp`); found by campello_fui (a rotated, squashed radar).
+- [x] **AddressSanitizer pass** (2026-12-13, `build/darwin-asan`, unity off): the whole test suite under ASan. Found and fixed: a Hero flight's listener reading a freed `RenderHero` (heap-use-after-free, `hero.cpp`).
 - [ ] **Turned shapes, faster:** give the shape and arc pipelines the full transform (a tilted quad, the SDF in the shape's own space), so turned circles and ovals stay on the fast path instead of tessellating. Also clip ovals and clip rounded rects (`PushClipOvalCmd`, `PushClipRRectCmd`) under rotation: not checked yet.
 
 - [ ] **Text system and paragraph styling on Windows, Linux, Android and

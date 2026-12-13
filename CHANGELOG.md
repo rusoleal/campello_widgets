@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Circles, ovals, rounded rects and arcs under a turned, skewed or mirrored transform.** Their GPU pipelines (Metal, Vulkan, Direct3D 12) place a shape from two transformed corners of its box, so a rotation was dropped: a 160x40 oval turned 30 degrees drew as an upright blob, a pie's wedge vanished, a mirrored oval wasn't drawn. Circles, rounded rects and arcs also ignored uneven scale (their radii take one factor). The renderer now draws those as their paths, which every backend transforms per vertex; shapes under a plain move and scale keep the fast pipelines. Tests: `TransformedShapes.*`.
+- **A Hero flight read a freed `RenderHero`** when one end of the flight was unmounted while it ran (its route popped or rebuilt away): the animation listener held raw pointers to both ends. It holds weak ones now and ends the flight where it is. Found by AddressSanitizer in `HeroFlightFixture.PopStartsAReversedFlight` (heap-use-after-free in `RenderHero::globalRect()`).
 
 ### Removed
 - **The campello_input dependency.** campello_widgets never used it (on iOS, Android, Linux and the web it was an empty stand-in). Projects that use campello_input fetch it themselves (campello_editor already does).
