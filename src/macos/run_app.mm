@@ -1,4 +1,6 @@
 #import <campello_widgets/macos/run_app.hpp>
+#include <algorithm>
+#include <cmath>
 #import <campello_widgets/campello_widgets.hpp>
 #import <campello_widgets/ui/system_mouse_cursor.hpp>
 #import <campello_widgets/widgets/window.hpp>
@@ -133,6 +135,10 @@ CampelloWindow* campelloWindowForView(const Widgets::View* view)
     Widgets::TextInputManager*  _textInputManager;
     std::function<void()>       _appearanceChangedCallback;
     Widgets::View*              _widgetsView;
+    // A trackpad pinch: magnify and rotate come as two event streams that
+    // overlap; one gesture from the first began to the last ended.
+    BOOL                        _magnifying;
+    BOOL                        _rotating;
 }
 
 - (void)setWidgetsView:(Widgets::View*)view
@@ -547,6 +553,53 @@ static float macosScreenRefreshHz(NSScreen* screen)
     else if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled))
         e.scroll_phase = Widgets::ScrollPhase::ended;
     _dispatcher->handlePointerEvent(e);
+}
+
+// A trackpad's pinch and rotate, as PointerEventKind::pinch signals.
+// AppKit sends them as two streams (magnifyWithEvent:, rotateWithEvent:),
+// each with its own phases, often overlapping: they go out as one gesture,
+// began when the first begins and ended when both have ended.
+- (void)sendPinchFor:(NSEvent*)event scale:(float)scale rotation:(float)rotation magnify:(BOOL)magnify
+{
+    if (!_dispatcher) return;
+    const BOOL wasActive = _magnifying || _rotating;
+    BOOL& mine = magnify ? _magnifying : _rotating;
+    Widgets::ScrollPhase phase = Widgets::ScrollPhase::update;
+    if (event.phase & (NSEventPhaseMayBegin | NSEventPhaseBegan))
+    {
+        mine  = YES;
+        phase = wasActive ? Widgets::ScrollPhase::update : Widgets::ScrollPhase::began;
+    }
+    else if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled))
+    {
+        mine = NO;
+        if (_magnifying || _rotating) return;   // the other stream goes on
+        phase = Widgets::ScrollPhase::ended;
+    }
+    else if (event.phase == NSEventPhaseNone)
+        phase = Widgets::ScrollPhase::none;     // not from a trackpad gesture
+    Widgets::PointerEvent e;
+    e.kind           = Widgets::PointerEventKind::pinch;
+    e.pointer_id     = 0;
+    e.position       = [self pointerOffsetForEvent:event];
+    e.pressure       = 0.0f;
+    e.device_kind    = Widgets::PointerDeviceKind::trackpad;
+    e.scroll_phase   = phase;
+    e.pinch_scale    = scale;
+    e.pinch_rotation = rotation;
+    _dispatcher->handlePointerEvent(e);
+}
+
+- (void)magnifyWithEvent:(NSEvent*)event
+{
+    // magnification: this event's change, added to 1 (0.1 = 10% bigger).
+    [self sendPinchFor:event scale:std::max(0.01f, 1.0f + (float)event.magnification) rotation:0.0f magnify:YES];
+}
+
+- (void)rotateWithEvent:(NSEvent*)event
+{
+    // rotation: degrees, counterclockwise; ours are radians, clockwise (y down).
+    [self sendPinchFor:event scale:1.0f rotation:-(float)event.rotation * (float)M_PI / 180.0f magnify:NO];
 }
 
 // ============================================================================

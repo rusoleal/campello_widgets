@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-13
+
+A trackpad's pinch and rotate, on macOS.
+
+### Added
+
+- **`PointerEventKind::pinch`**: a trackpad's pinch and rotate, a signal like `scroll` (hit-tested each event, not a contact). `pinch_scale` (a factor) and `pinch_rotation` (radians, clockwise) are each event's change; `scroll_phase` says began / update / ended. Like Flutter's PointerPanZoom events, minus the pan (a trackpad's two-finger pan stays `scroll`).
+- macOS: `magnifyWithEvent:` and `rotateWithEvent:` send them. AppKit's two overlapping streams go out as one gesture, from the first one's start to the last one's end.
+- **`GestureDetector`'s `on_scale_*`** fire for a trackpad pinch, as two pointers: what handles a two-finger pinch on a touch screen handles the trackpad too. `Listener::on_pointer_signal` gets the events themselves. Scrollables ignore them.
+- `WidgetTester::pinch()`. Tests: `TrackpadPinch.*`.
+
 ## [0.41.0] - 2026-12-12
 
 Layer blend modes, a colour-matrix filter and masks (`LAYER_BLENDING_PROPOSAL.md`), for campello_fui's masks.

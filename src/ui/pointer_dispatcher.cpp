@@ -389,8 +389,9 @@ namespace systems::leal::campello_widgets
         }
 
         case PointerEventKind::scroll:
+        case PointerEventKind::pinch:
         {
-            // Scroll events are not captured — re-hit-test each time.
+            // Scroll and pinch signals are not captured — re-hit-test each time.
             HitTestResult result;
             if (root_) root_->hitTest(result, stamped.position);
 

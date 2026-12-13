@@ -84,6 +84,12 @@ namespace systems::leal::campello_widgets
         up,
         cancel,
         scroll,
+        /// A trackpad's pinch and rotate (macOS): a signal like `scroll`,
+        /// not a contact. `pinch_scale` and `pinch_rotation` are this
+        /// event's change; `scroll_phase` says began / update / ended.
+        /// Like Flutter's PointerPanZoom events, minus the pan (a
+        /// trackpad's two-finger pan comes as `scroll`).
+        pinch,
     };
 
     /**
@@ -169,6 +175,8 @@ namespace systems::leal::campello_widgets
      *
      * For scroll events: `position` is the cursor location; `scroll_delta_x`
      * and `scroll_delta_y` hold the scroll amounts (positive = scroll right/down).
+     * Pinch events: `position` is the cursor location; `pinch_scale` and
+     * `pinch_rotation` hold this event's change.
      */
     struct PointerEvent
     {
@@ -251,6 +259,15 @@ namespace systems::leal::campello_widgets
         /// Their presses and releases, in contact or hovering, also go to
         /// `PencilInput`'s handler. Appended last (positional aggregate init).
         uint32_t          stylus_buttons = 0;
+
+        /// Pinch events only: this event's change of scale, as a factor
+        /// (1 = none; 1.1 = 10% bigger). Multiply them up for the gesture's.
+        float             pinch_scale    = 1.0f;
+
+        /// Pinch events only: this event's turn, in radians, clockwise on
+        /// screen (y down), as ScaleUpdateDetails::rotation. Add them up
+        /// for the gesture's.
+        float             pinch_rotation = 0.0f;
     };
 
 } // namespace systems::leal::campello_widgets

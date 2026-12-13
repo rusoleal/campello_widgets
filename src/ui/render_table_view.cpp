@@ -619,6 +619,9 @@ namespace systems::leal::campello_widgets
             panning_ = false;
             break;
 
+        case PointerEventKind::pinch:
+            break;   // a trackpad pinch doesn't scroll
+
         case PointerEventKind::scroll:
         {
             // Phased trackpad / Magic Mouse gesture — see ScrollPhase.
