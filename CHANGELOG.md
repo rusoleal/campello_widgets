@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **campello_image and Clipper2 are linked privately**: none of their headers is public. Code that used campello_image through campello_widgets links `campello_image::campello_image` itself (as this repo's tests now do).
-- **campello_image 0.12.0** (was 0.11.1): the first release with a `find_package` package.
+- **campello_image 0.12.1** (was 0.11.1): the first release with a `find_package` package.
 - Dependencies are linked by their namespaced names (`campello_gpu::campello_gpu`, `vector_math::vector_math`, `campello_image::campello_image`, `Clipper2::Clipper2`); for a dependency the parent project builds without one, the alias is added.
 - Installed headers go to `include/` (was `inc/`).
 
