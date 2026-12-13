@@ -171,6 +171,10 @@ namespace systems::leal::campello_widgets::testing
         void hover(Offset at);
         /// A mouse wheel at `at`.
         void scroll(Offset at, Offset delta);
+        /// A trackpad pinch at `at`: began, `steps` updates (each pumped)
+        /// that together scale by `scale` and turn by `rotation` radians
+        /// (clockwise), ended.
+        void pinch(Offset at, float scale, float rotation = 0.0f, int steps = 4);
 
         /// A key press: down then up, through the focus chain.
         void sendKey(KeyCode key, uint32_t modifiers = KeyModifiers::none, uint32_t character = 0);

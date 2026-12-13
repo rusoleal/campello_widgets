@@ -463,6 +463,9 @@ namespace systems::leal::campello_widgets
                 FrameScheduler::scheduleFrame();
             break;
 
+        case PointerEventKind::pinch:
+            break;   // a trackpad pinch doesn't scroll
+
         case PointerEventKind::scroll:
         {
             // Registered via the signal resolver, not applied directly —

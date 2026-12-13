@@ -51,6 +51,7 @@ namespace systems::leal::campello_widgets
             case PointerEventKind::up:     if (on_pointer_up)     on_pointer_up(event);     break;
             case PointerEventKind::cancel: if (on_pointer_cancel) on_pointer_cancel(event); break;
             case PointerEventKind::scroll: if (on_pointer_signal) on_pointer_signal(event); break;
+            case PointerEventKind::pinch:  if (on_pointer_signal) on_pointer_signal(event); break;
         }
     }
 

@@ -476,6 +476,9 @@ namespace systems::leal::campello_widgets
             arena_entry_.reset();
             break;
 
+        case PointerEventKind::pinch:
+            break;   // a trackpad pinch doesn't scroll
+
         case PointerEventKind::scroll:
         {
             // Phased trackpad / Magic Mouse gesture — see ScrollPhase.

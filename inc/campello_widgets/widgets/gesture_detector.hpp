@@ -40,7 +40,9 @@ namespace systems::leal::campello_widgets
      *                    (ScaleStartDetails/ScaleUpdateDetails/
      *                    ScaleEndDetails), degrading to single-finger pan-
      *                    like behavior (scale pinned at 1.0) with only one
-     *                    pointer down.
+     *                    pointer down. A trackpad's pinch and rotate
+     *                    (PointerEventKind::pinch, macOS) fire them too,
+     *                    as two pointers.
      *  - on_force_press_start/peak/update/end — staged pressure for a
      *                    stylus pointer only (ForcePressDetails); other
      *                    device kinds never fire these. Thresholds are

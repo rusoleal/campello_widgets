@@ -289,6 +289,39 @@ namespace systems::leal::campello_widgets
             if (on_scroll)
                 on_scroll({event.scroll_delta_x, event.scroll_delta_y});
             break;
+
+        case PointerEventKind::pinch:
+            onPinch(event);
+            break;
+        }
+    }
+
+    void RenderGestureDetector::onPinch(const PointerEvent& event)
+    {
+        if (!on_scale_start && !on_scale_update && !on_scale_end) return;
+        const Offset local = event.local_position;
+        const bool   ends  = event.scroll_phase == ScrollPhase::ended;
+        // A host without phases (or a missed began): the first event starts it.
+        if (!pinching_ && !ends)
+        {
+            pinching_       = true;
+            pinch_scale_    = 1.0f;
+            pinch_rotation_ = 0.0f;
+            if (on_scale_start) on_scale_start(ScaleStartDetails{event.position, local, 2});
+        }
+        if (!pinching_) return;
+        if (event.scroll_phase != ScrollPhase::began && !ends)
+        {
+            pinch_scale_    *= event.pinch_scale;
+            pinch_rotation_ += event.pinch_rotation;
+            if (on_scale_update)
+                on_scale_update(ScaleUpdateDetails{event.position, local, 2, pinch_scale_, pinch_scale_,
+                                                   pinch_scale_, pinch_rotation_});
+        }
+        if (ends)
+        {
+            pinching_ = false;
+            if (on_scale_end) on_scale_end(ScaleEndDetails{Offset{0.0f, 0.0f}, 0});
         }
     }
 
