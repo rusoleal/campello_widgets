@@ -460,6 +460,7 @@ namespace systems::leal::campello_widgets
         }
 
         ++frame_counter_;
+        applyQueuedReplayEvictions();
         evictStaleGpuCaches();
 
         const float dpr = package.device_pixel_ratio;
@@ -2782,6 +2783,29 @@ namespace systems::leal::campello_widgets
     }
 
     void Renderer::evictReplayCacheEntries(const void* region_id) noexcept
+    {
+        try
+        {
+            std::lock_guard<std::mutex> lock(replay_evictions_mutex_);
+            queued_replay_evictions_.push_back(region_id);
+        }
+        catch (...)
+        {
+            // Out of memory: the idle sweep reclaims the entries later.
+        }
+    }
+
+    void Renderer::applyQueuedReplayEvictions()
+    {
+        std::vector<const void*> queued;
+        {
+            std::lock_guard<std::mutex> lock(replay_evictions_mutex_);
+            queued.swap(queued_replay_evictions_);
+        }
+        for (const void* region_id : queued) evictReplayCacheEntriesNow(region_id);
+    }
+
+    void Renderer::evictReplayCacheEntriesNow(const void* region_id)
     {
         auto eraseByRegion = [&](auto& cache)
         {

@@ -1939,7 +1939,9 @@ and Android.**
 ## Backlog / Future
 
 - [x] **Turned shapes** (2026-12-13): circles, ovals, rounded rects and arcs under rotation, skew, mirroring or uneven scale are drawn as their paths (`shapeAsPath()` in `renderer.cpp`); found by campello_fui (a rotated, squashed radar).
-- [x] **AddressSanitizer pass** (2026-12-13, `build/darwin-asan`, unity off): the whole test suite under ASan. Found and fixed: a Hero flight's listener reading a freed `RenderHero` (heap-use-after-free, `hero.cpp`).
+- [x] **AddressSanitizer pass** (2026-12-13, `build/darwin-asan`, unity off): the whole test suite under ASan, and the gallery under `CW_GALLERY_STRESS=1`. Found and fixed: a Hero flight's listener reading a freed `RenderHero` (heap-use-after-free, `hero.cpp`); the replay-cache race between the UI and raster threads (heap-buffer-overflow, `renderer.cpp`).
+- [ ] **campello_gpu with the Metal stencil-format fix**: pin its next release once out (its PR waits for green CI).
+- [ ] **AddressSanitizer in CI**: a job that builds with `-fsanitize=address` and runs the universal tests, so races and use-after-frees are caught when they're introduced. Needs CI billing back; discuss before adding.
 - [ ] **Turned shapes, faster:** give the shape and arc pipelines the full transform (a tilted quad, the SDF in the shape's own space), so turned circles and ovals stay on the fast path instead of tessellating. Also clip ovals and clip rounded rects (`PushClipOvalCmd`, `PushClipRRectCmd`) under rotation: not checked yet.
 
 - [ ] **Text system and paragraph styling on Windows, Linux, Android and
@@ -3961,6 +3963,8 @@ stderr is visible), and follow the repro steps above.
 </details>
 
 ### Known issue: `SIGSEGV` in Metal's `presentDrawable:` completion handler under heavy widget churn (2026-08-14, user-reported, not yet fixed — postponed)
+
+**Likely fixed (2026-12-13), to confirm.** `CW_GALLERY_STRESS=1` (the gallery switching section, design system and brightness by itself) under ASan found heap corruption after about 4,500 frames: `OffsetLayer` (UI thread) erased the renderer's replay caches while the raster thread used them for the frame in flight. Evictions are now queued for the raster thread (`Renderer::evictReplayCacheEntries()`). After that, 42,600 frames under ASan, NSZombies and `MTL_DEBUG_LAYER` ran clean, apart from a Metal validation error from campello_gpu (pipelines with a combined depth-stencil format didn't set their stencil format; fixed there, PR open). Freed memory reused by Metal objects fits this crash's signature; it hasn't recurred, but it was rare before too. Keep running the stress mode on the Intel Mac mini without ASan for longer before closing this.
 
 Found via `examples/gallery`'s tab-switch + design-system-switch stress
 test, same repro pattern as the `UniformBufferPool` bug above but a
