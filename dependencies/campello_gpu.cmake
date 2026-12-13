@@ -1,9 +1,18 @@
 cmake_minimum_required(VERSION 3.5.0 FATAL_ERROR)
 cmake_policy(SET CMP0077 NEW)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
+set(CAMPELLO_WIDGETS_GPU_VERSION 0.42.0)
+
 # Skip if campello_gpu target is already defined (e.g., by parent project)
-if(TARGET campello_gpu)
+if(TARGET campello_gpu OR TARGET campello_gpu::campello_gpu)
     message(STATUS "campello_gpu target already exists, skipping FetchContent")
+    campello_widgets_alias(campello_gpu::campello_gpu campello_gpu)
+    return()
+endif()
+
+campello_widgets_find_installed(campello_gpu ${CAMPELLO_WIDGETS_GPU_VERSION})
+if(campello_gpu_FOUND)
     return()
 endif()
 
@@ -12,7 +21,7 @@ include(FetchContent)
 FetchContent_Declare(
     campello_gpu
     GIT_REPOSITORY https://github.com/rusoleal/campello_gpu.git
-    GIT_TAG        v0.42.0
+    GIT_TAG        v${CAMPELLO_WIDGETS_GPU_VERSION}
 )
 
 if(NOT campello_gpu_POPULATED)
@@ -26,7 +35,13 @@ if(NOT campello_gpu_POPULATED)
     set(_saved_BUILD_INTEGRATION_TESTS "${BUILD_INTEGRATION_TESTS}")
     set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(BUILD_INTEGRATION_TESTS OFF CACHE BOOL "" FORCE)
-    add_subdirectory(${campello_gpu_SOURCE_DIR} ${campello_gpu_BINARY_DIR} EXCLUDE_FROM_ALL)
+    # Installing campello_widgets installs campello_gpu with it (its public
+    # dependency); otherwise it stays out of `all` and of the install.
+    if(CAMPELLO_WIDGETS_INSTALL)
+        add_subdirectory(${campello_gpu_SOURCE_DIR} ${campello_gpu_BINARY_DIR})
+    else()
+        add_subdirectory(${campello_gpu_SOURCE_DIR} ${campello_gpu_BINARY_DIR} EXCLUDE_FROM_ALL)
+    endif()
     set(BUILD_TESTS "${_saved_BUILD_TESTS}" CACHE BOOL "" FORCE)
     set(BUILD_INTEGRATION_TESTS "${_saved_BUILD_INTEGRATION_TESTS}" CACHE BOOL "" FORCE)
     
@@ -36,3 +51,5 @@ if(NOT campello_gpu_POPULATED)
         set_target_properties(campello_gpu PROPERTIES UNITY_BUILD OFF)
     endif()
 endif()
+
+campello_widgets_alias(campello_gpu::campello_gpu campello_gpu)

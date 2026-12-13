@@ -79,8 +79,8 @@ add_custom_command(TARGET campello_widgets_gallery POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_BUNDLE_CONTENT_DIR:campello_widgets_gallery>/Frameworks"
     COMMAND ${CMAKE_COMMAND} -E copy
-        "$<TARGET_FILE:campello_gpu>" "$<TARGET_FILE:campello_image>"
+        "$<TARGET_FILE:campello_gpu::campello_gpu>" "$<TARGET_FILE:campello_image::campello_image>"
         "$<TARGET_BUNDLE_CONTENT_DIR:campello_widgets_gallery>/Frameworks/"
-    COMMAND /bin/sh -c "codesign --force --sign \"\${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$<TARGET_BUNDLE_CONTENT_DIR:campello_widgets_gallery>/Frameworks/$<TARGET_FILE_NAME:campello_gpu>\" \"$<TARGET_BUNDLE_CONTENT_DIR:campello_widgets_gallery>/Frameworks/$<TARGET_FILE_NAME:campello_image>\""
+    COMMAND /bin/sh -c "codesign --force --sign \"\${EXPANDED_CODE_SIGN_IDENTITY:--}\" \"$<TARGET_BUNDLE_CONTENT_DIR:campello_widgets_gallery>/Frameworks/$<TARGET_FILE_NAME:campello_gpu::campello_gpu>\" \"$<TARGET_BUNDLE_CONTENT_DIR:campello_widgets_gallery>/Frameworks/$<TARGET_FILE_NAME:campello_image::campello_image>\""
     COMMENT "Embedding and signing campello_gpu/campello_image into app bundle"
 )

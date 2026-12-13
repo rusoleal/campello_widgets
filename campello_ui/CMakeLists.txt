@@ -10,7 +10,7 @@ add_library(campello_ui ${CAMPELLO_UI_SOURCES})
 target_include_directories(campello_ui
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>
-        $<INSTALL_INTERFACE:inc>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -37,8 +37,8 @@ if(BUILD_TESTS)
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     $<TARGET_FILE:campello_widgets>
                     $<TARGET_FILE:campello_ui>
-                    $<TARGET_FILE:campello_gpu>
-                    $<TARGET_FILE:campello_image>
+                    $<TARGET_FILE:campello_gpu::campello_gpu>
+                    $<TARGET_FILE:campello_image::campello_image>
                     $<TARGET_FILE_DIR:campello_ui_tests>
             )
         endif()

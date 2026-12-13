@@ -1,0 +1,18 @@
+@PACKAGE_INIT@
+
+# find_package(campello_widgets CONFIG): the targets campello_widgets::campello_widgets
+# and, when they were built, campello_widgets::campello_ui / campello_material /
+# campello_cupertino / campello_fluent. Also defines
+# campello_widgets_add_fragment_program() (CampelloWidgetsShaders.cmake).
+
+include(CMakeFindDependencyMacro)
+# The versions this package was built against: same minor (0.x).
+find_dependency(campello_gpu @CAMPELLO_WIDGETS_GPU_VERSION@...<@_cw_gpu_next@ CONFIG)
+find_dependency(vector_math @CAMPELLO_WIDGETS_VECTOR_MATH_VERSION@...<@_cw_vm_next@ CONFIG)
+
+include("${CMAKE_CURRENT_LIST_DIR}/campello_widgetsTargets.cmake")
+
+set(CAMPELLO_WIDGETS_SHADER_INCLUDE_DIR "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@" CACHE INTERNAL "")
+include("${CMAKE_CURRENT_LIST_DIR}/CampelloWidgetsShaders.cmake")
+
+check_required_components(campello_widgets)
