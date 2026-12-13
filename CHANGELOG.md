@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A crash with several fingers down** on a `GestureDetector`: `ScaleGestureRecognizer::addPointer` walked its arena entries while a rejection erased from them (a freed map node read). It now walks a copy of the pointer ids.
+
 ## [0.43.0] - 2026-12-13
 
 ### Added
