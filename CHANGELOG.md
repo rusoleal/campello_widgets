@@ -29,6 +29,11 @@ Right to left: every widget mirrors for Arabic, Persian, Urdu, Hebrew and the ot
 ### Changed
 - `Stack::alignment` and `RenderStack::alignment` default to `Alignment::topStart()` (was `topLeft()`; the same left to right).
 
+## [0.44.1] - 2026-12-14
+
+### Changed
+- **campello_gpu 0.42.2** (was 0.42.1): on Direct3D 12, copies between buffers and textures take any texel-aligned buffer layout, as on Metal and Vulkan. A buffer-to-texture copy whose rows weren't a multiple of 256 bytes apart, or didn't start at a multiple of 512, failed, and readbacks ignored `bytesPerRow`.
+
 ## [0.44.0] - 2026-12-13
 
 Hover on iPad, and a multi-finger crash fixed.
