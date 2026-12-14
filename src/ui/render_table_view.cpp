@@ -226,6 +226,8 @@ namespace systems::leal::campello_widgets
 
             BoxConstraints cell_constraints = BoxConstraints::tight(col_width, row_height);
             entry.box->layout(cell_constraints);
+            // Right to left: column 0 (and the pinned columns) on the right.
+            if (text_direction_ == TextDirection::rtl) cell_x = size_.width - cell_x - col_width;
             entry.offset = Offset{cell_x, cell_y};
         }
 
@@ -259,6 +261,17 @@ namespace systems::leal::campello_widgets
             size_.width - pinned_cols_width, size_.height - pinned_rows_height);
         Rect corner_clip = Rect::fromLTWH(
             offset.x, offset.y, pinned_cols_width, pinned_rows_height);
+        if (text_direction_ == TextDirection::rtl)
+        {
+            // The pinned columns are on the right: mirror the clip regions.
+            const auto mirror = [&](Rect r) {
+                return Rect::fromLTWH(offset.x + size_.width - (r.x - offset.x) - r.width, r.y, r.width, r.height);
+            };
+            pinned_row_clip = mirror(pinned_row_clip);
+            pinned_col_clip = mirror(pinned_col_clip);
+            scrollable_clip = mirror(scrollable_clip);
+            corner_clip     = mirror(corner_clip);
+        }
 
         // Collect and sort cells by paint order (z-index)
         // Order: regular (z=0) < pinned cols (z=1) < pinned rows (z=2) < corner (z=3)
@@ -652,7 +665,7 @@ namespace systems::leal::campello_widgets
                 break;
             }
             // Invert scroll direction for natural scrolling feel on macOS
-            applyScrollDelta(-event.scroll_delta_x, -event.scroll_delta_y);
+            applyScrollDelta(-event.scroll_delta_x * horizontalSign(), -event.scroll_delta_y);
             // See RenderListView::applyScrollDelta()'s doc on wheel_velocity_tracker_.
             wheel_velocity_tracker_x_.addPosition(event.timestamp_ms, scrollX());
             wheel_velocity_tracker_y_.addPosition(event.timestamp_ms, scrollY());

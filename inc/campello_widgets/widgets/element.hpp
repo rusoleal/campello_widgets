@@ -264,6 +264,14 @@ namespace systems::leal::campello_widgets
          */
         virtual void onMountInheritance() {}
 
+        /**
+         * @brief Called by rebuild() just before performBuild(), on every
+         *        build: on mount, after update() and when an inherited
+         *        widget it depends on changes. RenderObjectElement passes the
+         *        Directionality on to its render object here.
+         */
+        virtual void willPerformBuild() {}
+
         /** @brief Produce (or update) this element's child subtree. */
         virtual void performBuild() = 0;
 

@@ -136,6 +136,86 @@ namespace systems::leal::campello_widgets
     // Lines
     // ---------------------------------------------------------------------
 
+    namespace
+    {
+        /// The first strong character's direction: +1 left to right, -1
+        /// right to left, 0 none (digits, spaces, punctuation).
+        int strongDirection(std::string_view text)
+        {
+            std::size_t i = 0;
+            while (i < text.size())
+            {
+                const auto b = static_cast<unsigned char>(text[i]);
+                std::size_t n = b < 0x80 ? 1 : (b >> 5) == 0x6 ? 2 : (b >> 4) == 0xE ? 3 : (b >> 3) == 0x1E ? 4 : 1;
+                if (i + n > text.size()) n = 1;
+                char32_t c = n == 1 ? b : n == 2 ? (b & 0x1F) : n == 3 ? (b & 0x0F) : (b & 0x07);
+                for (std::size_t k = 1; k < n; ++k) c = (c << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3F);
+                i += n;
+                if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF) ||
+                    (c >= 0x10800 && c <= 0x10FFF) || (c >= 0x1E800 && c <= 0x1EFFF) || c == 0x200F)
+                    return -1;
+                if ((c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || c == 0x200E) return 1;
+                if (c >= 0x00C0 && c != 0x00D7 && c != 0x00F7 && !(c >= 0x2000 && c <= 0x2BFF) &&
+                    !(c >= 0x3000 && c <= 0x303F) && !(c >= 0xFE00 && c <= 0xFE6F) && !(c >= 0xFF00 && c <= 0xFF20))
+                    return 1;   // other letters: Latin, Cyrillic, Greek, Indic, CJK, ...
+            }
+            return 0;
+        }
+    }
+
+    void Paragraph::orderRunsRightToLeft(Line& line) const
+    {
+        // Items in logical order: a stretch of left-to-right runs (with the
+        // neutral runs between them) is one item, kept in its order; every
+        // other run is an item of its own. The items go from the right.
+        const std::size_t n = line.runs.size();
+        std::vector<int> dir(n, 0);
+        for (std::size_t r = 0; r < n; ++r)
+        {
+            const Run& run = line.runs[r];
+            dir[r] = run.ellipsis ? 0 : strongDirection(std::string_view(text_).substr(run.start, run.end - run.start));
+        }
+        std::vector<std::pair<std::size_t, std::size_t>> items;   // [first, last] run indices
+        std::size_t r = 0;
+        while (r < n)
+        {
+            if (dir[r] == 1)
+            {
+                std::size_t last = r;
+                for (std::size_t k = r + 1; k < n && dir[k] >= 0; ++k)
+                    if (dir[k] == 1) last = k;
+                items.emplace_back(r, last);
+                r = last + 1;
+            }
+            else
+            {
+                items.emplace_back(r, r);
+                ++r;
+            }
+        }
+        float x = 0.0f;
+        for (auto it = items.rbegin(); it != items.rend(); ++it)
+            for (std::size_t k = it->first; k <= it->second; ++k)
+            {
+                Run& run = line.runs[k];
+                run.rtl  = dir[it->first] != 1;
+                run.x    = x;
+                x       += run.width;
+            }
+    }
+
+    float Paragraph::xOf(const Run& run, std::size_t i) const
+    {
+        const float along = i <= run.start ? 0.0f : (i >= run.end ? run.width : measure(run.start, i).width);
+        return run.rtl ? run.x + run.width - along : run.x + along;
+    }
+
+    std::string Paragraph::drawnText(const Run& run, std::string text) const
+    {
+        if (style_.text_direction != TextDirection::rtl || text.empty()) return text;
+        return (run.rtl ? "\u200F" : "\u200E") + text;
+    }
+
     Paragraph::Line Paragraph::makeLine(std::size_t start, std::size_t end, bool hard_break,
                                         bool last_of_paragraph, float width) const
     {
@@ -196,6 +276,7 @@ namespace systems::leal::campello_widgets
             }
             line.width = width;
         }
+        if (style_.text_direction == TextDirection::rtl) orderRunsRightToLeft(line);
         finishLine(line);
         return line;
     }
@@ -251,6 +332,13 @@ namespace systems::leal::campello_widgets
         run.x = line.width;
         run.width = e.width;
         run.metrics = e;
+        if (style_.text_direction == TextDirection::rtl)
+        {
+            // The line ends on the left: the ellipsis goes there.
+            for (auto& r : line.runs) r.x += e.width;
+            run.x   = 0.0f;
+            run.rtl = true;
+        }
         line.runs.push_back(run);
         line.width += e.width;
         finishLine(line);
@@ -420,8 +508,8 @@ namespace systems::leal::campello_widgets
                 if (run.ellipsis) continue;
                 const std::size_t a = std::max(start, run.start), b = std::min(end, run.end);
                 if (a >= b) continue;
-                const float x0 = run.x + (a > run.start ? measure(run.start, a).width : 0.0f);
-                const float x1 = run.x + (b < run.end ? measure(run.start, b).width : run.width);
+                const float xa = xOf(run, a), xb = xOf(run, b);
+                const float x0 = std::min(xa, xb), x1 = std::max(xa, xb);
                 boxes.push_back(Rect::fromLTWH(line.left + x0, line.top, x1 - x0, line.ascent + line.descent));
             }
         }
@@ -441,15 +529,16 @@ namespace systems::leal::campello_widgets
             }
         }
         const float x = point.x - line->left;
-        if (line->runs.empty() || x <= 0.0f) return line->start;
+        const bool rtl = style_.text_direction == TextDirection::rtl;
+        if (line->runs.empty() || x <= 0.0f) return rtl ? line->visible_end : line->start;
         for (const auto& run : line->runs)
         {
-            if (run.ellipsis || x >= run.x + run.width) continue;
+            if (run.ellipsis || x >= run.x + run.width || x < run.x) continue;
             std::size_t best = run.start;
-            float best_distance = std::fabs(x - run.x);
+            float best_distance = std::fabs(x - xOf(run, run.start));
             for (std::size_t i = nextCodePoint(run.start); i <= run.end; i = nextCodePoint(i))
             {
-                const float xi = run.x + (i < run.end ? measure(run.start, i).width : run.width);
+                const float xi = xOf(run, i);
                 const float d = std::fabs(x - xi);
                 if (d < best_distance)
                 {
@@ -460,7 +549,7 @@ namespace systems::leal::campello_widgets
             }
             return best;
         }
-        return line->visible_end;
+        return rtl ? line->start : line->visible_end;
     }
 
     // ---------------------------------------------------------------------
@@ -477,8 +566,8 @@ namespace systems::leal::campello_widgets
                 const TextStyle& style = run.style == npos ? style_.default_style : styles_[run.style].style;
                 std::string text = run.ellipsis ? style_.ellipsis : text_.substr(run.start, run.end - run.start);
                 const float x = origin.x + line.left + run.x;
-                const bool blank = std::all_of(text.begin(), text.end(), isSpace);
-                if (!blank) canvas.drawText(TextSpan{std::move(text), style}, Offset{x, baseline - run.metrics.baseline()});
+                const bool blank = std::all_of(text.begin(), text.end(), [](char c) { return isSpace(c); });
+                if (!blank) canvas.drawText(TextSpan{drawnText(run, std::move(text)), style}, Offset{x, baseline - run.metrics.baseline()});
 
                 if (style.decoration == TextDecoration::none) continue;
                 const Color color = style.decoration_color.value_or(style.color);

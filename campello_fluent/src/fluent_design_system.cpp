@@ -732,13 +732,13 @@ WidgetRef FluentDesignSystem::buildDialog(const DialogConfig& cfg) const
 
     if (cfg.title) {
         auto padded = std::make_shared<Padding>();
-        padded->padding = EdgeInsets::only(24.0f, 24.0f, 24.0f, 0.0f);
+        padded->padding = EdgeInsets::directional(24.0f, 24.0f, 24.0f, 0.0f);
         padded->child   = cfg.title;
         children.push_back(padded);
     }
     if (cfg.content) {
         auto padded = std::make_shared<Padding>();
-        padded->padding = EdgeInsets::only(24.0f, 12.0f, 24.0f, 0.0f);
+        padded->padding = EdgeInsets::directional(24.0f, 12.0f, 24.0f, 0.0f);
         padded->child   = cfg.content;
         children.push_back(padded);
     }
@@ -748,7 +748,7 @@ WidgetRef FluentDesignSystem::buildDialog(const DialogConfig& cfg) const
         row->main_axis_alignment = MainAxisAlignment::end;
         row->children = cfg.actions;
         auto action_pad = std::make_shared<Padding>();
-        action_pad->padding = EdgeInsets::only(16.0f, 0.0f, 24.0f, 20.0f);
+        action_pad->padding = EdgeInsets::directional(16.0f, 0.0f, 24.0f, 20.0f);
         action_pad->child   = row;
         children.push_back(action_pad);
     } else {
@@ -1130,7 +1130,7 @@ WidgetRef FluentDesignSystem::buildBadge(const BadgeConfig& cfg) const
     sized_badge->child = decorated;
 
     auto positioned = std::make_shared<Positioned>();
-    positioned->right = -2.0f;
+    positioned->end = -2.0f;
     positioned->top   = -2.0f;
     positioned->child = sized_badge;
 
@@ -1269,7 +1269,7 @@ WidgetRef FluentDesignSystem::buildActionSheet(const ActionSheetConfig& cfg) con
 
     if (cfg.title) {
         auto padded = std::make_shared<Padding>();
-        padded->padding = EdgeInsets::only(tokens_.spacing.lg, tokens_.spacing.lg, tokens_.spacing.lg, tokens_.spacing.sm);
+        padded->padding = EdgeInsets::directional(tokens_.spacing.lg, tokens_.spacing.lg, tokens_.spacing.lg, tokens_.spacing.sm);
         padded->child   = cfg.title;
         children.push_back(padded);
     }

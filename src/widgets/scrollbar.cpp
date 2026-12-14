@@ -1,4 +1,5 @@
 #include <campello_widgets/widgets/scrollbar.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/layout_builder.hpp>
 #include <campello_widgets/widgets/stack.hpp>
 #include <campello_widgets/widgets/positioned.hpp>
@@ -30,8 +31,9 @@ namespace systems::leal::campello_widgets
             }
         }
 
-        WidgetRef build(BuildContext&) override
+        WidgetRef build(BuildContext& context) override
         {
+            rtl_ = Directionality::of(context) == TextDirection::rtl;
             auto lb = std::make_shared<LayoutBuilder>();
             lb->builder = [this](BuildContext&, BoxConstraints constraints) -> WidgetRef
             {
@@ -41,6 +43,7 @@ namespace systems::leal::campello_widgets
         }
 
     private:
+        bool rtl_ = false;   ///< Right to left at the last build.
         void subscribe()
         {
             if (widget().controller)
@@ -75,14 +78,15 @@ namespace systems::leal::campello_widgets
                     0.0f, w.controller->maxScrollExtent() - w.controller->minScrollExtent());
                 auto controller_ptr = w.controller;
                 const bool is_vertical = w.is_vertical;
+                const float sign       = rtl_ ? -1.0f : 1.0f;   // right to left a horizontal thumb runs from the right
 
                 auto gd = std::make_shared<GestureDetector>();
                 gd->child = sized;
-                gd->on_pan_update = [controller_ptr, track_room, content_range, is_vertical](DragUpdateDetails details)
+                gd->on_pan_update = [controller_ptr, track_room, content_range, is_vertical, sign](DragUpdateDetails details)
                 {
                     if (track_room <= 0.0f || content_range <= 0.0f) return;
                     const Offset delta       = details.delta;
-                    const float delta_main   = is_vertical ? delta.y : delta.x;
+                    const float delta_main   = is_vertical ? delta.y : delta.x * sign;
                     const float scroll_delta = delta_main / track_room * content_range;
                     controller_ptr->jumpTo(controller_ptr->offset() + scroll_delta);
                 };
@@ -90,12 +94,12 @@ namespace systems::leal::campello_widgets
                 auto positioned = std::make_shared<Positioned>();
                 if (w.is_vertical)
                 {
-                    positioned->top   = geo.position;
-                    positioned->right = 0.0f;
+                    positioned->top = geo.position;
+                    positioned->end = 0.0f;   // the end side: the left under right-to-left
                 }
                 else
                 {
-                    positioned->left   = geo.position;
+                    positioned->start  = geo.position;
                     positioned->bottom = 0.0f;
                 }
                 positioned->child = gd;

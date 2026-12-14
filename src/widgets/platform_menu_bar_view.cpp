@@ -1,4 +1,5 @@
 #include <campello_widgets/widgets/platform_menu_bar_view.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/platform_menu_bar.hpp>
 #include <campello_widgets/widgets/platform_menu_delegate.hpp>
 #include <campello_widgets/widgets/platform_menu.hpp>
@@ -242,6 +243,7 @@ namespace systems::leal::campello_widgets
 
         WidgetRef build(BuildContext& ctx) override
         {
+            rtl_ = Directionality::of(ctx) == TextDirection::rtl;   // submenus open to the left
             if (!renders_in_window_) return SizedBox::shrink();
 
             const auto* menus = PlatformMenuBar::menusOf(ctx);
@@ -288,6 +290,7 @@ namespace systems::leal::campello_widgets
         }
 
     private:
+        bool rtl_ = false;   ///< Right to left at the last build: the submenu arrow points left.
         // ------------------------------------------------------------------
         // Top-level bar
         // ------------------------------------------------------------------
@@ -666,7 +669,7 @@ namespace systems::leal::campello_widgets
             ts.color = on_surface_;
             TextStyle arrow_ts;
             arrow_ts.color = on_surface_variant_;
-            auto content = columns(std::make_shared<Text>(item->label, ts), std::make_shared<Text>("▸", arrow_ts));
+            auto content = columns(std::make_shared<Text>(item->label, ts), std::make_shared<Text>(rtl_ ? "◂" : "▸", arrow_ts));
             if (!item->enabled)
                 return rowBox(item, depth, content, false, false, nullptr, nullptr, key);
             return rowBox(item, depth, content, true, open || hovered_ == item,

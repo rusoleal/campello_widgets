@@ -64,6 +64,20 @@ namespace systems::leal::campello_widgets
 
     protected:
         /**
+         * @brief Where to paint a box child at `local` (its offset from the
+         *        sliver's start, as laid out left to right) of `child_width`.
+         *        Right to left on a horizontal axis the viewport hands over
+         *        the sliver's start as its right edge, so the child goes to
+         *        its left.
+         */
+        Offset childPaintOffset(const Offset& origin, const Offset& local, float child_width) const noexcept
+        {
+            if (sliver_constraints_.axis == Axis::horizontal && text_direction_ == TextDirection::rtl)
+                return {origin.x - local.x - child_width, origin.y + local.y};
+            return {origin.x + local.x, origin.y + local.y};
+        }
+
+        /**
          * @brief Computes geometry_ based on sliver_constraints_ (already
          * set by layoutSliver() before this runs) and any children.
          *

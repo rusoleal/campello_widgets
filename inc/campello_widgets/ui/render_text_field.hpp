@@ -136,6 +136,19 @@ namespace systems::leal::campello_widgets
 
         // Text measurement helpers
         float measurePrefix(int byte_end) const;
+        /// Inner (padding-less) width.
+        float innerWidth() const noexcept;
+        /// Where position `pos` (bytes) of `line` is, from the inner left:
+        /// counted from the inner right under right-to-left.
+        float xIn(const std::string& line, int pos) const;
+        /// The caret's left edge for `pos`, kept inside the field.
+        float caretX(const std::string& line, int pos) const;
+        /// Where `line` starts drawing, from the inner left (right-aligned under right-to-left).
+        float lineLeft(const std::string& line) const;
+        /// The line as drawn: led by a right-to-left mark under right-to-left.
+        std::string shaped(const std::string& line) const;
+        /// The UTF-8 code point boundary after byte `i` (text.size() + 1 past the end).
+        static size_t nextBoundary(const std::string& text, size_t i);
         float measureText(const std::string& text) const;
         float textHeight() const;
         float lineHeight() const;

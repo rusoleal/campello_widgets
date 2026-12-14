@@ -1,6 +1,7 @@
 #include <campello_widgets/widgets/animated_container.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/tween.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/container.hpp>
 
 namespace systems::leal::campello_widgets
@@ -77,8 +78,9 @@ namespace systems::leal::campello_widgets
             ctrl_->forward(0.0);
         }
 
-        WidgetRef build(BuildContext&) override
+        WidgetRef build(BuildContext& context) override
         {
+            direction_ = Directionality::of(context);
             auto c = std::make_shared<Container>();
             c->color     = current_color_;
             c->width     = current_width_;
@@ -90,6 +92,7 @@ namespace systems::leal::campello_widgets
         }
 
     private:
+        TextDirection direction_ = TextDirection::ltr;   ///< The direction at the last build: resolves a physical-to-directional animation.
         void interpolate(double t)
         {
             if (from_color_ && to_color_)
@@ -109,12 +112,7 @@ namespace systems::leal::campello_widgets
 
             if (from_padding_ && to_padding_)
             {
-                current_padding_ = EdgeInsets{
-                    lerp<float>(from_padding_->left,   to_padding_->left,   t),
-                    lerp<float>(from_padding_->top,    to_padding_->top,    t),
-                    lerp<float>(from_padding_->right,  to_padding_->right,  t),
-                    lerp<float>(from_padding_->bottom, to_padding_->bottom, t),
-                };
+                current_padding_ = lerp(*from_padding_, *to_padding_, t, direction_);
             }
             else
             {

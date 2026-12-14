@@ -3,9 +3,10 @@
 #include <campello_widgets/ui/paint_context.hpp>
 #include <campello_widgets/ui/debug_flags.hpp>
 #include <campello_widgets/ui/paint.hpp>
+#include <campello_widgets/ui/line_breaker.hpp>
 
+#include <algorithm>
 #include <limits>
-#include <sstream>
 
 namespace systems::leal::campello_widgets
 {
@@ -16,6 +17,19 @@ namespace systems::leal::campello_widgets
         span_ = std::move(span);
         markNeedsLayout();
         markNeedsPaint();
+    }
+
+    void RenderText::setTextAlign(TextAlign align) noexcept
+    {
+        if (text_align_ == align) return;
+        text_align_ = align;
+        markNeedsPaint();
+    }
+
+    std::string RenderText::shaped(const std::string& line) const
+    {
+        if (text_direction_ != TextDirection::rtl || line.empty()) return line;
+        return "\u200F" + line;
     }
 
     Size RenderText::measureText() const noexcept
@@ -32,47 +46,12 @@ namespace systems::leal::campello_widgets
 
     void RenderText::computeLines(float max_width)
     {
-        lines_.clear();
-
         const float char_width = span_.style.font_size * 0.6f;
-
-        auto measureWord = [&](const std::string& word) -> float {
-            if (IDrawBackend* backend = RenderObject::activeBackend())
-                return backend->measureText(TextSpan{word, span_.style}).width;
-            return char_width * static_cast<float>(word.size());
-        };
-
-        // No horizontal constraint — single line.
-        if (max_width == std::numeric_limits<float>::infinity() || max_width <= 0.0f) {
-            lines_.push_back(span_.text);
-            return;
-        }
-
-        // Split into words and greedily pack into lines.
-        std::istringstream stream(span_.text);
-        std::string word;
-        std::string current_line;
-
-        while (stream >> word) {
-            if (current_line.empty()) {
-                current_line = word;
-            } else {
-                const std::string candidate       = current_line + ' ' + word;
-                const float       candidate_width = measureWord(candidate);
-                if (candidate_width <= max_width) {
-                    current_line = candidate;
-                } else {
-                    lines_.push_back(std::move(current_line));
-                    current_line = word;
-                }
-            }
-        }
-
-        if (!current_line.empty())
-            lines_.push_back(std::move(current_line));
-
-        if (lines_.empty())
-            lines_.push_back("");
+        IDrawBackend* backend  = RenderObject::activeBackend();
+        lines_ = breakLines(span_.text, max_width, [&](std::string_view piece) -> float {
+            if (backend) return backend->measureText(TextSpan{shaped(std::string(piece)), span_.style}).width;
+            return char_width * static_cast<float>(piece.size());
+        });
     }
 
     void RenderText::performLayout()
@@ -83,12 +62,14 @@ namespace systems::leal::campello_widgets
         computeLines(constraints_.max_width);
 
         float max_line_width = 0.0f;
+        line_widths_.clear();
         for (const auto& line : lines_) {
             float w;
             if (IDrawBackend* backend = RenderObject::activeBackend())
-                w = backend->measureText(TextSpan{line, span_.style}).width;
+                w = backend->measureText(TextSpan{shaped(line), span_.style}).width;
             else
                 w = span_.style.font_size * 0.6f * static_cast<float>(line.size());
+            line_widths_.push_back(w);
             if (w > max_line_width)
                 max_line_width = w;
         }
@@ -111,7 +92,7 @@ namespace systems::leal::campello_widgets
             TextStyle scaled_style = span_.style;
             scaled_style.font_size *= dpr;
             const Rect ink_px = backend
-                ? backend->measureTextInkBounds(TextSpan{lines_[0], scaled_style, dpr})
+                ? backend->measureTextInkBounds(TextSpan{shaped(lines_[0]), scaled_style, dpr})
                 : Rect{0.0f, 0.0f, max_line_width * dpr, line_height_ * dpr};
             tight_bounds_top_offset_ = ink_px.y / dpr;
             size_ = constraints_.constrain(Size{max_line_width, ink_px.height / dpr});
@@ -135,14 +116,28 @@ namespace systems::leal::campello_widgets
             // not the typographic top, lands at `offset` (this class's
             // own reported size_ now tightly wraps just the ink; see
             // performLayout()).
-            const Offset line_offset{offset.x, offset.y - tight_bounds_top_offset_};
-            context.canvas().drawText(TextSpan{lines_[0], text_style}, line_offset);
+            const Offset line_offset{offset.x + lineLeft(0), offset.y - tight_bounds_top_offset_};
+            context.canvas().drawText(TextSpan{shaped(lines_[0]), text_style}, line_offset);
             return;
         }
 
         for (std::size_t i = 0; i < lines_.size(); ++i) {
-            const Offset line_offset{offset.x, offset.y + line_height_ * static_cast<float>(i)};
-            context.canvas().drawText(TextSpan{lines_[i], text_style}, line_offset);
+            const Offset line_offset{offset.x + lineLeft(i), offset.y + line_height_ * static_cast<float>(i)};
+            context.canvas().drawText(TextSpan{shaped(lines_[i]), text_style}, line_offset);
+        }
+    }
+
+    float RenderText::lineLeft(std::size_t i) const noexcept
+    {
+        const float room = i < line_widths_.size() ? std::max(0.0f, size_.width - line_widths_[i]) : 0.0f;
+        const bool  rtl  = text_direction_ == TextDirection::rtl;
+        switch (text_align_)
+        {
+            case TextAlign::right:  return room;
+            case TextAlign::center: return room * 0.5f;
+            case TextAlign::end:    return rtl ? 0.0f : room;
+            case TextAlign::left:   return 0.0f;
+            default:                return rtl ? room : 0.0f;   // start, justify
         }
     }
 

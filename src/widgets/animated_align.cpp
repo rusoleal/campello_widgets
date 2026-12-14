@@ -1,6 +1,7 @@
 #include <campello_widgets/widgets/animated_align.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/tween.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/align.hpp>
 
 namespace systems::leal::campello_widgets
@@ -18,7 +19,7 @@ namespace systems::leal::campello_widgets
             listener_id_ = ctrl_->addListener([this]() {
                 setState([this]() {
                     const double t = curve_(ctrl_->normalizedValue());
-                    current_ = lerp<Alignment>(from_, to_, t);
+                    current_ = lerp(from_, to_, t, direction_);
                 });
             });
         }
@@ -46,7 +47,7 @@ namespace systems::leal::campello_widgets
                 listener_id_ = ctrl_->addListener([this]() {
                     setState([this]() {
                         const double t = curve_(ctrl_->normalizedValue());
-                        current_ = lerp<Alignment>(from_, to_, t);
+                        current_ = lerp(from_, to_, t, direction_);
                     });
                 });
             }
@@ -55,8 +56,9 @@ namespace systems::leal::campello_widgets
             ctrl_->forward(0.0);
         }
 
-        WidgetRef build(BuildContext&) override
+        WidgetRef build(BuildContext& context) override
         {
+            direction_ = Directionality::of(context);
             const auto& w = widget();
             auto a = std::make_shared<Align>();
             a->alignment    = current_;
@@ -67,6 +69,7 @@ namespace systems::leal::campello_widgets
         }
 
     private:
+        TextDirection direction_ = TextDirection::ltr;   ///< The direction at the last build: resolves a physical-to-directional animation.
         Alignment current_{};
         Alignment from_{};
         Alignment to_{};

@@ -110,6 +110,25 @@ namespace systems::leal::campello_widgets
         notifyListeners();
     }
 
+    int TextEditingController::previousBoundary(int pos) const noexcept
+    {
+        int i = std::clamp(pos, 0, static_cast<int>(text_.size()));
+        if (i == 0) return 0;
+        --i;
+        while (i > 0 && (static_cast<unsigned char>(text_[static_cast<size_t>(i)]) & 0xC0) == 0x80) --i;
+        return i;
+    }
+
+    int TextEditingController::nextBoundary(int pos) const noexcept
+    {
+        const int n = static_cast<int>(text_.size());
+        int i = std::clamp(pos, 0, n);
+        if (i == n) return n;
+        ++i;
+        while (i < n && (static_cast<unsigned char>(text_[static_cast<size_t>(i)]) & 0xC0) == 0x80) ++i;
+        return i;
+    }
+
     void TextEditingController::deleteBackward()
     {
         bool hasSel = hasSelection();
@@ -128,9 +147,11 @@ namespace systems::leal::campello_widgets
         }
         else
         {
-            text_.erase(static_cast<size_t>(selection_start_ - 1), 1);
-            --selection_start_;
-            --selection_end_;
+            // The whole character before the caret, not one byte of it.
+            const int from = previousBoundary(selection_start_);
+            text_.erase(static_cast<size_t>(from), static_cast<size_t>(selection_start_ - from));
+            selection_start_ = from;
+            selection_end_   = from;
         }
         notifyListeners();
     }
@@ -153,7 +174,8 @@ namespace systems::leal::campello_widgets
         }
         else
         {
-            text_.erase(static_cast<size_t>(selection_start_), 1);
+            text_.erase(static_cast<size_t>(selection_start_),
+                        static_cast<size_t>(nextBoundary(selection_start_) - selection_start_));
         }
         notifyListeners();
     }

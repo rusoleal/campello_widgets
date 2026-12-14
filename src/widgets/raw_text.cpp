@@ -8,12 +8,15 @@ namespace systems::leal::campello_widgets
     {
         auto ro = std::make_shared<RenderText>();
         ro->setTextSpan(span);
+        ro->setTextAlign(text_align);
         return ro;
     }
 
     void RawText::updateRenderObject(RenderObject& render_object) const
     {
-        static_cast<RenderText&>(render_object).setTextSpan(span);
+        auto& rt = static_cast<RenderText&>(render_object);
+        rt.setTextSpan(span);
+        rt.setTextAlign(text_align);
     }
 
 } // namespace systems::leal::campello_widgets

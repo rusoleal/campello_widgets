@@ -34,6 +34,10 @@ namespace systems::leal::campello_widgets
         std::optional<float>          bottom;
         std::optional<float>          width;
         std::optional<float>          height;
+        /// Directional edges, as `Positioned`'s: `start` is `left` under
+        /// left-to-right and `right` under right-to-left.
+        std::optional<float>          start;
+        std::optional<float>          end;
 
         double                        duration_ms = 300.0;
         std::function<double(double)> curve       = Curves::easeInOut;

@@ -151,7 +151,7 @@ namespace systems::leal::campello_widgets
                 const float scale = std::min(bw / tw, bh / th);
                 const float dw    = tw * scale;
                 const float dh    = th * scale;
-                const Offset pos  = alignment_.inscribe({dw, dh}, {bw, bh});
+                const Offset pos  = alignment_.resolve(text_direction_).inscribe({dw, dh}, {bw, bh});
                 dst = Rect::fromLTWH(offset.x + pos.x, offset.y + pos.y, dw, dh);
                 break;
             }
@@ -165,7 +165,7 @@ namespace systems::leal::campello_widgets
                 const float frac_x = bw / sw;
                 const float frac_y = bh / sh;
                 // Alignment determines which portion of the texture is visible
-                const float off_x  = (1.0f - frac_x) * (1.0f + alignment_.x) * 0.5f;
+                const float off_x  = (1.0f - frac_x) * (1.0f + alignment_.resolve(text_direction_).x) * 0.5f;
                 const float off_y  = (1.0f - frac_y) * (1.0f + alignment_.y) * 0.5f;
                 src = Rect::fromLTWH(off_x, off_y, frac_x, frac_y);
                 dst = Rect::fromOffsetAndSize(offset, size_);
@@ -175,7 +175,7 @@ namespace systems::leal::campello_widgets
             {
                 const float scale = bw / tw;
                 const float dh    = th * scale;
-                const Offset pos  = alignment_.inscribe({bw, dh}, {bw, bh});
+                const Offset pos  = alignment_.resolve(text_direction_).inscribe({bw, dh}, {bw, bh});
                 dst       = Rect::fromLTWH(offset.x + pos.x, offset.y + pos.y, bw, dh);
                 need_clip = (dh > bh);
                 break;
@@ -184,14 +184,14 @@ namespace systems::leal::campello_widgets
             {
                 const float scale = bh / th;
                 const float dw    = tw * scale;
-                const Offset pos  = alignment_.inscribe({dw, bh}, {bw, bh});
+                const Offset pos  = alignment_.resolve(text_direction_).inscribe({dw, bh}, {bw, bh});
                 dst       = Rect::fromLTWH(offset.x + pos.x, offset.y + pos.y, dw, bh);
                 need_clip = (dw > bw);
                 break;
             }
             case BoxFit::none:
             {
-                const Offset pos = alignment_.inscribe({tw, th}, {bw, bh});
+                const Offset pos = alignment_.resolve(text_direction_).inscribe({tw, th}, {bw, bh});
                 dst       = Rect::fromLTWH(offset.x + pos.x, offset.y + pos.y, tw, th);
                 need_clip = (tw > bw || th > bh);
                 break;
@@ -201,7 +201,7 @@ namespace systems::leal::campello_widgets
                 const float scale = std::min(1.0f, std::min(bw / tw, bh / th));
                 const float dw    = tw * scale;
                 const float dh    = th * scale;
-                const Offset pos  = alignment_.inscribe({dw, dh}, {bw, bh});
+                const Offset pos  = alignment_.resolve(text_direction_).inscribe({dw, dh}, {bw, bh});
                 dst = Rect::fromLTWH(offset.x + pos.x, offset.y + pos.y, dw, dh);
                 break;
             }

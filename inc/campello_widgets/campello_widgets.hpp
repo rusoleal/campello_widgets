@@ -18,6 +18,7 @@
 #include <campello_widgets/widgets/media_query.hpp>
 #include <campello_widgets/widgets/theme.hpp>
 #include <campello_widgets/widgets/localizations.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 
 // Design System
 #include <campello_widgets/ui/brightness.hpp>
@@ -72,6 +73,8 @@
 
 // Render primitives
 #include <campello_widgets/ui/text_style.hpp>
+#include <campello_widgets/ui/text_direction.hpp>
+#include <campello_widgets/ui/line_breaker.hpp>
 #include <campello_widgets/ui/font_registry.hpp>
 #include <campello_widgets/ui/text_span.hpp>
 #include <campello_widgets/ui/custom_painter.hpp>

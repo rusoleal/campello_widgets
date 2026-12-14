@@ -1,5 +1,7 @@
 #pragma once
 
+#include <campello_widgets/ui/text_direction.hpp>
+
 namespace systems::leal::campello_widgets
 {
 
@@ -14,6 +16,13 @@ namespace systems::leal::campello_widgets
         float top    = 0.0f;
         float right  = 0.0f;
         float bottom = 0.0f;
+        /**
+         * @brief When true, `left` is the start side and `right` the end side
+         *        (Flutter's `EdgeInsetsDirectional`): under right-to-left
+         *        they swap. Made by `directional()`; resolved by the render
+         *        objects that take insets (`Padding`, `Container`, ...).
+         */
+        bool  is_directional = false;
 
         // ------------------------------------------------------------------
         // Named constructors
@@ -47,6 +56,31 @@ namespace systems::leal::campello_widgets
             float right  = 0.0f,
             float bottom = 0.0f) noexcept
         {
+            return {left, top, right, bottom};
+        }
+
+        /**
+         * @brief Insets by start and end instead of left and right: `start`
+         *        is the left under left-to-right, the right under
+         *        right-to-left.
+         */
+        static constexpr EdgeInsets directional(
+            float start  = 0.0f,
+            float top    = 0.0f,
+            float end    = 0.0f,
+            float bottom = 0.0f) noexcept
+        {
+            return {start, top, end, bottom, true};
+        }
+
+        /**
+         * @brief The physical insets for `direction`: directional ones swap
+         *        sides under right-to-left; physical ones never change.
+         */
+        constexpr EdgeInsets resolve(TextDirection direction) const noexcept
+        {
+            if (!is_directional) return *this;
+            if (direction == TextDirection::rtl) return {right, top, left, bottom};
             return {left, top, right, bottom};
         }
 

@@ -15,6 +15,17 @@ namespace systems::leal::campello_widgets
 
     void LongPressGestureRecognizer::addPointer(const PointerEvent& down)
     {
+        // A detector without any long-press callback has no claim on the
+        // pointer: joining the arena would win it at the deadline and take
+        // a long press from a detector inside this one (as Flutter, which
+        // only makes the recognizers a detector has callbacks for).
+        if (!owner_.on_long_press && !owner_.on_long_press_start && !owner_.on_long_press_move_update &&
+            !owner_.on_long_press_end && !owner_.on_long_press_down && !owner_.on_long_press_cancel)
+        {
+            has_down_ = false;
+            arena_entry_.reset();
+            return;
+        }
         has_down_       = true;
         rejected_       = false;
         fired_          = false;

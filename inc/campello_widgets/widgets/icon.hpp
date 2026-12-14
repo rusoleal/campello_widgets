@@ -40,6 +40,10 @@ namespace systems::leal::campello_widgets
 
         /** @brief Tint color — see the class doc comment. */
         Color color = Color::black();
+        /// Mirror the icon under right-to-left (Flutter's
+        /// `matchTextDirection`): for icons that point along the text,
+        /// such as back arrows and chevrons.
+        bool match_text_direction = false;
 
         Icon() = default;
 

@@ -26,6 +26,8 @@ namespace systems::leal::campello_widgets
                     cur_bottom_ = optLerp(from_bottom_,  to_bottom_, t);
                     cur_width_  = optLerp(from_width_,  to_width_,  t);
                     cur_height_ = optLerp(from_height_, to_height_, t);
+                    cur_start_  = optLerp(from_start_,  to_start_,  t);
+                    cur_end_    = optLerp(from_end_,    to_end_,    t);
                 });
             });
         }
@@ -44,7 +46,8 @@ namespace systems::leal::campello_widgets
             const bool changed =
                 old_w.left != new_w.left || old_w.top    != new_w.top    ||
                 old_w.right != new_w.right || old_w.bottom != new_w.bottom ||
-                old_w.width != new_w.width || old_w.height != new_w.height;
+                old_w.width != new_w.width || old_w.height != new_w.height ||
+                old_w.start != new_w.start || old_w.end    != new_w.end;
 
             if (!changed) return;
 
@@ -55,6 +58,8 @@ namespace systems::leal::campello_widgets
             from_bottom_ = cur_bottom_;
             from_width_  = cur_width_;
             from_height_ = cur_height_;
+            from_start_  = cur_start_;
+            from_end_    = cur_end_;
 
             // New target
             to_left_   = new_w.left;
@@ -63,6 +68,8 @@ namespace systems::leal::campello_widgets
             to_bottom_ = new_w.bottom;
             to_width_  = new_w.width;
             to_height_ = new_w.height;
+            to_start_  = new_w.start;
+            to_end_    = new_w.end;
 
             if (old_w.duration_ms != new_w.duration_ms) {
                 if (ctrl_ && listener_id_ != 0)
@@ -77,6 +84,8 @@ namespace systems::leal::campello_widgets
                         cur_bottom_ = optLerp(from_bottom_, to_bottom_, t);
                         cur_width_  = optLerp(from_width_,  to_width_,  t);
                         cur_height_ = optLerp(from_height_, to_height_, t);
+                        cur_start_  = optLerp(from_start_,  to_start_,  t);
+                        cur_end_    = optLerp(from_end_,    to_end_,    t);
                     });
                 });
             }
@@ -94,6 +103,8 @@ namespace systems::leal::campello_widgets
             p->bottom = cur_bottom_;
             p->width  = cur_width_;
             p->height = cur_height_;
+            p->start  = cur_start_;
+            p->end    = cur_end_;
             p->child  = widget().child;
             return p;
         }
@@ -108,6 +119,8 @@ namespace systems::leal::campello_widgets
         // Target values
         std::optional<float> to_left_, to_top_, to_right_,
                              to_bottom_, to_width_, to_height_;
+        // Directional edges: current, start and target
+        std::optional<float> cur_start_, cur_end_, from_start_, from_end_, to_start_, to_end_;
 
         std::unique_ptr<AnimationController> ctrl_;
         uint64_t                             listener_id_ = 0;
@@ -121,6 +134,8 @@ namespace systems::leal::campello_widgets
             cur_bottom_ = to_bottom_ = from_bottom_ = w.bottom;
             cur_width_  = to_width_  = from_width_  = w.width;
             cur_height_ = to_height_ = from_height_ = w.height;
+            cur_start_  = to_start_  = from_start_  = w.start;
+            cur_end_    = to_end_    = from_end_    = w.end;
         }
 
         // Lerp two optional<float>; if both present interpolate, else take target at t==1

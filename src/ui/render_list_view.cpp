@@ -141,6 +141,7 @@ namespace systems::leal::campello_widgets
 
         const float scroll       = scrollOffset();
         const float cross_extent = is_v ? size_.width : size_.height;
+        const bool  rtl          = !is_v && text_direction_ == TextDirection::rtl;
 
         for (auto& [idx, entry] : item_boxes_)
         {
@@ -152,9 +153,10 @@ namespace systems::leal::campello_widgets
                 : BoxConstraints::tight(item_extent, cross_extent);
 
             entry.box->layout(child_cc);
+            // Right to left: a horizontal list starts at the right edge.
             entry.offset = is_v
                 ? Offset{0.0f, item_pos}
-                : Offset{item_pos, 0.0f};
+                : Offset{rtl ? size_.width - item_pos - item_extent : item_pos, 0.0f};
         }
 
         (void)scroll;
@@ -175,7 +177,7 @@ namespace systems::leal::campello_widgets
         auto& canvas = context.canvas();
         canvas.save();
         canvas.clipRect(Rect::fromLTWH(offset.x, offset.y, size_.width, size_.height));
-        canvas.translate(is_v ? 0.0f : -scroll, is_v ? -scroll : 0.0f);
+        canvas.translate(is_v ? 0.0f : -scroll * horizontalSign(), is_v ? -scroll : 0.0f);
 
         for (const auto& [idx, entry] : item_boxes_)
         {
@@ -210,7 +212,7 @@ namespace systems::leal::campello_widgets
         const bool   is_v     = (scroll_axis == Axis::vertical);
         const Offset adjusted = is_v
             ? Offset{position.x, position.y + scroll}
-            : Offset{position.x + scroll, position.y};
+            : Offset{position.x + scroll * horizontalSign(), position.y};
 
         std::vector<const ChildEntry*> entries;
         entries.reserve(item_boxes_.size());
@@ -367,7 +369,7 @@ namespace systems::leal::campello_widgets
             velocity_tracker_.reset();
             velocity_tracker_.addPosition(
                 event.timestamp_ms,
-                scroll_axis == Axis::vertical ? event.position.y : event.position.x);
+                scroll_axis == Axis::vertical ? event.position.y : event.position.x * horizontalSign());
             arena_entry_.reset();
             if (auto* d = pointerDispatcher())
                 arena_entry_.emplace(d->arena().add(event.pointer_id, this));
@@ -419,12 +421,12 @@ namespace systems::leal::campello_widgets
             last_pointer_timestamp_ms_ = event.timestamp_ms;
             if (panning_)
             {
-                const float delta = is_v ? dy : dx;
+                const float delta = is_v ? dy : dx * horizontalSign();
                 if (external_delta_redirect) external_delta_redirect(-delta);
                 else                          applyScrollDelta(-delta);
                 velocity_tracker_.addPosition(
                     event.timestamp_ms,
-                    is_v ? event.position.y : event.position.x);
+                    is_v ? event.position.y : event.position.x * horizontalSign());
             }
 
             pan_last_pos_ = event.position;
@@ -478,7 +480,7 @@ namespace systems::leal::campello_widgets
             // the resolver's fallback tier ensures the event still applies
             // instead of silently dropping on trackpad noise.
             const bool  is_v   = (scroll_axis == Axis::vertical);
-            const float delta       = is_v ? event.scroll_delta_y : event.scroll_delta_x;
+            const float delta       = is_v ? event.scroll_delta_y : event.scroll_delta_x * horizontalSign();
             const float cross_delta = is_v ? event.scroll_delta_x : event.scroll_delta_y;
             const bool  dominant    = std::abs(delta) >= std::abs(cross_delta);
             last_pointer_timestamp_ms_ = event.timestamp_ms;

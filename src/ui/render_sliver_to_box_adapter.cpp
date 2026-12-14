@@ -48,7 +48,7 @@ namespace systems::leal::campello_widgets
 
     void RenderSliverToBoxAdapter::performPaint(PaintContext& context, const Offset& offset)
     {
-        if (child_) child_->paint(context, offset);
+        if (child_) child_->paint(context, childPaintOffset(offset, {}, child_->size().width));
     }
 
 } // namespace systems::leal::campello_widgets

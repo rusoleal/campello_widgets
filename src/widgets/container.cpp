@@ -102,10 +102,14 @@ namespace systems::leal::campello_widgets
         if (decoration && decoration->border)
         {
             const float bw = decoration->border->width;
-            effective_padding = padding
-                ? EdgeInsets::only(padding->left + bw, padding->top + bw,
-                                    padding->right + bw, padding->bottom + bw)
-                : EdgeInsets::all(bw);
+            if (padding)
+            {
+                EdgeInsets p = *padding;   // keeps a directional padding directional
+                p.left += bw; p.top += bw; p.right += bw; p.bottom += bw;
+                effective_padding = p;
+            }
+            else
+                effective_padding = EdgeInsets::all(bw);
         }
         if (effective_padding)
         {

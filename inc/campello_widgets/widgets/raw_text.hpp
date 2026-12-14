@@ -24,6 +24,7 @@ namespace systems::leal::campello_widgets
     {
     public:
         TextSpan span;
+        TextAlign text_align = TextAlign::start;
 
         static std::shared_ptr<RawText> create(std::string text,
                                                TextStyle   style = {})

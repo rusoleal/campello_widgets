@@ -1,6 +1,7 @@
 #include <campello_widgets/widgets/animated_padding.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/tween.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/padding.hpp>
 
 namespace systems::leal::campello_widgets
@@ -24,12 +25,7 @@ namespace systems::leal::campello_widgets
                 setState([this]()
                 {
                     const double t = curve_(ctrl_->normalizedValue());
-                    current_padding_ = EdgeInsets{
-                        lerp<float>(from_padding_.left,   to_padding_.left,   t),
-                        lerp<float>(from_padding_.top,    to_padding_.top,    t),
-                        lerp<float>(from_padding_.right,  to_padding_.right,  t),
-                        lerp<float>(from_padding_.bottom, to_padding_.bottom, t),
-                    };
+                    current_padding_ = lerp(from_padding_, to_padding_, t, direction_);
                 });
             });
         }
@@ -59,12 +55,7 @@ namespace systems::leal::campello_widgets
                     setState([this]()
                     {
                         const double t = curve_(ctrl_->normalizedValue());
-                        current_padding_ = EdgeInsets{
-                            lerp<float>(from_padding_.left,   to_padding_.left,   t),
-                            lerp<float>(from_padding_.top,    to_padding_.top,    t),
-                            lerp<float>(from_padding_.right,  to_padding_.right,  t),
-                            lerp<float>(from_padding_.bottom, to_padding_.bottom, t),
-                        };
+                        current_padding_ = lerp(from_padding_, to_padding_, t, direction_);
                     });
                 });
             }
@@ -73,8 +64,9 @@ namespace systems::leal::campello_widgets
             ctrl_->forward(0.0);
         }
 
-        WidgetRef build(BuildContext&) override
+        WidgetRef build(BuildContext& context) override
         {
+            direction_ = Directionality::of(context);
             auto w = std::make_shared<Padding>();
             w->padding = current_padding_;
             w->child   = widget().child;
@@ -82,6 +74,7 @@ namespace systems::leal::campello_widgets
         }
 
     private:
+        TextDirection direction_ = TextDirection::ltr;   ///< The direction at the last build: resolves a physical-to-directional animation.
         EdgeInsets current_padding_;
         EdgeInsets from_padding_, to_padding_;
 

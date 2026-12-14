@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-14
+
+Right to left: every widget mirrors for Arabic, Persian, Urdu, Hebrew and the other right-to-left languages.
+
+### Added
+- **`Directionality`** (an inherited widget) gives the text direction below it; `Directionality::of(context)` reads it. Without one the nearest `Localizations` locale decides, as Flutter's `WidgetsApp` does, else left to right. `textDirectionOf(Locale)` says which: right to left for ar, fa, ur, he, yi, ps, sd, ug, dv, ckb and the Arabic, Hebrew, Syriac, Thaana, N'Ko and Adlam scripts. `TextDirection` moved to its own header, `ui/text_direction.hpp` (`text_style.hpp` still includes it).
+- **Every render object knows the direction**: `RenderObject::textDirection()`, set on each build from the nearest `Directionality`; a change relays it out (`textDirectionChanged()`). `horizontalSign()` is -1 right to left.
+- **Directional values.** `EdgeInsets::directional(start, top, end, bottom)` and `Alignment::topStart()`, `centerStart()`, `bottomStart()`, `topEnd()`, `centerEnd()` and `bottomEnd()`, with `resolve(direction)`. `Padding`, `Align`, `Container`, `FractionallySizedBox`, `FittedBox`, `Image`, `Transform`, `AnimatedSize` and the animated padding, align and container widgets resolve them (`lerp` keeps the kind; a mixed pair resolves first). `Positioned::directional()` and `Positioned`'s `start` / `end`, also in `AnimatedPositioned`.
+- **Mirrored layouts**: `Row` and `Flex` run from the right and `CrossAxisAlignment::start` is the right; `Wrap` fills runs from the right; `Stack`'s default alignment is now `topStart`; `GridView` fills rows from the right; horizontal `ListView`, `PageView`, `SingleChildScrollView`, `CustomScrollView` (the slivers) and `TableView` start at the right and scroll the other way (drags, flings and the wheel too); `TreeView` indents from the right.
+- **Mirrored controls**: `Slider` grows to the left, `Switch` is on at the left, `LinearProgressIndicator` fills from the right, `Scrollbar` sits at the left, route pages slide in from the left, submenus and dropdowns open to the left with their start edges lined up, the menu bar's submenu arrow points left, the dialog's actions go to the left and the Cupertino disclosure glyph turns. The design systems (campello_ui, Material, Cupertino, Fluent and the null one) use directional insets and badge positions. `ReadingOrderTraversalPolicy` takes a direction. `Icon::match_text_direction` mirrors an icon.
+- **Right-to-left text.** `Text`, `RawText` and `RenderText` take `text_align` (default `TextAlign::start`, the right in right to left) and lay right-to-left text out with a right-to-left base direction. `Paragraph` orders its style runs right to left (left-to-right islands kept in order), places the ellipsis at the left and gives boxes and hit positions for it. `TextField` draws, places the caret, selects and hit-tests mirrored, and the arrow keys move visually.
+- **Line breaking** (`ui/line_breaker.hpp`, `breakLines()`), used by `RenderText`: breaks at spaces and between Chinese and Japanese characters (closing marks never start a line, opening ones never end one), honours newlines, and cuts a word longer than the line only between grapheme clusters (never before a combining mark or after a virama, joiner or Thai leading vowel).
+- **`Tooltip::show_on_long_press`** (default true): false shows the tip on hover only, leaving a long press to the child.
+
+### Fixed
+- **`TextEditingController::deleteBackward()` / `deleteForward()`** removed one byte, cutting a non-ASCII character in half; they remove a whole character now. New `previousBoundary()` / `nextBoundary()`. The text field's arrows step by character too.
+- **A `GestureDetector` without long-press callbacks took a long press from a detector inside it**: its long-press recognizer joined the arena and won at the deadline. It stays out now, as Flutter's does. (A `Tooltip` around a long-pressable child was the visible case.)
+- **A `Container` with a border dropped a directional padding's kind**.
+
+### Changed
+- `Stack::alignment` and `RenderStack::alignment` default to `Alignment::topStart()` (was `topLeft()`; the same left to right).
+
 ## [0.44.1] - 2026-12-14
 
 ### Changed

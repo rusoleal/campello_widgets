@@ -119,7 +119,8 @@ namespace systems::leal::campello_widgets
             std::size_t start = 0, end = 0;  ///< bytes (the ellipsis: empty, at the line end)
             std::size_t style = 0;           ///< index in styles_
             bool        ellipsis = false;
-            float       x = 0.0f;            ///< from the paragraph's left
+            bool        rtl = false;         ///< laid right to left (positions in it count from its right)
+            float       x = 0.0f;            ///< from the paragraph's left (where it's drawn: visual order)
             float       width = 0.0f;
             TextMetrics metrics;
         };
@@ -137,6 +138,13 @@ namespace systems::leal::campello_widgets
         TextMetrics measure(std::size_t start, std::size_t end) const;   // one style
         float       widthOf(std::size_t start, std::size_t end) const;   // any styles
         float       lineHeightFactor(const TextStyle& style) const;
+        /// Right to left: places the runs from the right, keeping
+        /// left-to-right stretches in their order (bidi at run level).
+        void        orderRunsRightToLeft(Line& line) const;
+        /// Where position `i` of `run` is, from the paragraph's left.
+        float       xOf(const Run& run, std::size_t i) const;
+        /// The text as drawn: led by a direction mark under right to left.
+        std::string drawnText(const Run& run, std::string text) const;
         Line        makeLine(std::size_t start, std::size_t end, bool hard_break, bool last_of_paragraph,
                              float width) const;
         void        addEllipsis(Line& line, float width) const;

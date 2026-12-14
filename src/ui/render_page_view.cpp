@@ -147,7 +147,8 @@ namespace systems::leal::campello_widgets
             auto& entry = children_[i];
             if (!entry.box) continue;
 
-            const float page_pos = static_cast<float>(i) * (is_h ? vw : vh) - scroll;
+            float page_pos = static_cast<float>(i) * (is_h ? vw : vh) - scroll;
+            if (is_h && text_direction_ == TextDirection::rtl) page_pos = -page_pos;   // page 0 on the right, the next to its left
 
             // Only paint pages that are at least partially visible
             if (is_h) {
@@ -194,7 +195,8 @@ namespace systems::leal::campello_widgets
             auto& entry = children_[i];
             if (!entry.box) continue;
 
-            const float page_pos = static_cast<float>(i) * (is_h ? vw : vh) - scroll;
+            float page_pos = static_cast<float>(i) * (is_h ? vw : vh) - scroll;
+            if (is_h && text_direction_ == TextDirection::rtl) page_pos = -page_pos;
             const Offset adjusted = is_h
                 ? Offset{position.x - page_pos, position.y}
                 : Offset{position.x, position.y - page_pos};
@@ -337,7 +339,7 @@ namespace systems::leal::campello_widgets
             }
 
             if (panning_) {
-                const float delta = is_h ? dx : dy;
+                const float delta = is_h ? dx * horizontalSign() : dy;
                 applyPageDelta(-delta);
 
                 const auto  now = std::chrono::steady_clock::now();

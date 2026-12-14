@@ -16,6 +16,7 @@
 #include <campello_widgets/widgets/container.hpp>
 #include <campello_widgets/widgets/decorated_box.hpp>
 #include <campello_widgets/widgets/dialog.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/divider.hpp>
 #include <campello_widgets/widgets/dropdown_button.hpp>
 #include <campello_widgets/widgets/expanded.hpp>
@@ -63,6 +64,19 @@ namespace systems::leal::campello_widgets
 
     namespace
     {
+        // A disclosure glyph that points the reading direction's way: ">"
+        // left to right, "<" right to left.
+        class DisclosureGlyph : public StatelessWidget
+        {
+        public:
+            TextStyle style;
+            explicit DisclosureGlyph(TextStyle s) : style(std::move(s)) {}
+            WidgetRef build(BuildContext& context) const override
+            {
+                return std::make_shared<Text>(Directionality::of(context) == TextDirection::rtl ? "<" : ">", style);
+            }
+        };
+
         // iOS defines 11 standard Dynamic Type styles; our TypographyScale
         // has 15 slots (5 tiers x 3 sizes, shaped after MD3). Mapped in
         // descending size order, reusing the nearest iOS style per slot —
@@ -725,7 +739,7 @@ namespace systems::leal::campello_widgets
         line->color  = c.outline_variant;
 
         auto indented = std::make_shared<Padding>();
-        indented->padding = EdgeInsets::only(cfg.indent, 0.0f, cfg.end_indent, 0.0f);
+        indented->padding = EdgeInsets::directional(cfg.indent, 0.0f, cfg.end_indent, 0.0f);
         indented->child   = line;
 
         auto box = std::make_shared<SizedBox>();
@@ -954,7 +968,7 @@ namespace systems::leal::campello_widgets
             auto centered = std::make_shared<Align>(Alignment::center(), cfg.title);
             centered->height_factor = 1.0f;
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(16.0f, 20.0f, 16.0f, 4.0f);
+            padded->padding = EdgeInsets::directional(16.0f, 20.0f, 16.0f, 4.0f);
             padded->child   = centered;
             children.push_back(padded);
         }
@@ -962,7 +976,7 @@ namespace systems::leal::campello_widgets
             auto centered = std::make_shared<Align>(Alignment::center(), cfg.content);
             centered->height_factor = 1.0f;
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(16.0f, 4.0f, 16.0f, 16.0f);
+            padded->padding = EdgeInsets::directional(16.0f, 4.0f, 16.0f, 16.0f);
             padded->child   = centered;
             children.push_back(padded);
         }
@@ -1741,7 +1755,7 @@ namespace systems::leal::campello_widgets
         ring->child = ring_padding;
 
         auto positioned = std::make_shared<Positioned>();
-        positioned->right = -4.0f;
+        positioned->end = -4.0f;
         positioned->top   = -4.0f;
         positioned->child = ring;
 
@@ -2270,8 +2284,13 @@ namespace systems::leal::campello_widgets
         header_children.push_back(std::make_shared<Expanded>(WidgetRef(title_section)));
         // iOS disclosure indicator rotates 90deg when expanded; approximated
         // with a glyph swap (no rotation transform wired through this config).
-        header_children.push_back(std::make_shared<Text>(cfg.expanded ? "v" : ">",
-            TextStyle{}.withFontSize(13.0f).withColor(c.on_surface_variant)));
+        {
+            const auto glyph_style = TextStyle{}.withFontSize(13.0f).withColor(c.on_surface_variant);
+            if (cfg.expanded)
+                header_children.push_back(std::make_shared<Text>("v", glyph_style));
+            else
+                header_children.push_back(std::make_shared<DisclosureGlyph>(glyph_style));
+        }
 
         auto header_row = std::make_shared<Row>();
         header_row->cross_axis_alignment = CrossAxisAlignment::center;
@@ -2524,7 +2543,7 @@ namespace systems::leal::campello_widgets
             // the split view's own divider, only inset from the true
             // screen edge.
             auto margin = std::make_shared<Padding>();
-            margin->padding = EdgeInsets::only(10.0f, 0.0f, 0.0f, 0.0f);
+            margin->padding = EdgeInsets::directional(10.0f, 0.0f, 0.0f, 0.0f);
             margin->child   = bf;
             return margin;
         }

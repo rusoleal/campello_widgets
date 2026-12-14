@@ -138,7 +138,7 @@ namespace systems::leal::campello_widgets
             WidgetRef actions_row;
             if (actions.size() == 1) {
                 actions_row = Align::create(
-                    Alignment::centerRight(),
+                    Alignment::centerEnd(),
                     Padding::create(EdgeInsets::only(8, 0, 8, 8), actions[0]));
             } else {
                 auto row = std::make_shared<Row>();

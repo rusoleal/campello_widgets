@@ -87,7 +87,7 @@ namespace systems::leal::campello_widgets
             Rect::fromLTWH(offset.x, offset.y, size_.width, size_.height));
 
         // Position child using alignment within the animated bounds.
-        const Offset child_off = alignment_.inscribe(child_->size(), size_);
+        const Offset child_off = alignment_.resolve(text_direction_).inscribe(child_->size(), size_);
         paintChild(ctx, {offset.x + child_off.x, offset.y + child_off.y});
     }
 
@@ -95,7 +95,7 @@ namespace systems::leal::campello_widgets
         HitTestResult& result, const Offset& position)
     {
         if (!child_) return false;
-        const Offset child_off = alignment_.inscribe(child_->size(), size_);
+        const Offset child_off = alignment_.resolve(text_direction_).inscribe(child_->size(), size_);
         return child_->hitTest(result, {
             position.x - child_off.x,
             position.y - child_off.y

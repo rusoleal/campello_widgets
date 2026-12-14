@@ -1,5 +1,7 @@
 #pragma once
 
+#include <campello_widgets/ui/text_direction.hpp>
+
 #include <algorithm>
 #include <vector>
 #include <campello_widgets/ui/focus_node.hpp>
@@ -45,7 +47,8 @@ namespace systems::leal::campello_widgets
 
     /**
      * @brief Approximate visual reading order: top-to-bottom, then
-     * left-to-right within a row, using each node's last-painted
+     * from the start of a row to its end (the right first under
+     * right-to-left: set `text_direction`), using each node's last-painted
      * bounds() (see FocusNode::bounds()'s doc comment). Mirrors Flutter's
      * real default (ReadingOrderTraversalPolicy) -- available as an
      * explicit opt-in per scope (`scope_node->traversal_policy =
@@ -55,14 +58,21 @@ namespace systems::leal::campello_widgets
     class ReadingOrderTraversalPolicy : public FocusTraversalPolicy
     {
     public:
+        /// Right to left: within a row, from the right.
+        TextDirection text_direction = TextDirection::ltr;
+
+        ReadingOrderTraversalPolicy() = default;
+        explicit ReadingOrderTraversalPolicy(TextDirection d) : text_direction(d) {}
+
         std::vector<FocusNode*> order(const std::vector<FocusNode*>& candidates) const override
         {
             std::vector<FocusNode*> sorted = candidates;
-            std::stable_sort(sorted.begin(), sorted.end(), [](FocusNode* a, FocusNode* b) {
+            const bool rtl = text_direction == TextDirection::rtl;
+            std::stable_sort(sorted.begin(), sorted.end(), [rtl](FocusNode* a, FocusNode* b) {
                 const Rect ra = a->bounds();
                 const Rect rb = b->bounds();
                 if (ra.y != rb.y) return ra.y < rb.y;
-                return ra.x < rb.x;
+                return rtl ? ra.x + ra.width > rb.x + rb.width : ra.x < rb.x;
             });
             return sorted;
         }

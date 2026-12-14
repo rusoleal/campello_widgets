@@ -402,7 +402,7 @@ namespace systems::leal::campello_widgets
         line->color  = c.outline;
 
         auto indented = std::make_shared<Padding>();
-        indented->padding = EdgeInsets::only(cfg.indent, 0.0f, cfg.end_indent, 0.0f);
+        indented->padding = EdgeInsets::directional(cfg.indent, 0.0f, cfg.end_indent, 0.0f);
         indented->child   = line;
 
         auto box = std::make_shared<SizedBox>();
@@ -493,13 +493,13 @@ namespace systems::leal::campello_widgets
 
         if (cfg.title) {
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(24.0f, 20.0f, 24.0f, 0.0f);
+            padded->padding = EdgeInsets::directional(24.0f, 20.0f, 24.0f, 0.0f);
             padded->child   = cfg.title;
             children.push_back(padded);
         }
         if (cfg.content) {
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(24.0f, 16.0f, 24.0f, 0.0f);
+            padded->padding = EdgeInsets::directional(24.0f, 16.0f, 24.0f, 0.0f);
             padded->child   = cfg.content;
             children.push_back(padded);
         }
@@ -509,7 +509,7 @@ namespace systems::leal::campello_widgets
             row->main_axis_alignment = MainAxisAlignment::end;
             row->children = cfg.actions;
             auto action_pad = std::make_shared<Padding>();
-            action_pad->padding = EdgeInsets::only(16.0f, 0.0f, 16.0f, 16.0f);
+            action_pad->padding = EdgeInsets::directional(16.0f, 0.0f, 16.0f, 16.0f);
             action_pad->child   = row;
             children.push_back(action_pad);
         } else {
@@ -872,7 +872,7 @@ namespace systems::leal::campello_widgets
         sized_badge->child = decorated;
 
         auto positioned = std::make_shared<Positioned>();
-        positioned->right = -4.0f;
+        positioned->end = -4.0f;
         positioned->top   = -4.0f;
         positioned->child = sized_badge;
 

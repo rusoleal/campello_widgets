@@ -69,6 +69,7 @@ namespace systems::leal::campello_widgets
     {
         ParagraphStyle style;
         style.text_align = text_align_;
+        style.text_direction = text_direction_;
         if (max_lines_ > 0) style.max_lines = max_lines_;
         style.ellipsis = ellipsis_;
         style.default_style = default_style_;

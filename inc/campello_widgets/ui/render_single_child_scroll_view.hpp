@@ -102,6 +102,14 @@ namespace systems::leal::campello_widgets
         void rejectGesture(int32_t pointer_id) override;
 
     private:
+        /// Right to left, horizontal: the child's right edge starts at the
+        /// viewport's right (scroll 0 shows the content's start, its right).
+        float rtlLead() const noexcept
+        {
+            if (scroll_axis == Axis::vertical || text_direction_ != TextDirection::rtl || !child_) return 0.0f;
+            return size_.width - child_->size().width;
+        }
+
         void onPointerEvent(const PointerEvent& event);
         void onTick(uint64_t now_ms);
 

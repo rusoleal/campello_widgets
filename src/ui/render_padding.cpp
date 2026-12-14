@@ -5,6 +5,7 @@ namespace systems::leal::campello_widgets
 
     void RenderPadding::performLayout()
     {
+        const EdgeInsets padding = this->padding.resolve(text_direction_);
         if (child_)
         {
             const BoxConstraints child_constraints = constraints_.deflate(padding);

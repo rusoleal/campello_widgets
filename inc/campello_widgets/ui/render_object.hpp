@@ -1,5 +1,7 @@
 #pragma once
 
+#include <campello_widgets/ui/text_direction.hpp>
+
 #include <campello_widgets/ui/box_constraints.hpp>
 #include <campello_widgets/ui/size.hpp>
 #include <campello_widgets/ui/offset.hpp>
@@ -145,6 +147,31 @@ namespace systems::leal::campello_widgets
          * always requires a subsequent repaint.
          */
         void markNeedsLayout() noexcept;
+
+        /**
+         * @brief The text direction of the nearest `Directionality` above
+         *        this object's widget (left to right without one). Rows,
+         *        stacks, text and the rest read it to know where "start" is.
+         */
+        TextDirection textDirection() const noexcept { return text_direction_; }
+
+        /**
+         * @brief +1 under left-to-right, -1 under right-to-left: the sign of
+         *        "towards the end" along x. Horizontal scrollables multiply
+         *        drag, fling and wheel deltas by it.
+         */
+        float horizontalSign() const noexcept { return text_direction_ == TextDirection::rtl ? -1.0f : 1.0f; }
+
+        /**
+         * @brief Set by the object's element on every build. A change calls
+         *        textDirectionChanged().
+         */
+        void setTextDirection(TextDirection d) noexcept
+        {
+            if (d == text_direction_) return;
+            text_direction_ = d;
+            textDirectionChanged();
+        }
 
         /**
          * @brief Marks this object as needing a paint pass.
@@ -396,6 +423,14 @@ namespace systems::leal::campello_widgets
         }
 
     protected:
+        /**
+         * @brief The direction changed: relays the object out by default
+         *        (direction-free objects lose nothing but one layout when an
+         *        app switches language).
+         */
+        virtual void textDirectionChanged() { markNeedsLayout(); }
+
+        TextDirection   text_direction_ = TextDirection::ltr;
         BoxConstraints  constraints_;
         Size            size_;
         bool            needs_layout_          = true;
