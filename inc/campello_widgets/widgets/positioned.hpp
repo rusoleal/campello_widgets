@@ -26,6 +26,11 @@ namespace systems::leal::campello_widgets
         std::optional<float> bottom;
         std::optional<float> width;
         std::optional<float> height;
+        /// Directional edges (Flutter's `PositionedDirectional`): `start` is
+        /// `left` under left-to-right and `right` under right-to-left, `end`
+        /// the other side. Don't mix them with `left`/`right`.
+        std::optional<float> start;
+        std::optional<float> end;
         WidgetRef             child;
 
         Positioned() = default;
@@ -53,9 +58,14 @@ namespace systems::leal::campello_widgets
 
         void debugValidate() const override
         {
-            const bool has_horizontal = left.has_value() || right.has_value() || width.has_value();
+            const bool has_horizontal = left.has_value() || right.has_value() || width.has_value() ||
+                                        start.has_value() || end.has_value();
             const bool has_vertical   = top.has_value() || bottom.has_value() || height.has_value();
-            CW_ASSERT_MSG(has_horizontal, "Positioned requires at least one horizontal constraint (left, right, or width)");
+            CW_ASSERT_MSG(has_horizontal, "Positioned requires at least one horizontal constraint (left, right, start, end, or width)");
+            CW_ASSERT_MSG(!(left.has_value() || right.has_value()) || !(start.has_value() || end.has_value()),
+                "Positioned mixes physical (left/right) and directional (start/end) edges");
+            CW_ASSERT_MSG(!start.has_value() || !end.has_value() || !width.has_value(),
+                "Positioned over-constrained horizontally: cannot specify start, end, and width simultaneously");
             CW_ASSERT_MSG(has_vertical, "Positioned requires at least one vertical constraint (top, bottom, or height)");
             (void)has_horizontal;
             (void)has_vertical;
@@ -63,6 +73,29 @@ namespace systems::leal::campello_widgets
                 "Positioned over-constrained horizontally: cannot specify left, right, and width simultaneously");
             CW_ASSERT_MSG(!top.has_value() || !bottom.has_value() || !height.has_value(),
                 "Positioned over-constrained vertically: cannot specify top, bottom, and height simultaneously");
+        }
+
+        /**
+         * @brief A Positioned by start and end instead of left and right
+         *        (Flutter's `PositionedDirectional`).
+         */
+        static std::shared_ptr<Positioned> directional(std::optional<float> start,
+                                                       std::optional<float> top,
+                                                       std::optional<float> end,
+                                                       std::optional<float> bottom,
+                                                       std::optional<float> width,
+                                                       std::optional<float> height,
+                                                       WidgetRef            child)
+        {
+            auto p    = std::make_shared<Positioned>();
+            p->start  = start;
+            p->top    = top;
+            p->end    = end;
+            p->bottom = bottom;
+            p->width  = width;
+            p->height = height;
+            p->child  = std::move(child);
+            return p;
         }
 
         /**

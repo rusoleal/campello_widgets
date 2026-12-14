@@ -2069,7 +2069,13 @@ and Android.**
       `renderToImage()`.
 
 - Accessibility (semantic tree, screen reader support)
-- Internationalisation (text direction, locale)
+- [~] Internationalisation: `Locale` / `Localizations` (v0.40), text direction and
+      full right-to-left mirroring (`Directionality`, v0.45.0). Left: a real
+      bidi algorithm (UAX #9) for mixed-direction lines in `RenderText` and
+      the text field (they set the base direction with a mark and let the
+      platform shape; `Paragraph` orders its style runs), and UAX #14 line
+      breaking (v0.45.0 breaks at spaces, between CJK characters and at
+      cluster-safe points).
 - [x] Rich text / inline spans
 - [x] Dialog / overlay / modal system
 - [x] Drag-and-drop (`Draggable` + `DragTarget`)

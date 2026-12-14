@@ -215,6 +215,7 @@ namespace systems::leal::campello_widgets
         if (children_.empty()) return;
 
         const bool is_v = (axis == Axis::vertical);
+        const bool rtl  = !is_v && text_direction_ == TextDirection::rtl;
 
         auto& canvas = context.canvas();
         canvas.save();
@@ -224,9 +225,12 @@ namespace systems::leal::campello_widgets
         {
             if (!c.sliver || !c.sliver->geometry().visible || c.is_pinned_obstruction) continue;
 
+            // Right to left, horizontal: the sliver's start is its right
+            // edge, measured from the viewport's right (see
+            // RenderSliver::childPaintOffset()).
             const Offset child_offset = is_v
                 ? Offset{0.0f, c.layout_offset}
-                : Offset{c.layout_offset, 0.0f};
+                : Offset{rtl ? size_.width - c.layout_offset : c.layout_offset, 0.0f};
 
             if (c.clip_floor > 0.0f)
             {
@@ -234,7 +238,7 @@ namespace systems::leal::campello_widgets
                 canvas.clipRect(is_v
                     ? Rect::fromLTWH(offset.x, offset.y + c.clip_floor,
                                       size_.width, std::max(0.0f, size_.height - c.clip_floor))
-                    : Rect::fromLTWH(offset.x + c.clip_floor, offset.y,
+                    : Rect::fromLTWH(rtl ? offset.x : offset.x + c.clip_floor, offset.y,
                                       std::max(0.0f, size_.width - c.clip_floor), size_.height));
                 c.sliver->paint(context, offset + child_offset);
                 canvas.restore();
@@ -249,9 +253,12 @@ namespace systems::leal::campello_widgets
         {
             if (!c.sliver || !c.sliver->geometry().visible || !c.is_pinned_obstruction) continue;
 
+            // Right to left, horizontal: the sliver's start is its right
+            // edge, measured from the viewport's right (see
+            // RenderSliver::childPaintOffset()).
             const Offset child_offset = is_v
                 ? Offset{0.0f, c.layout_offset}
-                : Offset{c.layout_offset, 0.0f};
+                : Offset{rtl ? size_.width - c.layout_offset : c.layout_offset, 0.0f};
 
             c.sliver->paint(context, offset + child_offset);
         }
@@ -329,7 +336,7 @@ namespace systems::leal::campello_widgets
             velocity_tracker_.reset();
             velocity_tracker_.addPosition(
                 event.timestamp_ms,
-                axis == Axis::vertical ? event.position.y : event.position.x);
+                axis == Axis::vertical ? event.position.y : event.position.x * horizontalSign());
             arena_entry_.reset();
             if (auto* d = pointerDispatcher())
                 arena_entry_.emplace(d->arena().add(event.pointer_id, this));
@@ -363,12 +370,12 @@ namespace systems::leal::campello_widgets
             last_pointer_timestamp_ms_ = event.timestamp_ms;
             if (panning_)
             {
-                const float delta = is_v ? dy : dx;
+                const float delta = is_v ? dy : dx * horizontalSign();
                 if (external_delta_redirect) external_delta_redirect(-delta);
                 else                          applyScrollDelta(-delta);
                 velocity_tracker_.addPosition(
                     event.timestamp_ms,
-                    is_v ? event.position.y : event.position.x);
+                    is_v ? event.position.y : event.position.x * horizontalSign());
             }
 
             pan_last_pos_ = event.position;
@@ -402,7 +409,7 @@ namespace systems::leal::campello_widgets
         case PointerEventKind::scroll:
         {
             const bool  is_v         = (axis == Axis::vertical);
-            const float delta       = is_v ? event.scroll_delta_y : event.scroll_delta_x;
+            const float delta       = is_v ? event.scroll_delta_y : event.scroll_delta_x * horizontalSign();
             const float cross_delta = is_v ? event.scroll_delta_x : event.scroll_delta_y;
             const bool  dominant    = std::abs(delta) >= std::abs(cross_delta);
             last_pointer_timestamp_ms_ = event.timestamp_ms;

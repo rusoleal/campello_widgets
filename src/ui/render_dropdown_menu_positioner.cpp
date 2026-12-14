@@ -26,8 +26,19 @@ namespace systems::leal::campello_widgets
         const Size menu_size = child_->size();
 
         if (beside) {
-            float bx = anchor_pos.x + anchor_size.width;
-            if (bx + menu_size.width > size_.width) bx = anchor_pos.x - menu_size.width;
+            // Beside the anchor on its end side (the right, the left under
+            // right-to-left), else on the other side.
+            float bx;
+            if (text_direction_ == TextDirection::rtl)
+            {
+                bx = anchor_pos.x - menu_size.width;
+                if (bx < 0.0f) bx = anchor_pos.x + anchor_size.width;
+            }
+            else
+            {
+                bx = anchor_pos.x + anchor_size.width;
+                if (bx + menu_size.width > size_.width) bx = anchor_pos.x - menu_size.width;
+            }
             bx = std::clamp(bx, 0.0f, std::max(0.0f, size_.width - menu_size.width));
             const float by = std::clamp(anchor_pos.y - beside_inset, 0.0f,
                                         std::max(0.0f, size_.height - menu_size.height));
@@ -37,7 +48,8 @@ namespace systems::leal::campello_widgets
 
         const float left = center_horizontally
             ? anchor_pos.x + (anchor_size.width - menu_size.width) / 2.0f
-            : anchor_pos.x;
+            : (text_direction_ == TextDirection::rtl ? anchor_pos.x + anchor_size.width - menu_size.width   // start edges line up
+                                                     : anchor_pos.x);
         const float x = std::clamp(left, 0.0f,
                                     std::max(0.0f, size_.width - menu_size.width));
 

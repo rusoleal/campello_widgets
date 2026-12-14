@@ -2,6 +2,7 @@
 
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/alignment.hpp>
+#include <campello_widgets/ui/edge_insets.hpp>
 #include <campello_widgets/ui/color.hpp>
 #include <campello_widgets/ui/offset.hpp>
 #include <campello_widgets/ui/size.hpp>
@@ -46,13 +47,42 @@ namespace systems::leal::campello_widgets
                 a.y + static_cast<float>((b.y - a.y) * t)};
     }
 
+    /// Keeps the alignments' kind when both are directional or both physical;
+    /// a physical and a directional one are read as left to right (use the
+    /// overload with a direction).
     template<>
     inline Alignment lerp(const Alignment& a, const Alignment& b, double t)
     {
         return {
             a.x + static_cast<float>((b.x - a.x) * t),
-            a.y + static_cast<float>((b.y - a.y) * t)
+            a.y + static_cast<float>((b.y - a.y) * t),
+            a.is_directional && b.is_directional
         };
+    }
+
+    /// As lerp(), resolving a physical-to-directional pair for `direction`.
+    inline Alignment lerp(const Alignment& a, const Alignment& b, double t, TextDirection direction)
+    {
+        if (a.is_directional == b.is_directional) return lerp<Alignment>(a, b, t);
+        return lerp<Alignment>(a.resolve(direction), b.resolve(direction), t);
+    }
+
+    /// Keeps the insets' kind when both are directional or both physical; a
+    /// physical and a directional pair are read as left to right (use the
+    /// overload with a direction).
+    template<>
+    inline EdgeInsets lerp(const EdgeInsets& a, const EdgeInsets& b, double t)
+    {
+        const auto f = [t](float x, float y) { return x + static_cast<float>((y - x) * t); };
+        return {f(a.left, b.left), f(a.top, b.top), f(a.right, b.right), f(a.bottom, b.bottom),
+                a.is_directional && b.is_directional};
+    }
+
+    /// As lerp(), resolving a physical-to-directional pair for `direction`.
+    inline EdgeInsets lerp(const EdgeInsets& a, const EdgeInsets& b, double t, TextDirection direction)
+    {
+        if (a.is_directional == b.is_directional) return lerp<EdgeInsets>(a, b, t);
+        return lerp<EdgeInsets>(a.resolve(direction), b.resolve(direction), t);
     }
 
     template<>

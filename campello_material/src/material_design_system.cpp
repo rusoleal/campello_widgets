@@ -706,7 +706,7 @@ namespace systems::leal::campello_widgets
         line->color  = c.outline_variant;
 
         auto indented = std::make_shared<Padding>();
-        indented->padding = EdgeInsets::only(cfg.indent, 0.0f, cfg.end_indent, 0.0f);
+        indented->padding = EdgeInsets::directional(cfg.indent, 0.0f, cfg.end_indent, 0.0f);
         indented->child   = line;
 
         auto box = std::make_shared<SizedBox>();
@@ -879,7 +879,7 @@ namespace systems::leal::campello_widgets
             TextStyle title_style = tokens_.typography.headline_small;
             title_style.withColor(c.on_surface);
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(24.0f, 24.0f, 24.0f, 0.0f);
+            padded->padding = EdgeInsets::directional(24.0f, 24.0f, 24.0f, 0.0f);
             padded->child   = restyle(cfg.title, title_style);
             children.push_back(padded);
         }
@@ -887,7 +887,7 @@ namespace systems::leal::campello_widgets
             TextStyle content_style = tokens_.typography.body_medium;
             content_style.withColor(c.on_surface_variant);
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(24.0f, 16.0f, 24.0f, 0.0f);
+            padded->padding = EdgeInsets::directional(24.0f, 16.0f, 24.0f, 0.0f);
             padded->child   = restyle(cfg.content, content_style);
             children.push_back(padded);
         }
@@ -946,7 +946,7 @@ namespace systems::leal::campello_widgets
             row->main_axis_alignment = MainAxisAlignment::end;
             row->children = std::move(tinted_actions);
             auto action_pad = std::make_shared<Padding>();
-            action_pad->padding = EdgeInsets::only(16.0f, 0.0f, 24.0f, 24.0f);
+            action_pad->padding = EdgeInsets::directional(16.0f, 0.0f, 24.0f, 24.0f);
             action_pad->child   = row;
             children.push_back(action_pad);
         } else {
@@ -1479,7 +1479,7 @@ namespace systems::leal::campello_widgets
         sized_badge->child = decorated;
 
         auto positioned = std::make_shared<Positioned>();
-        positioned->right = -2.0f;
+        positioned->end = -2.0f;
         positioned->top   = -2.0f;
         positioned->child = sized_badge;
 
@@ -1679,7 +1679,7 @@ namespace systems::leal::campello_widgets
             // compact 8dp-bottom-padded header — measured from the
             // row-to-row spacing between the title and the first action.
             auto padded = std::make_shared<Padding>();
-            padded->padding = EdgeInsets::only(16.0f, 20.0f, 16.0f, 16.0f);
+            padded->padding = EdgeInsets::directional(16.0f, 20.0f, 16.0f, 16.0f);
             padded->child   = cfg.title;
             children.push_back(padded);
         }

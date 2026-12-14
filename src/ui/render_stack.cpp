@@ -12,7 +12,9 @@ namespace systems::leal::campello_widgets
         std::optional<float>       right,
         std::optional<float>       bottom,
         std::optional<float>       width,
-        std::optional<float>       height)
+        std::optional<float>       height,
+        std::optional<float>       start,
+        std::optional<float>       end)
     {
         if (index < 0) index = 0;
         if (index >= static_cast<int>(stack_children_.size()))
@@ -33,17 +35,19 @@ namespace systems::leal::campello_widgets
         if (sc.box == box)
         {
             if (sc.left != left || sc.top != top || sc.right != right ||
-                sc.bottom != bottom || sc.width != width || sc.height != height)
+                sc.bottom != bottom || sc.width != width || sc.height != height ||
+                sc.start != start || sc.end != end)
             {
                 sc.left = left; sc.top = top; sc.right = right;
                 sc.bottom = bottom; sc.width = width; sc.height = height;
+                sc.start = start; sc.end = end;
                 markNeedsLayout();
             }
             return;
         }
 
         if (sc.box) sc.box->setParent(nullptr);
-        sc = {std::move(box), left, top, right, bottom, width, height, {}};
+        sc = {std::move(box), left, top, right, bottom, width, height, start, end, {}};
         if (sc.box) sc.box->setParent(this);
         markNeedsLayout();
     }
@@ -85,9 +89,7 @@ namespace systems::leal::campello_widgets
         {
             if (!sc.box) continue;
 
-            const bool is_positioned =
-                sc.left || sc.top || sc.right || sc.bottom || sc.width || sc.height;
-            if (is_positioned) continue;
+            if (isPositioned(sc)) continue;
 
             // Non-positioned: size according to StackFit.
             BoxConstraints cc;
@@ -101,7 +103,6 @@ namespace systems::leal::campello_widgets
                     cc = constraints_; break;
             }
             sc.box->layout(cc);
-            sc.offset = {0.0f, 0.0f};
             content_w = std::max(content_w, sc.box->size().width);
             content_h = std::max(content_h, sc.box->size().height);
         }
@@ -110,17 +111,25 @@ namespace systems::leal::campello_widgets
             ? expand_size
             : constraints_.constrain({content_w, content_h});
 
+        // The non-positioned children's places, now that size_ is known.
+        const Alignment align = alignment.resolve(text_direction_);
+        for (auto& sc : stack_children_)
+            if (sc.box && !isPositioned(sc))
+                sc.offset = align.inscribe(sc.box->size(), size_);
+
         // Pass 2: positioned children, now that size_ (needed for their
         // percentage/edge math below) is final.
         for (auto& sc : stack_children_)
         {
             if (!sc.box) continue;
 
-            const bool is_positioned =
-                sc.left || sc.top || sc.right || sc.bottom || sc.width || sc.height;
-
-            if (is_positioned)
+            if (isPositioned(sc))
             {
+                // Directional edges become physical ones for this direction.
+                const bool rtl = text_direction_ == TextDirection::rtl;
+                const std::optional<float> left  = sc.left ? sc.left : (rtl ? sc.end : sc.start);
+                const std::optional<float> right = sc.right ? sc.right : (rtl ? sc.start : sc.end);
+
                 // Positioned: derive constraints from position specs.
                 // Only edges that pin both sides (or an explicit width/height)
                 // determine a definite size; an edge pinned on one side only
@@ -128,15 +137,15 @@ namespace systems::leal::campello_widgets
                 // cursor) leaves the child to size itself intrinsically, so
                 // it must get loose — not tight — constraints up to the
                 // remaining space.
-                float x = sc.left.value_or(0.0f);
+                float x = left.value_or(0.0f);
                 float y = sc.top.value_or(0.0f);
 
-                const bool width_determined  = sc.width.has_value() || (sc.left && sc.right);
+                const bool width_determined  = sc.width.has_value() || (left && right);
                 const bool height_determined = sc.height.has_value() || (sc.top && sc.bottom);
 
                 float child_w = sc.width.value_or(
-                    sc.left && sc.right
-                        ? std::max(0.0f, size_.width - *sc.left - *sc.right)
+                    left && right
+                        ? std::max(0.0f, size_.width - *left - *right)
                         : constraints_.max_width);
 
                 float child_h = sc.height.value_or(
@@ -160,10 +169,14 @@ namespace systems::leal::campello_widgets
                 // child was left to size itself intrinsically, not what it
                 // actually chose to be.
                 const Size actual = sc.box->size();
-                if (!sc.left && sc.right)
-                    x = size_.width - *sc.right - actual.width;
+                if (!left && right)
+                    x = size_.width - *right - actual.width;
                 if (!sc.top && sc.bottom)
                     y = size_.height - *sc.bottom - actual.height;
+                // Free on an axis (only a width or height): placed by the
+                // alignment, as Flutter does.
+                if (!left && !right) x = align.inscribe(actual, size_).x;
+                if (!sc.top && !sc.bottom) y = align.inscribe(actual, size_).y;
 
                 sc.offset = {x, y};
             }

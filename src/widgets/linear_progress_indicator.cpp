@@ -1,4 +1,5 @@
 #include <campello_widgets/widgets/linear_progress_indicator.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/theme.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/custom_painter.hpp>
@@ -23,6 +24,7 @@ namespace systems::leal::campello_widgets
     public:
         std::optional<float> value;
         double               anim_t        = 0.0;
+        bool                 rtl           = false;   ///< fills from the right, slides leftwards
         Color                background    = Color::fromRGBA(0.051f, 0.545f, 0.553f, 0.24f);
         Color                value_color   = Color::fromRGBA(0.051f, 0.545f, 0.553f, 1.0f);
 
@@ -38,10 +40,10 @@ namespace systems::leal::campello_widgets
                 const float w = size.width * std::clamp(*value, 0.0f, 1.0f);
                 if (w > 0.0f)
                     canvas.drawRect(
-                        Rect::fromLTWH(0.0f, 0.0f, w, size.height),
+                        Rect::fromLTWH(rtl ? size.width - w : 0.0f, 0.0f, w, size.height),
                         Paint::filled(value_color));
             } else {
-                // Indeterminate: a 40 %-wide bar slides left→right and wraps
+                // Indeterminate: a 40 %-wide bar slides from the start to the end and wraps
                 static constexpr float kBarFrac = 0.4f;
                 const float t   = static_cast<float>(anim_t);
                 // bar left edge travels from -kBarFrac to 1.0, then wraps
@@ -51,7 +53,7 @@ namespace systems::leal::campello_widgets
                 const float cx1 = std::min(size.width, x1);
                 if (cx1 > cx0)
                     canvas.drawRect(
-                        Rect::fromLTWH(cx0, 0.0f, cx1 - cx0, size.height),
+                        Rect::fromLTWH(rtl ? size.width - cx1 : cx0, 0.0f, cx1 - cx0, size.height),
                         Paint::filled(value_color));
             }
         }
@@ -107,6 +109,7 @@ namespace systems::leal::campello_widgets
             auto painter            = std::make_shared<LinearProgressPainter>();
             painter->value          = w.value;
             painter->anim_t         = anim_t_;
+            painter->rtl            = Directionality::of(ctx) == TextDirection::rtl;
             painter->background     = w.background_color.value_or(
                 Color::fromRGBA(tokens->colors.primary.r, tokens->colors.primary.g, tokens->colors.primary.b, tokens->colors.primary.a * 0.15f));
             painter->value_color    = w.value_color.value_or(tokens->colors.primary);

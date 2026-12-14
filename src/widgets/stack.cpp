@@ -64,7 +64,7 @@ namespace systems::leal::campello_widgets
             auto box = std::dynamic_pointer_cast<RenderBox>(roe->sharedRenderObject());
             if (!box) continue;
 
-            std::optional<float> left, top, right, bottom, width, height;
+            std::optional<float> left, top, right, bottom, width, height, start, end;
             if (i < static_cast<int>(sw.children.size()))
             {
                 if (const auto* p = findPositionedBeforeRenderObject(child_elements_[i].get()))
@@ -75,10 +75,12 @@ namespace systems::leal::campello_widgets
                     bottom = p->bottom;
                     width  = p->width;
                     height = p->height;
+                    start  = p->start;
+                    end    = p->end;
                 }
             }
 
-            rs.insertChild(std::move(box), count, left, top, right, bottom, width, height);
+            rs.insertChild(std::move(box), count, left, top, right, bottom, width, height, start, end);
             ++count;
         }
 
@@ -97,16 +99,18 @@ namespace systems::leal::campello_widgets
 
     std::shared_ptr<RenderObject> Stack::createRenderObject() const
     {
-        auto ro  = std::make_shared<RenderStack>();
-        ro->fit  = fit;
+        auto ro       = std::make_shared<RenderStack>();
+        ro->fit       = fit;
+        ro->alignment = alignment;
         return ro;
     }
 
     void Stack::updateRenderObject(RenderObject& ro) const
     {
         auto& rs = static_cast<RenderStack&>(ro);
-        if (rs.fit == fit) return;
-        rs.fit = fit;
+        if (rs.fit == fit && rs.alignment == alignment) return;
+        rs.fit       = fit;
+        rs.alignment = alignment;
         rs.markNeedsLayout();
     }
 

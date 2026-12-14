@@ -17,7 +17,7 @@ namespace systems::leal::campello_widgets
                 : constraints_.max_height;
 
             size_ = constraints_.constrain({w, h});
-            positionChild(*child_, alignment.inscribe(child_size, size_));
+            positionChild(*child_, alignment.resolve(text_direction_).inscribe(child_size, size_));
         }
         else
         {

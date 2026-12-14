@@ -64,7 +64,7 @@ namespace systems::leal::campello_widgets
                 break;
         }
 
-        const Offset dst_pos = alignment.inscribe({tw * sx, th * sy}, {bw, bh});
+        const Offset dst_pos = alignment.resolve(text_direction_).inscribe({tw * sx, th * sy}, {bw, bh});
 
         Canvas& canvas = context.canvas();
         canvas.save();

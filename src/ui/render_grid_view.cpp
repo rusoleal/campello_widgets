@@ -164,7 +164,10 @@ namespace systems::leal::campello_widgets
             if (!entry.box) continue;
 
             const int   row = (cross_axis_count > 0) ? idx / cross_axis_count : 0;
-            const int   col = (cross_axis_count > 0) ? idx % cross_axis_count : 0;
+            int         col = (cross_axis_count > 0) ? idx % cross_axis_count : 0;
+            // Right to left: each row fills from the right.
+            if (text_direction_ == TextDirection::rtl && cross_axis_count > 0)
+                col = cross_axis_count - 1 - col;
 
             entry.box->layout(BoxConstraints::tight(item_width_, item_extent));
             entry.offset = {static_cast<float>(col) * item_width_,

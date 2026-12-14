@@ -83,7 +83,7 @@ namespace systems::leal::campello_widgets
         //   y = child_tl.y + (1 + alignment.y) / 2 * child_height
         const Offset child_tl = offset + child_offset_;
         const Size   child_sz = child_->size();
-        const float  pivot_x  = child_tl.x + child_sz.width  * (1.0f + alignment.x) * 0.5f;
+        const float  pivot_x  = child_tl.x + child_sz.width  * (1.0f + alignment.resolve(text_direction_).x) * 0.5f;
         const float  pivot_y  = child_tl.y + child_sz.height * (1.0f + alignment.y) * 0.5f;
 
         // Apply: translate-to-pivot, transform, translate-back.

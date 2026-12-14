@@ -26,6 +26,14 @@ namespace systems::leal::campello_widgets
         void setTextSpan(TextSpan span) noexcept;
         const TextSpan& textSpan() const noexcept { return span_; }
 
+        /**
+         * @brief How the lines sit in the text's width: `start` (the
+         *        default) is the left under left-to-right, the right under
+         *        right-to-left; `justify` is drawn as `start`.
+         */
+        void setTextAlign(TextAlign align) noexcept;
+        TextAlign textAlign() const noexcept { return text_align_; }
+
         void performLayout() override;
         void performPaint(PaintContext& context, const Offset& offset) override;
         void debugPaint(PaintContext& context, const Offset& offset) const override;
@@ -39,6 +47,18 @@ namespace systems::leal::campello_widgets
         void computeLines(float max_width);
 
         TextSpan             span_;
+        TextAlign            text_align_ = TextAlign::start;
+        std::vector<float>   line_widths_;
+
+        /// The line as drawn and measured: under right-to-left, led by a
+        /// right-to-left mark (U+200F) so the platform lays it out with a
+        /// right-to-left base direction ("3 لوحات" reads from the right
+        /// even though it starts with a digit, a Latin word sits at the
+        /// end).
+        std::string shaped(const std::string& line) const;
+
+        /// Line i's left edge in the box, by the alignment and direction.
+        float lineLeft(std::size_t i) const noexcept;
         std::vector<std::string> lines_;
         float                line_height_ = 0.0f;
 

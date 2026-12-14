@@ -1,4 +1,5 @@
 #include <campello_widgets/widgets/text_field.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/theme.hpp>
 #include <campello_widgets/ui/render_text_field.hpp>
 #include <campello_widgets/ui/text_editing_controller.hpp>
@@ -337,6 +338,7 @@ namespace systems::leal::campello_widgets
 
         WidgetRef build(BuildContext& ctx) override
         {
+            rtl_ = Directionality::of(ctx) == TextDirection::rtl;
             const auto& w = widget();
             const auto* tokens = Theme::tokensOf(ctx);
 
@@ -371,6 +373,7 @@ namespace systems::leal::campello_widgets
         }
 
     private:
+        bool rtl_ = false;   ///< Under right-to-left at the last build: swaps the arrow keys.
         // ------------------------------------------------------------------
         // Key handling (called from FocusNode::on_key)
         // ------------------------------------------------------------------
@@ -386,7 +389,14 @@ namespace systems::leal::campello_widgets
 
             const bool multiline = widget().isMultiline();
 
-            switch (event.key_code)
+            // Right to left the arrows move the other way through the text.
+            KeyCode key = event.key_code;
+            if (rtl_)
+            {
+                if (key == KeyCode::left) key = KeyCode::right;
+                else if (key == KeyCode::right) key = KeyCode::left;
+            }
+            switch (key)
             {
             case KeyCode::backspace:
                 ctrl_->deleteBackward();
@@ -423,7 +433,7 @@ namespace systems::leal::campello_widgets
                 }
                 else
                 {
-                    pos = std::max(0, pos - 1);
+                    pos = ctrl_->previousBoundary(pos);
                 }
                 ctrl_->setSelection(shift ? ctrl_->selectionStart() : pos, pos);
                 return true;
@@ -441,7 +451,7 @@ namespace systems::leal::campello_widgets
                 }
                 else
                 {
-                    pos = std::min(sz, pos + 1);
+                    pos = ctrl_->nextBoundary(pos);
                 }
                 ctrl_->setSelection(shift ? ctrl_->selectionStart() : pos, pos);
                 return true;

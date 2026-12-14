@@ -167,7 +167,7 @@ namespace systems::leal::campello_widgets
                 // fixed the same way) for M3 dialog action buttons in
                 // MaterialDesignSystem::buildDialog().
                 auto align = std::make_shared<Align>();
-                align->alignment    = Alignment::centerLeft();
+                align->alignment    = Alignment::centerStart();
                 align->width_factor = 1.0f;
                 align->child        = padded;
 

@@ -17,7 +17,7 @@ namespace systems::leal::campello_widgets
         if (child_)
         {
             layoutChild(*child_, BoxConstraints::tight(size_));
-            positionChild(*child_, alignment.inscribe(child_->size(), size_));
+            positionChild(*child_, alignment.resolve(text_direction_).inscribe(child_->size(), size_));
         }
     }
 

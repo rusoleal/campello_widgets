@@ -1,4 +1,5 @@
 #include <campello_widgets/widgets/switch.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/theme.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/custom_painter.hpp>
@@ -29,6 +30,7 @@ namespace systems::leal::campello_widgets
         Color  inactive_track_color;
         Color  active_thumb_color;
         Color  inactive_thumb_color;
+        bool   rtl = false;   ///< on is to the left
 
         void paint(Canvas& canvas, Size size) override
         {
@@ -53,7 +55,8 @@ namespace systems::leal::campello_widgets
             // Thumb position
             const float thumb_r    = h * 0.5f - 2.0f;
             const float thumb_off  = h * 0.5f;
-            const float thumb_x    = thumb_off + ft * (w - h);
+            const float thumb_x    = rtl ? w - thumb_off - ft * (w - h)   // right to left: off at the right
+                                         : thumb_off + ft * (w - h);
 
             // Interpolated thumb color
             const Color thumb{
@@ -107,6 +110,7 @@ namespace systems::leal::campello_widgets
 
             auto painter                    = std::make_shared<SwitchPainter>();
             painter->t                      = ctrl_ ? ctrl_->normalizedValue() : (w.value ? 1.0 : 0.0);
+            painter->rtl                    = Directionality::of(ctx) == TextDirection::rtl;
             painter->active_track_color     = w.active_track_color.value_or(
                 Color::fromRGBA(tokens->colors.primary.r, tokens->colors.primary.g, tokens->colors.primary.b, tokens->colors.primary.a * 0.5f));
             painter->inactive_track_color   = w.inactive_track_color.value_or(

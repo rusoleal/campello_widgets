@@ -4,6 +4,7 @@
 #include <campello_widgets/widgets/multi_child_render_object_widget.hpp>
 #include <campello_widgets/widgets/stack_element.hpp>
 #include <campello_widgets/ui/stack_fit.hpp>
+#include <campello_widgets/ui/alignment.hpp>
 
 namespace systems::leal::campello_widgets
 {
@@ -18,6 +19,10 @@ namespace systems::leal::campello_widgets
     {
     public:
         StackFit fit = StackFit::loose;
+
+        /// Where children not positioned on an axis go: the top start
+        /// corner by default (the top right under right-to-left).
+        Alignment alignment = Alignment::topStart();
 
         Stack() = default;
 

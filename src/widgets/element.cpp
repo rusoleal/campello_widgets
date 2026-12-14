@@ -164,6 +164,7 @@ namespace systems::leal::campello_widgets
         if (DebugFlags::printDirtyRegionTrace)
         {
             const auto start = std::chrono::steady_clock::now();
+            willPerformBuild();
             performBuild();
             const auto ms = std::chrono::duration<float, std::milli>(
                 std::chrono::steady_clock::now() - start).count();
@@ -172,6 +173,7 @@ namespace systems::leal::campello_widgets
         }
         else
         {
+            willPerformBuild();
             performBuild();
         }
         building_ = false;

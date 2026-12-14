@@ -167,6 +167,7 @@ namespace systems::leal::campello_widgets
                            run_leading, run_between);
 
         float cross_offset = run_leading;
+        const bool rtl     = text_direction_ == TextDirection::rtl;
         int   info_idx     = 0;  // running index into infos (parallel to wrap_children_)
 
         for (auto& run : runs)
@@ -192,9 +193,16 @@ namespace systems::leal::campello_widgets
 
                 // Find the matching WrapChild and store the offset.
                 // infos[j] was built in child order, so wrap_children_[j].box == ci.box.
-                wrap_children_[j].offset = horizontal
-                    ? Offset{main_offset, cross_child}
-                    : Offset{cross_child, main_offset};
+                // Right to left: a horizontal wrap fills each run from the
+                // right; a vertical one lays its runs from the right.
+                if (rtl && horizontal)
+                    wrap_children_[j].offset = Offset{own_main - main_offset - ci.main, cross_child};
+                else if (rtl)
+                    wrap_children_[j].offset = Offset{own_cross - cross_child - ci.cross, main_offset};
+                else
+                    wrap_children_[j].offset = horizontal
+                        ? Offset{main_offset, cross_child}
+                        : Offset{cross_child, main_offset};
 
                 main_offset += ci.main + spacing + child_between;
             }

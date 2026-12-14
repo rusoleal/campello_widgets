@@ -51,6 +51,9 @@ namespace systems::leal::campello_widgets
          */
         void performBuild() override {}
 
+        /** @brief Gives the render object the nearest Directionality's direction (left to right without one). */
+        void willPerformBuild() override;
+
         std::shared_ptr<RenderObject> render_object_;
     };
 

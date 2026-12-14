@@ -1,4 +1,5 @@
 #include <campello_widgets/widgets/navigator.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 #include <campello_widgets/widgets/stack.hpp>
 #include <campello_widgets/widgets/slide_transition.hpp>
 #include <campello_widgets/widgets/stateful_element.hpp>
@@ -202,6 +203,9 @@ WidgetRef NavigatorState::build(BuildContext& ctx)
     }
 
     // Build the visible layer stack from bottom to top.
+    // Pages come in from the end side: the right, or the left under right-to-left.
+    const float from_x = Directionality::of(ctx) == TextDirection::rtl ? -1.0f : 1.0f;
+
     std::vector<WidgetRef> layers;
     layers.reserve(static_cast<std::size_t>(static_cast<int>(stack_.size()) - bottom));
 
@@ -210,13 +214,13 @@ WidgetRef NavigatorState::build(BuildContext& ctx)
         auto&     entry   = stack_[i];
         WidgetRef content = entry.route->build(ctx);
 
-        // Wrap each entry in a SlideTransition (right → center on push,
-        // center → right on pop).  The ObjectKey stabilises the element
+        // Wrap each entry in a SlideTransition (end → center on push,
+        // center → end on pop).  The ObjectKey stabilises the element
         // across rebuilds so the render object is reused during animation.
         auto slide        = std::make_shared<SlideTransition>();
         slide->key        = std::make_shared<ObjectKey>(entry.route.get());
         slide->controller = entry.animation;
-        slide->offset     = {{1.0f, 0.0f}, {0.0f, 0.0f}};
+        slide->offset     = {{from_x, 0.0f}, {0.0f, 0.0f}};
         slide->curve      = Curves::easeInOut;
         slide->child      = std::move(content);
 

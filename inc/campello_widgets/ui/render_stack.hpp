@@ -5,6 +5,7 @@
 #include <optional>
 #include <campello_widgets/ui/render_box.hpp>
 #include <campello_widgets/ui/stack_fit.hpp>
+#include <campello_widgets/ui/alignment.hpp>
 
 namespace systems::leal::campello_widgets
 {
@@ -23,6 +24,11 @@ namespace systems::leal::campello_widgets
     {
     public:
         StackFit fit = StackFit::loose;
+
+        /// Where children not positioned on an axis go (Flutter's
+        /// `Stack.alignment`): the top start corner by default, the top left
+        /// under left-to-right and the top right under right-to-left.
+        Alignment alignment = Alignment::topStart();
 
         // ------------------------------------------------------------------
         // Child management
@@ -44,7 +50,9 @@ namespace systems::leal::campello_widgets
             std::optional<float>       right,
             std::optional<float>       bottom,
             std::optional<float>       width,
-            std::optional<float>       height);
+            std::optional<float>       height,
+            std::optional<float>       start = std::nullopt,
+            std::optional<float>       end   = std::nullopt);
 
         void clearChildren();
 
@@ -92,10 +100,17 @@ namespace systems::leal::campello_widgets
             std::optional<float>       bottom;
             std::optional<float>       width;
             std::optional<float>       height;
+            std::optional<float>       start;
+            std::optional<float>       end;
             Offset                     offset;
         };
 
         std::vector<StackChild> stack_children_;
+
+        static bool isPositioned(const StackChild& sc) noexcept
+        {
+            return sc.left || sc.top || sc.right || sc.bottom || sc.width || sc.height || sc.start || sc.end;
+        }
     };
 
 } // namespace systems::leal::campello_widgets

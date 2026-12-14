@@ -244,6 +244,9 @@ namespace systems::leal::campello_widgets
             // Row fills viewport width
             BoxConstraints row_constraints = BoxConstraints::tight(viewport_width_, row_height);
             entry.box->layout(row_constraints);
+            // Right to left: indented from the right, scrolled the other way.
+            if (text_direction_ == TextDirection::rtl)
+                indent_x = size_.width - indent_x - entry.box->size().width;
             entry.offset = Offset{indent_x, row_y};
         }
 
@@ -447,7 +450,7 @@ namespace systems::leal::campello_widgets
 
             if (panning_)
             {
-                applyScrollDelta(-dx, -dy);
+                applyScrollDelta(-dx * horizontalSign(), -dy);
 
                 velocity_tracker_x_.addPosition(event.timestamp_ms, event.position.x);
                 velocity_tracker_y_.addPosition(event.timestamp_ms, event.position.y);
@@ -462,7 +465,7 @@ namespace systems::leal::campello_widgets
             if (panning_ && physics_->allowsMomentum())
             {
                 velocity_x_ = physics_->flingVelocity(
-                    -velocity_tracker_x_.getVelocity(event.timestamp_ms));
+                    -velocity_tracker_x_.getVelocity(event.timestamp_ms) * horizontalSign());
                 velocity_y_ = physics_->flingVelocity(
                     -velocity_tracker_y_.getVelocity(event.timestamp_ms));
             }
@@ -508,7 +511,7 @@ namespace systems::leal::campello_widgets
                 FrameScheduler::scheduleFrame();
                 break;
             }
-            applyScrollDelta(event.scroll_delta_x, event.scroll_delta_y);
+            applyScrollDelta(event.scroll_delta_x * horizontalSign(), event.scroll_delta_y);
             // See RenderListView::applyScrollDelta()'s doc on wheel_velocity_tracker_.
             wheel_velocity_tracker_x_.addPosition(event.timestamp_ms, scrollX());
             wheel_velocity_tracker_y_.addPosition(event.timestamp_ms, scrollY());

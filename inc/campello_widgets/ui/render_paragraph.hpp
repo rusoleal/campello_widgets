@@ -39,6 +39,14 @@ namespace systems::leal::campello_widgets
         /** @brief The laid-out text (valid after layout). */
         const Paragraph& paragraph() const noexcept { return paragraph_; }
 
+    protected:
+        /// A new direction rebuilds the paragraph (alignment, run order).
+        void textDirectionChanged() override
+        {
+            needs_build_ = true;
+            markNeedsLayout();
+        }
+
     private:
         void rebuild();
 

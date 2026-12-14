@@ -133,6 +133,7 @@ namespace systems::leal::campello_widgets
         }
 
         const float cross_extent = is_h ? size_.height : size_.width;
+        const bool  rtl          = text_direction_ == TextDirection::rtl;
 
         for (auto& fc : flex_children_)
         {
@@ -155,8 +156,15 @@ namespace systems::leal::campello_widgets
                     cross_offset = 0.0f; break;
             }
 
-            fc.offset = is_h ? Offset{offset, cross_offset}
-                              : Offset{cross_offset, offset};
+            // Right to left: a row runs from the right edge; a column's
+            // cross start is its right side.
+            if (rtl && is_h)
+                fc.offset = Offset{size_.width - offset - child_main, cross_offset};
+            else if (rtl)
+                fc.offset = Offset{cross_extent - cross_offset - child_cross, offset};
+            else
+                fc.offset = is_h ? Offset{offset, cross_offset}
+                                  : Offset{cross_offset, offset};
             offset += child_main + gap;
         }
     }

@@ -16,7 +16,7 @@ namespace systems::leal::campello_widgets
                 ? constraints_transform(constraints_)
                 : constraints_;
             layoutChild(*child_, child_constraints);
-            positionChild(*child_, alignment.inscribe(child_->size(), size_));
+            positionChild(*child_, alignment.resolve(text_direction_).inscribe(child_->size(), size_));
         }
     }
 

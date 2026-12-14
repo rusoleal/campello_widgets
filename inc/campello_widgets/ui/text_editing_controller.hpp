@@ -85,6 +85,11 @@ namespace systems::leal::campello_widgets
         void insertText(std::string_view to_insert);
 
         /** @brief Deletes the character before the cursor (or clears selection). */
+        /** @brief The start of the character before byte `pos` (UTF-8 aware). */
+        int previousBoundary(int pos) const noexcept;
+        /** @brief The end of the character at byte `pos` (UTF-8 aware). */
+        int nextBoundary(int pos) const noexcept;
+
         void deleteBackward();
 
         /** @brief Deletes the character after the cursor (or clears selection). */

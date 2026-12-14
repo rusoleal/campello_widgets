@@ -187,7 +187,7 @@ namespace systems::leal::campello_widgets
             {
                 TextStyle ph_style = text_style;
                 ph_style.color = placeholder_color;
-                canvas.drawText(TextSpan{placeholder, ph_style}, {ix, iy});
+                canvas.drawText(TextSpan{shaped(placeholder), ph_style}, {ix + lineLeft(placeholder), iy});
             }
 
             if (empty)
@@ -199,7 +199,7 @@ namespace systems::leal::campello_widgets
                 if (focused && cursor_visible_ && controller)
                 {
                     canvas.drawRect(
-                        Rect::fromLTWH(ix, iy, kCursorWidth, line_h),
+                        Rect::fromLTWH(ix + caretX(std::string(), 0), iy, kCursorWidth, line_h),
                         Paint::filled(cursor_color));
                 }
             }
@@ -251,8 +251,9 @@ namespace systems::leal::campello_widgets
                             int sel_start_in_line = std::max(sel_start, line_start_pos) - line_start_pos;
                             int sel_end_in_line = std::min(sel_end, line_end_pos) - line_start_pos;
 
-                            float sel_x0 = ix + measureText(line.substr(0, sel_start_in_line));
-                            float sel_x1 = ix + measureText(line.substr(0, sel_end_in_line));
+                            const float sa = xIn(line, sel_start_in_line), sb = xIn(line, sel_end_in_line);
+                            float sel_x0 = ix + std::min(sa, sb);
+                            float sel_x1 = ix + std::max(sa, sb);
 
                             canvas.drawRect(
                                 Rect::fromLTWH(sel_x0, line_y, sel_x1 - sel_x0, line_h),
@@ -263,7 +264,7 @@ namespace systems::leal::campello_widgets
                     // Draw line text
                     if (!line.empty())
                     {
-                        canvas.drawText(TextSpan{line, text_style}, {ix, line_y});
+                        canvas.drawText(TextSpan{shaped(line), text_style}, {ix + lineLeft(line), line_y});
                     }
 
                     // Draw composing underline for text on this line
@@ -278,8 +279,9 @@ namespace systems::leal::campello_widgets
                             int comp_start_in_line = std::max(comp_start, line_start_pos) - line_start_pos;
                             int comp_end_in_line = std::min(comp_end, line_end_pos) - line_start_pos;
                             
-                            float comp_x0 = ix + measureText(line.substr(0, comp_start_in_line));
-                            float comp_x1 = ix + measureText(line.substr(0, comp_end_in_line));
+                            const float ca = xIn(line, comp_start_in_line), cb = xIn(line, comp_end_in_line);
+                            float comp_x0 = ix + std::min(ca, cb);
+                            float comp_x1 = ix + std::max(ca, cb);
                             float underline_y = line_y + line_h - 3.0f;
                             
                             Paint underline_paint = Paint::stroked(
@@ -301,7 +303,7 @@ namespace systems::leal::campello_widgets
                         if (cursor_pos >= line_start_pos && cursor_pos <= line_end_pos)
                         {
                             int cursor_in_line = cursor_pos - line_start_pos;
-                            float cx = ix + measureText(line.substr(0, cursor_in_line));
+                            float cx = ix + caretX(line, cursor_in_line);
                             canvas.drawRect(
                                 Rect::fromLTWH(cx, line_y, kCursorWidth, line_h),
                                 Paint::filled(cursor_color));
@@ -321,7 +323,7 @@ namespace systems::leal::campello_widgets
             {
                 TextStyle ph_style = text_style;
                 ph_style.color = placeholder_color;
-                canvas.drawText(TextSpan{placeholder, ph_style}, {ix, ty});
+                canvas.drawText(TextSpan{shaped(placeholder), ph_style}, {ix + lineLeft(placeholder), ty});
             }
             else if (!empty)
             {
@@ -333,15 +335,16 @@ namespace systems::leal::campello_widgets
                 {
                     int lo = std::min(controller->selectionStart(), controller->selectionEnd());
                     int hi = std::max(controller->selectionStart(), controller->selectionEnd());
-                    float sel_x0 = ix + measurePrefix(lo);
-                    float sel_x1 = ix + measurePrefix(hi);
+                    const float sa = xIn(disp, lo), sb = xIn(disp, hi);
+                    float sel_x0 = ix + std::min(sa, sb);
+                    float sel_x1 = ix + std::max(sa, sb);
                     canvas.drawRect(
                         Rect::fromLTWH(sel_x0, ty, sel_x1 - sel_x0, line_h),
                         Paint::filled(selection_color));
                 }
 
                 // Text
-                canvas.drawText(TextSpan{disp, text_style}, {ix, ty});
+                canvas.drawText(TextSpan{shaped(disp), text_style}, {ix + lineLeft(disp), ty});
 
                 // Composing text underline (IME composition visual feedback)
                 if (controller && controller->isComposing())
@@ -349,8 +352,9 @@ namespace systems::leal::campello_widgets
                     int comp_start = controller->composingStart();
                     int comp_end = controller->composingEnd();
 
-                    float comp_x0 = ix + measurePrefix(comp_start);
-                    float comp_x1 = ix + measurePrefix(comp_end);
+                    const float ca = xIn(disp, comp_start), cb = xIn(disp, comp_end);
+                    float comp_x0 = ix + std::min(ca, cb);
+                    float comp_x1 = ix + std::max(ca, cb);
                     float underline_y = ty + line_h - 3.0f;  // 3px from bottom
 
                     // Draw underline for composing text
@@ -371,7 +375,7 @@ namespace systems::leal::campello_widgets
             if (focused && cursor_visible_ && controller)
             {
                 int cursor_pos = controller->selectionEnd();
-                float cx = ix + measurePrefix(cursor_pos);
+                float cx = ix + caretX(disp, cursor_pos);
                 canvas.drawRect(
                     Rect::fromLTWH(cx, ty, kCursorWidth, line_h),
                     Paint::filled(cursor_color));
@@ -394,7 +398,15 @@ namespace systems::leal::campello_widgets
         const bool ctrl  = (event.modifiers & KeyModifiers::ctrl)  != 0
                         || (event.modifiers & KeyModifiers::meta)  != 0;
 
-        switch (event.key_code)
+        // Right to left the arrows move the other way through the text.
+        KeyCode key = event.key_code;
+        if (text_direction_ == TextDirection::rtl)
+        {
+            if (key == KeyCode::left) key = KeyCode::right;
+            else if (key == KeyCode::right) key = KeyCode::left;
+        }
+
+        switch (key)
         {
         case KeyCode::backspace:
             controller->deleteBackward();
@@ -445,7 +457,7 @@ namespace systems::leal::campello_widgets
             }
             else
             {
-                pos = std::max(0, pos - 1);
+                pos = controller->previousBoundary(pos);
             }
             controller->setSelection(shift ? controller->selectionStart() : pos, pos);
             resetCursorBlink();
@@ -464,7 +476,7 @@ namespace systems::leal::campello_widgets
             }
             else
             {
-                pos = std::min(sz, pos + 1);
+                pos = controller->nextBoundary(pos);
             }
             controller->setSelection(shift ? controller->selectionStart() : pos, pos);
             resetCursorBlink();
@@ -801,6 +813,46 @@ namespace systems::leal::campello_widgets
     // Text measurement helpers
     // -------------------------------------------------------------------------
 
+    float RenderTextField::innerWidth() const noexcept
+    {
+        return std::max(0.0f, size_.width - padding_h * 2.0f);
+    }
+
+    float RenderTextField::xIn(const std::string& line, int pos) const
+    {
+        const int clamped = std::clamp(pos, 0, static_cast<int>(line.size()));
+        const float along = measureText(line.substr(0, static_cast<size_t>(clamped)));
+        // Right to left the text ends at the inner right edge and a
+        // position counts from there (exact for right-to-left text; a
+        // left-to-right word inside it is approximated).
+        return text_direction_ == TextDirection::rtl ? innerWidth() - along : along;
+    }
+
+    float RenderTextField::caretX(const std::string& line, int pos) const
+    {
+        const float x = xIn(line, pos);
+        return text_direction_ == TextDirection::rtl ? std::max(0.0f, x - kCursorWidth) : x;
+    }
+
+    float RenderTextField::lineLeft(const std::string& line) const
+    {
+        return text_direction_ == TextDirection::rtl ? innerWidth() - measureText(line) : 0.0f;
+    }
+
+    std::string RenderTextField::shaped(const std::string& line) const
+    {
+        if (text_direction_ != TextDirection::rtl || line.empty()) return line;
+        return "\u200F" + line;   // a right-to-left base direction
+    }
+
+    size_t RenderTextField::nextBoundary(const std::string& text, size_t i)
+    {
+        // The next UTF-8 code point boundary: positions never fall inside a character.
+        ++i;
+        while (i < text.size() && (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80) ++i;
+        return std::min(i, text.size() + 1);
+    }
+
     float RenderTextField::measurePrefix(int byte_end) const
     {
         if (!controller || byte_end <= 0) return 0.0f;
@@ -953,11 +1005,11 @@ namespace systems::leal::campello_widgets
             const std::string& line_text = lines_[line];
 
             int best_idx = 0;
-            float best_dist = std::abs(local_x - 0.0f);
+            float best_dist = std::abs(local_x - xIn(line_text, 0));
 
-            for (size_t i = 1; i <= line_text.size(); ++i)
+            for (size_t i = nextBoundary(line_text, 0); i <= line_text.size(); i = nextBoundary(line_text, i))
             {
-                float x = measureText(line_text.substr(0, i));
+                float x = xIn(line_text, static_cast<int>(i));
                 float dist = std::abs(local_x - x);
                 if (dist < best_dist)
                 {
@@ -979,14 +1031,14 @@ namespace systems::leal::campello_widgets
         if (!controller) return 0;
         const std::string disp = displayText();
         const int len = static_cast<int>(disp.size());
-        if (len == 0 || local_x <= 0.0f) return 0;
+        if (len == 0) return 0;
 
-        float best_dist = std::abs(local_x - 0.0f);
+        float best_dist = std::abs(local_x - xIn(disp, 0));
         int   best_idx  = 0;
 
-        for (int i = 1; i <= len; ++i)
+        for (int i = static_cast<int>(nextBoundary(disp, 0)); i <= len; i = static_cast<int>(nextBoundary(disp, static_cast<size_t>(i))))
         {
-            float x   = measurePrefix(i);
+            float x   = xIn(disp, i);
             float dist = std::abs(local_x - x);
             if (dist < best_dist)
             {
@@ -1021,16 +1073,18 @@ namespace systems::leal::campello_widgets
             int offset_in_line = start - line_start;
             int end_in_line    = std::min(end - line_start, static_cast<int>(line_text.size()));
 
-            float x0 = padding_h + measureText(line_text.substr(0, static_cast<size_t>(offset_in_line)));
-            float x1 = padding_h + measureText(line_text.substr(0, static_cast<size_t>(end_in_line)));
+            const float xa = xIn(line_text, offset_in_line), xb = xIn(line_text, end_in_line);
+            float x0 = padding_h + std::min(xa, xb);
+            float x1 = padding_h + std::max(xa, xb);
             float y  = padding_v + line * line_h - scroll_offset_y_;
 
             return Rect::fromLTWH(x0, y, x1 - x0, line_h);
         }
         else
         {
-            float x0 = padding_h + measurePrefix(start);
-            float x1 = padding_h + measurePrefix(end);
+            const float xa = xIn(disp, start), xb = xIn(disp, end);
+            float x0 = padding_h + std::min(xa, xb);
+            float x1 = padding_h + std::max(xa, xb);
             float y  = padding_v;
             return Rect::fromLTWH(x0, y, x1 - x0, line_h);
         }

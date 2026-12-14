@@ -123,8 +123,8 @@ namespace systems::leal::campello_widgets
         auto& canvas = context.canvas();
         canvas.save();
         canvas.clipRect(Rect::fromLTWH(offset.x, offset.y, size_.width, size_.height));
-        canvas.translate(is_v ? 0.0f : -scroll, is_v ? -scroll : 0.0f);
-        child_->paint(context, offset);
+        canvas.translate(is_v ? 0.0f : -scroll * horizontalSign(), is_v ? -scroll : 0.0f);
+        child_->paint(context, offset + Offset{rtlLead(), 0.0f});
         canvas.restore();
     }
 
@@ -162,7 +162,7 @@ namespace systems::leal::campello_widgets
         const bool   is_v     = (scroll_axis == Axis::vertical);
         const Offset adjusted = is_v
             ? Offset{position.x, position.y + scroll}
-            : Offset{position.x + scroll, position.y};
+            : Offset{position.x + scroll * horizontalSign() - rtlLead(), position.y};
 
         return child_->hitTest(result, adjusted);
     }
@@ -267,7 +267,7 @@ namespace systems::leal::campello_widgets
             velocity_tracker_.reset();
             velocity_tracker_.addPosition(
                 event.timestamp_ms,
-                scroll_axis == Axis::vertical ? event.position.y : event.position.x);
+                scroll_axis == Axis::vertical ? event.position.y : event.position.x * horizontalSign());
             device_kind_   = event.device_kind;
             arena_entry_.reset();
             if (auto* d = pointerDispatcher())
@@ -316,12 +316,12 @@ namespace systems::leal::campello_widgets
             last_pointer_timestamp_ms_ = event.timestamp_ms;
             if (panning_)
             {
-                const float delta = is_v ? dy : dx;
+                const float delta = is_v ? dy : dx * horizontalSign();
                 if (external_delta_redirect) external_delta_redirect(-delta);
                 else                          applyScrollDelta(-delta); // drag up → scroll down
                 velocity_tracker_.addPosition(
                     event.timestamp_ms,
-                    is_v ? event.position.y : event.position.x);
+                    is_v ? event.position.y : event.position.x * horizontalSign());
             }
 
             pan_last_pos_ = event.position;
@@ -372,7 +372,7 @@ namespace systems::leal::campello_widgets
             // the resolver's fallback tier ensures the event still applies
             // instead of silently dropping on trackpad noise.
             const bool  is_v  = (scroll_axis == Axis::vertical);
-            const float delta       = is_v ? event.scroll_delta_y : event.scroll_delta_x;
+            const float delta       = is_v ? event.scroll_delta_y : event.scroll_delta_x * horizontalSign();
             const float cross_delta = is_v ? event.scroll_delta_x : event.scroll_delta_y;
             const bool  dominant    = std::abs(delta) >= std::abs(cross_delta);
             last_pointer_timestamp_ms_ = event.timestamp_ms;

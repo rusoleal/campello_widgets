@@ -77,8 +77,9 @@ namespace systems::leal::campello_widgets
             const auto& w = widget();
 
             auto detector              = std::make_shared<GestureDetector>();
-            detector->key              = anchor_key_;
-            detector->on_long_press    = [this]() { showTooltip(false); };
+            detector->key              = anchor_key_;   // the anchor, even without a long press
+            if (w.show_on_long_press)
+                detector->on_long_press = [this]() { showTooltip(false); };
             detector->child            = w.child;
             if (!w.show_on_hover) return detector;
 

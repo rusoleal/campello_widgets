@@ -60,21 +60,27 @@ namespace systems::leal::campello_widgets
         // Thumb x in global coords
         const float track_left  = offset.x + thumb_radius;
         const float track_right = offset.x + w - thumb_radius;
-        const float thumb_x     = track_left + value * (track_right - track_left);
+        // Right to left the value grows towards the left: 0 at the right.
+        const bool  rtl         = text_direction_ == TextDirection::rtl;
+        const float thumb_x     = rtl ? track_right - value * (track_right - track_left)
+                                      : track_left + value * (track_right - track_left);
 
-        // Inactive track (right of thumb)
-        if (thumb_x < track_right)
+        // The active track runs from the start (the left, or the right
+        // under right-to-left) to the thumb; the inactive one, the rest.
+        const float active_l   = rtl ? thumb_x : track_left;
+        const float active_r   = rtl ? track_right : thumb_x;
+        const float inactive_l = rtl ? track_left : thumb_x;
+        const float inactive_r = rtl ? thumb_x : track_right;
+        if (inactive_r > inactive_l)
         {
             canvas.drawRect(
-                Rect::fromLTWH(thumb_x, cy - tr, track_right - thumb_x, track_height),
+                Rect::fromLTWH(inactive_l, cy - tr, inactive_r - inactive_l, track_height),
                 Paint::filled(inactive_color));
         }
-
-        // Active track (left of thumb)
-        if (thumb_x > track_left)
+        if (active_r > active_l)
         {
             canvas.drawRect(
-                Rect::fromLTWH(track_left, cy - tr, thumb_x - track_left, track_height),
+                Rect::fromLTWH(active_l, cy - tr, active_r - active_l, track_height),
                 Paint::filled(active_color));
         }
 
@@ -140,7 +146,8 @@ namespace systems::leal::campello_widgets
         const float left  = global_offset_.x + thumb_radius;
         const float right = global_offset_.x + size_.width - thumb_radius;
         if (right <= left) return value;
-        return std::clamp((global_x - left) / (right - left), 0.0f, 1.0f);
+        const float t = std::clamp((global_x - left) / (right - left), 0.0f, 1.0f);
+        return text_direction_ == TextDirection::rtl ? 1.0f - t : t;
     }
 
 } // namespace systems::leal::campello_widgets

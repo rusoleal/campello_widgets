@@ -18,6 +18,9 @@ namespace systems::leal::campello_widgets
     {
     public:
         TextSpan span;
+        /// How lines sit in the text's width; `start` is the right edge under
+        /// right-to-left (see `Directionality`).
+        TextAlign text_align = TextAlign::start;
 
         Text() = default;
 

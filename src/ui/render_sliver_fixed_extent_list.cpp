@@ -87,7 +87,7 @@ namespace systems::leal::campello_widgets
     {
         for (auto& [idx, entry] : item_boxes_)
         {
-            if (entry.box) entry.box->paint(context, offset + entry.offset);
+            if (entry.box) entry.box->paint(context, childPaintOffset(offset, entry.offset, entry.box->size().width));
         }
     }
 

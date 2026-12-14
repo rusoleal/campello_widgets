@@ -12,7 +12,8 @@ namespace systems::leal::campello_widgets
 {
 
     /**
-     * @brief Shows a text label when the user long-presses the child widget.
+     * @brief Shows a text label when the user long-presses the child widget,
+     * or rests a pointer on it.
      *
      * The tooltip appears as a floating dark rounded box above (or below) the
      * child and auto-dismisses after `display_duration_ms` milliseconds.
@@ -36,6 +37,10 @@ namespace systems::leal::campello_widgets
         /// `wait_duration_ms`, under (or over) it and centred on it; it
         /// stays until the pointer leaves.
         bool   show_on_hover    = true;
+        /// Show it on a long press too. Turn it off for a child that has a
+        /// long press of its own (dragging, a menu): the tooltip's long
+        /// press would compete with it.
+        bool   show_on_long_press = true;
         double wait_duration_ms = 500.0;
 
         std::optional<Color> background_color;

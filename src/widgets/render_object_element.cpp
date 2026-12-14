@@ -1,5 +1,6 @@
 #include <campello_widgets/widgets/render_object_element.hpp>
 #include <campello_widgets/ui/render_object.hpp>
+#include <campello_widgets/widgets/directionality.hpp>
 
 namespace systems::leal::campello_widgets
 {
@@ -37,6 +38,11 @@ namespace systems::leal::campello_widgets
         // though only one leaf's property was genuinely changing).
         static_cast<const RenderObjectWidget&>(*widget_)
             .updateRenderObject(*render_object_);
+    }
+
+    void RenderObjectElement::willPerformBuild()
+    {
+        if (render_object_) render_object_->setTextDirection(Directionality::of(*this));
     }
 
 } // namespace systems::leal::campello_widgets

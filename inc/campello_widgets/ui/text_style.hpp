@@ -1,5 +1,7 @@
 #pragma once
 
+#include <campello_widgets/ui/text_direction.hpp>
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -71,12 +73,6 @@ namespace systems::leal::campello_widgets
         return (static_cast<unsigned>(set) & static_cast<unsigned>(d)) != 0;
     }
 
-    /** @brief Text direction; for now it only decides what `TextAlign::start`/`end` mean. */
-    enum class TextDirection
-    {
-        ltr,
-        rtl,
-    };
 
     /**
      * @brief Visual styling properties for a run of text.

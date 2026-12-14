@@ -7,7 +7,9 @@ namespace systems::leal::campello_widgets
 
     WidgetRef Text::build(BuildContext&) const
     {
-        return RawText::create(span.text, span.style);
+        auto raw        = RawText::create(span.text, span.style);
+        raw->text_align = text_align;
+        return raw;
     }
 
 
