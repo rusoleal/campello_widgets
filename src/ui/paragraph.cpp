@@ -566,7 +566,7 @@ namespace systems::leal::campello_widgets
                 const TextStyle& style = run.style == npos ? style_.default_style : styles_[run.style].style;
                 std::string text = run.ellipsis ? style_.ellipsis : text_.substr(run.start, run.end - run.start);
                 const float x = origin.x + line.left + run.x;
-                const bool blank = std::all_of(text.begin(), text.end(), isSpace);
+                const bool blank = std::all_of(text.begin(), text.end(), [](char c) { return isSpace(c); });
                 if (!blank) canvas.drawText(TextSpan{drawnText(run, std::move(text)), style}, Offset{x, baseline - run.metrics.baseline()});
 
                 if (style.decoration == TextDecoration::none) continue;

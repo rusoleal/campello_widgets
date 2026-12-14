@@ -136,6 +136,13 @@ if(EMSCRIPTEN AND CAMPELLO_WIDGETS_WASM_SIMD)
     target_link_options(campello_widgets INTERFACE -msimd128)
 endif()
 
+# The sources (and the headers' glyphs) are UTF-8: MSVC reads them in the
+# system code page unless told, so text literals like U'。' break. Public:
+# the tests, the design systems and apps include the same headers.
+if(MSVC)
+    target_compile_options(campello_widgets PUBLIC $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
+endif()
+
 add_library(campello_widgets::campello_widgets ALIAS campello_widgets)
 
 # ---------------------------------------------------------------------------
