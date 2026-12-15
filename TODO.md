@@ -1942,6 +1942,7 @@ and Android.**
 - [x] **AddressSanitizer pass** (2026-12-13, `build/darwin-asan`, unity off): the whole test suite under ASan, and the gallery under `CW_GALLERY_STRESS=1`. Found and fixed: a Hero flight's listener reading a freed `RenderHero` (heap-use-after-free, `hero.cpp`); the replay-cache race between the UI and raster threads (heap-buffer-overflow, `renderer.cpp`).
 - [x] **campello_gpu with the Metal stencil-format fix**: 0.42.1, pinned in 0.43.0.
 - [x] **campello_gpu with the D3D12 copy-layout fix**: 0.42.2, pinned in 0.44.1 (found by Pure Draw on Windows).
+- [x] **campello_gpu with storage textures**: 0.43.0, pinned in 0.45.1 (Pure Draw's compositor writes its display texture).
 - [ ] **AddressSanitizer in CI**: a job that builds with `-fsanitize=address` and runs the universal tests, so races and use-after-frees are caught when they're introduced. Needs CI billing back; discuss before adding.
 - [ ] **Turned shapes, faster:** give the shape and arc pipelines the full transform (a tilted quad, the SDF in the shape's own space), so turned circles and ovals stay on the fast path instead of tessellating. Also clip ovals and clip rounded rects (`PushClipOvalCmd`, `PushClipRRectCmd`) under rotation: not checked yet.
 

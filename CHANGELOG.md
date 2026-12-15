@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-15
+
+### Changed
+- **campello_gpu 0.43.0** (was 0.42.2): storage textures. Compute shaders can write textures (`EntryObjectType::storageTexture`) on Metal, Vulkan, Direct3D 12 and WebGPU, and Metal compute passes bind textures and samplers. Nothing changes for widgets; an app's own compute work can write a texture it then draws (Pure Draw's canvas compositor writes its display texture directly, without a canvas-sized buffer copied into it each frame).
+
 ## [0.45.0] - 2026-12-14
 
 Right to left: every widget mirrors for Arabic, Persian, Urdu, Hebrew and the other right-to-left languages.
