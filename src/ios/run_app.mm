@@ -1317,6 +1317,25 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
     [super sendEvent:event];
 }
 
+// A shake, to DeviceShake. Motion goes to the first responder and up from
+// there, or to the window if there's none: here it's seen either way.
+// Handled, it isn't passed on: UIKit would answer it too, with the
+// responder's NSUndoManager.
+- (void)motionEnded:(UIEventSubtype)motion withEvent:(UIEvent*)event
+{
+    if (motion != UIEventSubtypeMotionShake || !Widgets::DeviceShake::handler() ||
+        self.rootViewController.presentedViewController)
+    {
+        [super motionEnded:motion withEvent:event];
+        return;
+    }
+    Widgets::View::Scope scope(_widgetsView);
+    Widgets::ShakeEvent e;
+    e.undo_enabled = UIAccessibilityIsShakeToUndoEnabled();
+    e.timestamp_ns = steadyNsFromMediaTime(event.timestamp);
+    Widgets::DeviceShake::dispatch(e);
+}
+
 @end
 
 @implementation CampelloViewController
