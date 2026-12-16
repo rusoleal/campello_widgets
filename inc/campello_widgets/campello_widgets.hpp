@@ -164,6 +164,7 @@
 #include <campello_widgets/ui/key_event.hpp>
 #include <campello_widgets/ui/hardware_keyboard.hpp>
 #include <campello_widgets/ui/pencil_input.hpp>
+#include <campello_widgets/ui/device_shake.hpp>
 #include <campello_widgets/ui/focus_node.hpp>
 #include <campello_widgets/ui/focus_manager.hpp>
 #include <campello_widgets/ui/render_gesture_detector.hpp>
