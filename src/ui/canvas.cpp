@@ -494,7 +494,8 @@ namespace systems::leal::campello_widgets
         else if (bounds.isEmpty())
             layer_bounds = current_clip_;
 
-        commands_.push_back(SaveLayerCmd{layer_bounds, paint});
+        const bool cut = bounds.isEmpty() || !(layer_bounds == bounds);
+        commands_.push_back(SaveLayerCmd{layer_bounds, paint, cut});
     }
 
     void Canvas::restore()
@@ -616,8 +617,9 @@ namespace systems::leal::campello_widgets
 
     void Canvas::clipRect(const Rect& rect)
     {
-        const Rect clipped = current_clip_.intersection(transformRectAABB(rect, current_transform_));
-        commands_.push_back(PushClipRectCmd{clipped});
+        const Rect asked   = transformRectAABB(rect, current_transform_);
+        const Rect clipped = current_clip_.intersection(asked);
+        commands_.push_back(PushClipRectCmd{clipped, asked});
         current_clip_ = clipped;
 
         if (!save_stack_.empty())

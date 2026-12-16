@@ -32,6 +32,12 @@ namespace systems::leal::campello_widgets
      * non-transform-deferred bounds/rects), this falls back to a full
      * re-record at the new offset, identical to `PaintCache`'s behavior.
      *
+     * The clip around the content can change too: what was recorded partly
+     * outside it (sliding in from the screen's edge, say) was cut by it. So
+     * a replay at another offset, or under another clip, cuts each plain
+     * clip rect again from the rect asked for (`PushClipRectCmd::asked`); a
+     * picture with a compositing layer that was cut records afresh.
+     *
      * A picture containing a backdrop filter is never replayed at all —
      * not even an identity replay at an unchanged offset — see
      * `PictureLayer::hasBackdropFilter()`'s doc comment for why: its
@@ -111,6 +117,7 @@ namespace systems::leal::campello_widgets
     private:
         PictureLayer picture_;
         Offset       recorded_offset_{};
+        Rect         recorded_clip_{};   ///< the clip around it as it was recorded
         bool         has_recorded_ = false;
 
         static inline std::atomic<uint64_t> next_incarnation_id_{1};

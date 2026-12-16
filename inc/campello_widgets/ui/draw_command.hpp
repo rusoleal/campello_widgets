@@ -139,6 +139,7 @@ namespace systems::leal::campello_widgets
     {
         Rect  bounds;  // Nullable - if empty, uses current clip
         Paint paint;   // For color filter, blend mode
+        bool  cut = false;  // the clip around it made the bounds smaller than asked for
     };
 
     /** @brief Ends a compositing layer opened with SaveLayerCmd. */
@@ -284,7 +285,8 @@ namespace systems::leal::campello_widgets
     /** @brief Push a new clip rectangle onto the clip stack (intersects with current). */
     struct PushClipRectCmd
     {
-        Rect rect;
+        Rect rect;    ///< what's left of it inside the clips around it: the new clip
+        Rect asked;   ///< as asked for, before those cut it; `OffsetLayer` cuts it again where it replays
     };
 
     /** @brief Pop the top clip rectangle from the stack. */

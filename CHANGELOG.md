@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.1] - 2026-12-16
+
+### Fixed
+
+- **Content that slid in from the screen's edge could stay half drawn.** A scroll view (a list, a grid, a repaint boundary) first painted partly outside the clip around it kept its own clip as cut there, and its recording was then moved, cut and all. A replay at another offset, or under a clip that changed, now cuts each clip again from the rect asked for (`PushClipRectCmd::asked`); one with a compositing layer that was cut records afresh. The other way round too: content moved partly out is cut by the clip around it. Tests: `OffsetLayer.*`.
+- **A flick could glide at the wrong speed, or not at all, after a slow frame.** Where the platform says when a touch was sampled (`PointerEvent::timestamp_ns`: iOS, Android), `timestamp_ms` now comes from it rather than from when the event was handled, so moves handled in one go no longer look simultaneous. Test: `ScrollViewFixture.FlickHandledAllAtOnceKeepsTheFingersSpeed`.
+
 ## [0.46.0] - 2026-12-16
 
 ### Added

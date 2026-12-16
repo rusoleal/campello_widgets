@@ -13,12 +13,15 @@ namespace systems::leal::campello_widgets
 
         has_unsafe_geometry_ = false;
         has_backdrop_filter_ = false;
+        has_cut_layer_       = false;
         for (const auto& c : commands_)
         {
             std::visit([this](auto&& cmd) {
                 using T = std::decay_t<decltype(cmd)>;
                 if constexpr (std::is_same_v<T, DrawBackdropFilterBeginCmd>)
                     has_backdrop_filter_ = true;
+                if constexpr (std::is_same_v<T, SaveLayerCmd>)
+                    has_cut_layer_ = has_cut_layer_ || cmd.cut;
                 // PushClipRRectCmd/PushClipOvalCmd/DrawShaderMaskBeginCmd/
                 // SaveLayerCmd all store an absolute bounds rect too, but
                 // OffsetLayer::maybeReplay()'s cheap-reposition path doesn't
