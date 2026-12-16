@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-16
+
 ### Added
 
 - `DeviceShake` (`ui/device_shake.hpp`): one process-wide handler, like `PencilInput`, for a shake of the device (`ShakeEvent`). iOS: `UIEventSubtypeMotionShake`, with whether the user has the system's Shake to Undo on (`undo_enabled`); not called while a system controller is over the window, and without a handler the shake goes on to UIKit. Other platforms never call it. Tests: `DeviceShake.*`.
