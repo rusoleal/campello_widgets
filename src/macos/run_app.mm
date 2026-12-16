@@ -12,6 +12,8 @@
 #import <campello_widgets/ui/render_box.hpp>
 #import <campello_widgets/ui/pointer_event.hpp>
 #import <campello_widgets/ui/pointer_dispatcher.hpp>
+#import <campello_widgets/ui/pencil_input.hpp>
+#import <campello_widgets/ui/frame_timings.hpp>
 #import <campello_widgets/ui/view.hpp>
 #import <campello_widgets/ui/key_event.hpp>
 #import <campello_widgets/ui/focus_manager.hpp>
@@ -72,6 +74,85 @@ namespace {
             }
         }
         return Widgets::Brightness::light;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tablet pens (Wacom and the like)
+// ---------------------------------------------------------------------------
+
+// A tablet's driver moves the cursor with ordinary mouse events, and adds the
+// pen's pressure, lean and buttons to them (subtype TabletPoint). Which end of
+// the pen it is comes apart, as it nears the tablet (proximity).
+namespace {
+    bool     gPenIsEraser = false;
+    uint32_t gPenButton   = Widgets::StylusButtons::none;   // held, sent to PencilInput
+    id       gPenLocalMonitor  = nil;
+    id       gPenGlobalMonitor = nil;
+
+    // NSEvent.timestamp is seconds of system uptime, as CACurrentMediaTime()
+    // and UITouch's: converted to steady_clock by its age now (see ios/run_app.mm).
+    uint64_t steadyNsFromEventTime(NSTimeInterval t)
+    {
+        const double  age_s  = NSProcessInfo.processInfo.systemUptime - t;
+        const int64_t now_ns = (int64_t)Widgets::FrameTimings::nowNs();
+        return (uint64_t)std::max<int64_t>(0, now_ns - (int64_t)(std::max(0.0, age_s) * 1e9));
+    }
+
+    // Mouse events only: the others have no subtype to ask for.
+    bool macosEventIsPen(NSEvent* event)
+    {
+        return event.subtype == NSEventSubtypeTabletPoint;
+    }
+
+    uint32_t macosPenButton(NSEvent* event)
+    {
+        const NSEventButtonMask mask = event.buttonMask;
+        if (mask & NSEventButtonMaskPenLowerSide) return Widgets::StylusButtons::primary;
+        if (mask & NSEventButtonMaskPenUpperSide) return Widgets::StylusButtons::secondary;
+        // Not said which: the right click is the first, any other the second.
+        return event.buttonNumber == 1 ? Widgets::StylusButtons::primary : Widgets::StylusButtons::secondary;
+    }
+
+    void macosFillPen(Widgets::PointerEvent& e, NSEvent* event)
+    {
+        e.device_kind  = gPenIsEraser ? Widgets::PointerDeviceKind::invertedStylus : Widgets::PointerDeviceKind::stylus;
+        e.pressure     = std::clamp((float)event.pressure, 0.0f, 1.0f);
+        e.timestamp_ns = steadyNsFromEventTime(event.timestamp);
+        const NSEventButtonMask mask = event.buttonMask;
+        if (mask & NSEventButtonMaskPenLowerSide) e.stylus_buttons |= Widgets::StylusButtons::primary;
+        if (mask & NSEventButtonMaskPenUpperSide) e.stylus_buttons |= Widgets::StylusButtons::secondary;
+        e.stylus_buttons |= gPenButton;
+        // The lean along each axis, -1..1 for 60 degrees each way, x to the
+        // right and y up the tablet: as one angle and its direction
+        // (clockwise from x, y down), as the other platforms have it.
+        const NSPoint lean = event.tilt;
+        if (lean.x != 0.0 || lean.y != 0.0)
+        {
+            constexpr double kMax = 60.0 * M_PI / 180.0;
+            const double tx = std::tan(std::clamp(lean.x, -1.0, 1.0) * kMax);
+            const double ty = std::tan(std::clamp(-lean.y, -1.0, 1.0) * kMax);
+            e.tilt             = (float)std::atan(std::hypot(tx, ty));
+            e.tilt_orientation = (float)std::atan2(ty, tx);
+        }
+    }
+
+    // The pen nears or leaves. Near, every sample is delivered (125 to 200 a
+    // second) rather than the last of each batch: a stroke's corners are in
+    // them. The app may be behind others as it happens, so both monitors.
+    void macosPenProximity(NSEvent* event)
+    {
+        gPenIsEraser = event.enteringProximity && event.pointingDeviceType == NSPointingDeviceTypeEraser;
+        NSEvent.mouseCoalescingEnabled = !(event.enteringProximity && Widgets::StylusInputOptions::coalesced_samples);
+    }
+
+    void macosWatchPen()
+    {
+        if (gPenLocalMonitor) return;
+        gPenLocalMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskTabletProximity
+                                                                handler:^NSEvent*(NSEvent* e) { macosPenProximity(e); return e; }];
+        gPenGlobalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskTabletProximity
+                                                                  handler:^(NSEvent* e) { macosPenProximity(e); }];
     }
 }
 
@@ -204,38 +285,67 @@ CampelloWindow* campelloWindowForView(const Widgets::View* view)
     return { (float)pt.x - insets.left, flipped_y - insets.top };
 }
 
-- (void)mouseDown:(NSEvent*)event
+// One mouse event, the mouse's or a tablet pen's, as a PointerEvent.
+- (void)sendPointer:(Widgets::PointerEventKind)kind event:(NSEvent*)event button:(Widgets::PointerButton)button
 {
     if (!_dispatcher) return;
-    auto pos = [self pointerOffsetForEvent:event];
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::down, 0,
-        pos, 1.0f, Widgets::PointerDeviceKind::mouse});
+    Widgets::PointerEvent e;
+    e.kind        = kind;
+    e.position    = [self pointerOffsetForEvent:event];
+    e.pressure    = event.type == NSEventTypeMouseMoved ? 0.0f : 1.0f;
+    e.device_kind = Widgets::PointerDeviceKind::mouse;
+    e.button      = button;
+    if (macosEventIsPen(event))
+        macosFillPen(e, event);
+    _dispatcher->handlePointerEvent(e);
+}
+
+// A pen's barrel button, when its driver makes it a right or a middle click.
+// With a PencilInput handler it goes there, as on Android, and the pen's
+// position stays a hover (or its stroke, if the tip is down); without one
+// it's the click, as a mouse's.
+- (BOOL)sendPenButton:(NSEvent*)event down:(BOOL)down
+{
+    if (!macosEventIsPen(event) || !Widgets::PencilInput::handler()) return NO;
+    if (!down && !gPenButton) return NO;   // pressed before there was a handler
+    if (down) gPenButton = macosPenButton(event);
+    Widgets::PencilEvent pe;
+    pe.kind               = down ? Widgets::PencilEventKind::button_down : Widgets::PencilEventKind::button_up;
+    pe.button             = gPenButton;
+    pe.has_hover_position = true;
+    pe.hover_position     = [self pointerOffsetForEvent:event];
+    pe.timestamp_ns       = steadyNsFromEventTime(event.timestamp);
+    if (!down) gPenButton = Widgets::StylusButtons::none;
+    Widgets::PencilInput::dispatch(pe);
+    return YES;
+}
+
+// The pen moving with that button held: a move, whatever the tip does.
+- (BOOL)sendPenButtonDrag:(NSEvent*)event
+{
+    if (!gPenButton || !macosEventIsPen(event)) return NO;
+    [self sendPointer:Widgets::PointerEventKind::move event:event button:Widgets::PointerButton::primary];
+    return YES;
+}
+
+- (void)mouseDown:(NSEvent*)event
+{
+    [self sendPointer:Widgets::PointerEventKind::down event:event button:Widgets::PointerButton::primary];
 }
 
 - (void)mouseMoved:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::move, 0,
-        [self pointerOffsetForEvent:event], 0.0f, Widgets::PointerDeviceKind::mouse});
+    [self sendPointer:Widgets::PointerEventKind::move event:event button:Widgets::PointerButton::primary];
 }
 
 - (void)mouseDragged:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::move, 0,
-        [self pointerOffsetForEvent:event], 1.0f, Widgets::PointerDeviceKind::mouse});
+    [self sendPointer:Widgets::PointerEventKind::move event:event button:Widgets::PointerButton::primary];
 }
 
 - (void)mouseUp:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    auto pos = [self pointerOffsetForEvent:event];
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::up, 0,
-        pos, 1.0f, Widgets::PointerDeviceKind::mouse});
+    [self sendPointer:Widgets::PointerEventKind::up event:event button:Widgets::PointerButton::primary];
 }
 
 // AppKit only calls -mouseDown:/-mouseDragged:/-mouseUp: for the primary
@@ -247,60 +357,43 @@ CampelloWindow* campelloWindowForView(const Widgets::View* view)
 // comment).
 - (void)rightMouseDown:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    auto pos = [self pointerOffsetForEvent:event];
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::down, 0,
-        pos, 1.0f, Widgets::PointerDeviceKind::mouse, Widgets::PointerButton::secondary});
+    if ([self sendPenButton:event down:YES]) return;
+    [self sendPointer:Widgets::PointerEventKind::down event:event button:Widgets::PointerButton::secondary];
 }
 
 - (void)rightMouseDragged:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::move, 0,
-        [self pointerOffsetForEvent:event], 1.0f, Widgets::PointerDeviceKind::mouse, Widgets::PointerButton::secondary});
+    if ([self sendPenButtonDrag:event]) return;
+    [self sendPointer:Widgets::PointerEventKind::move event:event button:Widgets::PointerButton::secondary];
 }
 
 - (void)rightMouseUp:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    auto pos = [self pointerOffsetForEvent:event];
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::up, 0,
-        pos, 1.0f, Widgets::PointerDeviceKind::mouse, Widgets::PointerButton::secondary});
+    if ([self sendPenButton:event down:NO]) return;
+    [self sendPointer:Widgets::PointerEventKind::up event:event button:Widgets::PointerButton::secondary];
+}
+
+static Widgets::PointerButton otherButton(NSEvent* event)
+{
+    return event.buttonNumber == 2 ? Widgets::PointerButton::tertiary : Widgets::PointerButton::unknown;
 }
 
 - (void)otherMouseDown:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    auto pos = [self pointerOffsetForEvent:event];
-    const auto button = event.buttonNumber == 2 ? Widgets::PointerButton::tertiary
-                                                 : Widgets::PointerButton::unknown;
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::down, 0,
-        pos, 1.0f, Widgets::PointerDeviceKind::mouse, button});
+    if ([self sendPenButton:event down:YES]) return;
+    [self sendPointer:Widgets::PointerEventKind::down event:event button:otherButton(event)];
 }
 
 - (void)otherMouseDragged:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    const auto button = event.buttonNumber == 2 ? Widgets::PointerButton::tertiary
-                                                 : Widgets::PointerButton::unknown;
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::move, 0,
-        [self pointerOffsetForEvent:event], 1.0f, Widgets::PointerDeviceKind::mouse, button});
+    if ([self sendPenButtonDrag:event]) return;
+    [self sendPointer:Widgets::PointerEventKind::move event:event button:otherButton(event)];
 }
 
 - (void)otherMouseUp:(NSEvent*)event
 {
-    if (!_dispatcher) return;
-    auto pos = [self pointerOffsetForEvent:event];
-    const auto button = event.buttonNumber == 2 ? Widgets::PointerButton::tertiary
-                                                 : Widgets::PointerButton::unknown;
-    _dispatcher->handlePointerEvent({
-        Widgets::PointerEventKind::up, 0,
-        pos, 1.0f, Widgets::PointerDeviceKind::mouse, button});
+    if ([self sendPenButton:event down:NO]) return;
+    [self sendPointer:Widgets::PointerEventKind::up event:event button:otherButton(event)];
 }
 
 static Widgets::KeyCode macosKeyCodeToKeyCode(unsigned short kc)
@@ -1068,6 +1161,7 @@ static float macosScreenRefreshHz(NSScreen* screen)
 
     // Initialize the platform menu delegate
     campello_widgets_initialize_macos_menu_delegate();
+    macosWatchPen();
 
     // -----------------------------------------------------------------------
     // Create window

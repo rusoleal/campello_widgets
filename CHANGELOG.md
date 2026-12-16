@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pen tablets on macOS** (Wacom and the like). Their pen comes as `stylus` (`invertedStylus` for the eraser end) with pressure, lean and `timestamp_ns`, instead of as a mouse at full pressure, and every sample is delivered while it's near (`StylusInputOptions::coalesced_samples`). A barrel button its driver makes a right or a middle click goes to `PencilInput`'s handler (`button_down`/`button_up`), as on Android; without a handler it stays the click.
+
 ## [0.46.1] - 2026-12-16
 
 ### Fixed
