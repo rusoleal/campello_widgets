@@ -7,6 +7,7 @@
 #include <campello_widgets/ui/draw_command.hpp>
 #include <campello_widgets/ui/image_filter.hpp>
 #include <variant>
+#include <vector>
 
 namespace cw = systems::leal::campello_widgets;
 
@@ -358,4 +359,106 @@ TEST(OffsetLayer, BackdropFilterContentNeverReplaysEvenAtUnchangedOffset)
     if (!replayedAgain)
         layer.record(ctx3, fixedOffset, [&] { paintBackdropFilterContent(ctx3, invocations); });
     EXPECT_EQ(invocations, 3);
+}
+
+namespace
+{
+    // As a scroll view does: clips to its own box, at its offset.
+    void paintBoxClipped(cw::PaintContext& ctx, const cw::Offset& at, int& invocations)
+    {
+        ++invocations;
+        ctx.canvas().save();
+        ctx.canvas().clipRect(cw::Rect::fromLTWH(at.x, at.y, 100.0f, 50.0f));
+        ctx.canvas().save();
+        ctx.canvas().clipRect(cw::Rect::fromLTWH(at.x + 10.0f, at.y, 20.0f, 50.0f));
+        ctx.canvas().restore();
+        ctx.canvas().drawRect(cw::Rect::fromLTWH(at.x, at.y, 40.0f, 30.0f), cw::Paint::filled(cw::Color::black()));
+        ctx.canvas().restore();
+    }
+
+    std::vector<cw::Rect> clipsOf(const cw::DrawList& commands)
+    {
+        std::vector<cw::Rect> out;
+        for (const auto& c : commands)
+            if (const auto* pc = std::get_if<cw::PushClipRectCmd>(&c)) out.push_back(pc->rect);
+        return out;
+    }
+
+    void expectRect(const cw::Rect& r, float x, float y, float w, float h)
+    {
+        EXPECT_FLOAT_EQ(r.x, x);
+        EXPECT_FLOAT_EQ(r.y, y);
+        EXPECT_FLOAT_EQ(r.width, w);
+        EXPECT_FLOAT_EQ(r.height, h);
+    }
+} // namespace
+
+// A panel sliding in from the screen's edge: recorded while half outside,
+// its clips were cut there. Once inside they must be whole.
+TEST(OffsetLayer, ContentRecordedHalfOffScreenIsWholeOnceOnIt)
+{
+    cw::OffsetLayer layer;
+    int invocations = 0;
+    const cw::Size size{100.0f, 50.0f};
+
+    cw::PaintContext ctx1(200.0f, 200.0f);
+    layer.record(ctx1, cw::Offset{-60.0f, 0.0f}, [&] { paintBoxClipped(ctx1, {-60.0f, 0.0f}, invocations); });
+    expectRect(clipsOf(ctx1.commands()).at(0), 0.0f, 0.0f, 40.0f, 50.0f);
+
+    cw::PaintContext ctx2(200.0f, 200.0f);
+    ASSERT_TRUE(layer.maybeReplay(ctx2, cw::Offset{0.0f, 0.0f}, size, /*dirty=*/false));
+    EXPECT_EQ(invocations, 1);
+    const auto clips = clipsOf(ctx2.commands());
+    ASSERT_EQ(clips.size(), 2u);
+    expectRect(clips[0], 0.0f, 0.0f, 100.0f, 50.0f);
+    expectRect(clips[1], 10.0f, 0.0f, 20.0f, 50.0f);
+}
+
+// And the other way: recorded whole, then sliding out under a clip.
+TEST(OffsetLayer, ContentMovedPartlyOutIsCutByTheClipAroundIt)
+{
+    cw::OffsetLayer layer;
+    int invocations = 0;
+    const cw::Size size{100.0f, 50.0f};
+
+    cw::PaintContext ctx1(200.0f, 200.0f);
+    layer.record(ctx1, cw::Offset{0.0f, 0.0f}, [&] { paintBoxClipped(ctx1, {0.0f, 0.0f}, invocations); });
+
+    cw::PaintContext ctx2(200.0f, 200.0f);
+    ASSERT_TRUE(layer.maybeReplay(ctx2, cw::Offset{150.0f, 0.0f}, size, /*dirty=*/false));
+    expectRect(clipsOf(ctx2.commands()).at(0), 150.0f, 0.0f, 50.0f, 50.0f);
+}
+
+TEST(OffsetLayer, AClipThatGrowsAroundStillContentShowsMoreOfIt)
+{
+    cw::OffsetLayer layer;
+    int invocations = 0;
+    const cw::Size size{100.0f, 50.0f};
+
+    cw::PaintContext ctx1(60.0f, 200.0f);
+    layer.record(ctx1, cw::Offset{0.0f, 0.0f}, [&] { paintBoxClipped(ctx1, {0.0f, 0.0f}, invocations); });
+    expectRect(clipsOf(ctx1.commands()).at(0), 0.0f, 0.0f, 60.0f, 50.0f);
+
+    cw::PaintContext ctx2(200.0f, 200.0f);
+    ASSERT_TRUE(layer.maybeReplay(ctx2, cw::Offset{0.0f, 0.0f}, size, /*dirty=*/false));
+    expectRect(clipsOf(ctx2.commands()).at(0), 0.0f, 0.0f, 100.0f, 50.0f);
+}
+
+TEST(OffsetLayer, ACutCompositingLayerRecordsAfreshWhenItMoves)
+{
+    cw::OffsetLayer layer;
+    const cw::Size size{100.0f, 50.0f};
+    const auto record = [&](float x) {
+        cw::PaintContext ctx(200.0f, 200.0f);
+        layer.record(ctx, cw::Offset{x, 0.0f}, [&] {
+            ctx.canvas().saveLayer(cw::Rect::fromLTWH(x, 0.0f, 100.0f, 50.0f), cw::Paint{});
+            ctx.canvas().restore();
+        });
+    };
+    record(-60.0f);
+    cw::PaintContext moved(200.0f, 200.0f);
+    EXPECT_FALSE(layer.maybeReplay(moved, cw::Offset{0.0f, 0.0f}, size, /*dirty=*/false));
+    record(0.0f);
+    cw::PaintContext again(200.0f, 200.0f);
+    EXPECT_TRUE(layer.maybeReplay(again, cw::Offset{20.0f, 0.0f}, size, /*dirty=*/false));
 }

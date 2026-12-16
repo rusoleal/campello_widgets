@@ -58,6 +58,8 @@ namespace systems::leal::campello_widgets
     public:
         bool hasContent() const noexcept { return has_content_; }
         bool hasUnsafeGeometry() const noexcept { return has_unsafe_geometry_; }
+        /** @brief A compositing layer in it was cut by a clip around it: complete only under that clip, in that place. */
+        bool hasCutLayer() const noexcept { return has_cut_layer_; }
         bool hasBackdropFilter() const noexcept { return has_backdrop_filter_; }
         const DrawList& commands() const noexcept { return commands_; }
 
@@ -73,6 +75,7 @@ namespace systems::leal::campello_widgets
         bool     has_content_         = false;
         bool     has_unsafe_geometry_ = false;
         bool     has_backdrop_filter_ = false;
+        bool     has_cut_layer_       = false;
     };
 
 } // namespace systems::leal::campello_widgets

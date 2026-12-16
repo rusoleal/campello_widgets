@@ -4,35 +4,50 @@
 #include <cstdio>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 namespace systems::leal::campello_widgets
 {
 
     namespace
     {
-        // Shifts PushClipRectCmd's stored rect by (dx,dy) — see
-        // PictureLayer's doc comment for why it's the one command among a
-        // cheap-repositioned picture's contents whose sole consumer
-        // (`current_clip = c.rect`) never re-applies the ambient transform,
-        // so a replayed copy needs its absolute geometry corrected by hand.
+        // The commands moved by (dx,dy), for a replay inside `outer`.
+        // PushClipRectCmd is the one command among a cheap-repositioned
+        // picture's contents whose sole consumer (`current_clip = c.rect`)
+        // never re-applies the ambient transform (see PictureLayer's doc
+        // comment), so its geometry is corrected by hand: the rect asked
+        // for is moved, then cut by the clips around it as they are now.
+        // Shifting the rect already cut isn't enough: content recorded
+        // half outside `outer` would stay half drawn once inside.
         // Everything else passes through unchanged.
-        DrawList shiftClipRects(const DrawList& commands, float dx, float dy)
+        DrawList moveClipRects(const DrawList& commands, float dx, float dy, const Rect& outer)
         {
-            DrawList shifted;
-            shifted.reserve(commands.size());
+            DrawList moved;
+            moved.reserve(commands.size());
+            Rect              clip = outer;
+            std::vector<Rect> around;   // one a clip push, of any shape: they share PopClipRectCmd
             for (const auto& cmd : commands)
             {
                 std::visit([&](auto arg) {
                     using T = std::decay_t<decltype(arg)>;
                     if constexpr (std::is_same_v<T, PushClipRectCmd>)
                     {
-                        arg.rect.x += dx;
-                        arg.rect.y += dy;
+                        around.push_back(clip);
+                        arg.asked.x += dx;
+                        arg.asked.y += dy;
+                        arg.rect = clip = clip.intersection(arg.asked);
                     }
-                    shifted.push_back(arg);
+                    else if constexpr (std::is_same_v<T, PushClipRRectCmd> || std::is_same_v<T, PushClipOvalCmd> ||
+                                       std::is_same_v<T, PushClipPathCmd>)
+                        around.push_back(clip);
+                    else if constexpr (std::is_same_v<T, PopClipRectCmd>)
+                    {
+                        if (!around.empty()) { clip = around.back(); around.pop_back(); }
+                    }
+                    moved.push_back(arg);
                 }, cmd);
             }
-            return shifted;
+            return moved;
         }
     }
 
@@ -88,7 +103,8 @@ namespace systems::leal::campello_widgets
 
         Canvas& canvas = context.canvas();
 
-        if (offset == recorded_offset_)
+        const bool same_clip = canvas.currentClip() == recorded_clip_;
+        if (offset == recorded_offset_ && same_clip)
         {
             // A backdrop filter's noteBackdropFilter() side effect must run
             // every frame this content paints, dirty or not, moved or not —
@@ -116,7 +132,7 @@ namespace systems::leal::campello_widgets
             return true;
         }
 
-        // Offset changed — content visibly moved either way (safe delta
+        // Offset changed, or the clip around it did — content visibly moved either way (safe delta
         // translate below, or a forced full re-record for unsafe geometry
         // or a backdrop filter), so both the vacated and the
         // newly-occupied screen region changed. This must be reported
@@ -135,14 +151,14 @@ namespace systems::leal::campello_widgets
         if (picture_.hasBackdropFilter())
             return false;
 
-        if (picture_.hasUnsafeGeometry())
+        if (picture_.hasUnsafeGeometry() || picture_.hasCutLayer())
             return false;
 
         // Cheap reposition: wrapping the cached content in a delta
         // translate is equivalent to a fresh recording at the new offset —
         // see the class doc comment for why that's true even for the
         // absolute-baked geometry PictureLayer no longer flags as unsafe.
-        // shiftClipRects() handles the one exception (PushClipRectCmd) by
+        // moveClipRects() handles the one exception (PushClipRectCmd) by
         // hand; everything else needs no adjustment beyond the translate.
         const float dx = offset.x - recorded_offset_.x;
         const float dy = offset.y - recorded_offset_.y;
@@ -161,7 +177,7 @@ namespace systems::leal::campello_widgets
         // purely an opt-in performance signal, not a correctness
         // requirement of the reposition itself.
         canvas.appendRecorded(DrawList{CacheReplayBeginCmd{this, incarnation_id_}});
-        canvas.appendRecorded(shiftClipRects(picture_.commands(), dx, dy));
+        canvas.appendRecorded(moveClipRects(picture_.commands(), dx, dy, canvas.currentClip()));
         canvas.appendRecorded(DrawList{CacheReplayEndCmd{}});
         canvas.restore();
         return true;
@@ -191,6 +207,7 @@ namespace systems::leal::campello_widgets
 
         picture_.record(context, paintContent);
         recorded_offset_ = offset;
+        recorded_clip_   = context.canvas().currentClip();
         has_recorded_     = true;
     }
 
