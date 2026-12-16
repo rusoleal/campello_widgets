@@ -32,6 +32,7 @@
 
 #import "../gpu/metal/metal_draw_backend.hpp"
 #import "macos_window_internal.h"
+#include "../ui/pen_lean.hpp"
 #import <campello_widgets/ui/platform_windowing.hpp>
 #import <campello_gpu/surface.hpp>
 
@@ -124,17 +125,12 @@ namespace {
         if (mask & NSEventButtonMaskPenUpperSide) e.stylus_buttons |= Widgets::StylusButtons::secondary;
         e.stylus_buttons |= gPenButton;
         // The lean along each axis, -1..1 for 60 degrees each way, x to the
-        // right and y up the tablet: as one angle and its direction
-        // (clockwise from x, y down), as the other platforms have it.
+        // right and y up the tablet.
         const NSPoint lean = event.tilt;
-        if (lean.x != 0.0 || lean.y != 0.0)
-        {
-            constexpr double kMax = 60.0 * M_PI / 180.0;
-            const double tx = std::tan(std::clamp(lean.x, -1.0, 1.0) * kMax);
-            const double ty = std::tan(std::clamp(-lean.y, -1.0, 1.0) * kMax);
-            e.tilt             = (float)std::atan(std::hypot(tx, ty));
-            e.tilt_orientation = (float)std::atan2(ty, tx);
-        }
+        constexpr double kMax = 60.0 * M_PI / 180.0;
+        const auto l = Widgets::PenLean::fromAxes(lean.x * kMax, -lean.y * kMax);
+        e.tilt             = l.tilt;
+        e.tilt_orientation = l.orientation;
     }
 
     // The pen nears or leaves. Near, every sample is delivered (125 to 200 a
