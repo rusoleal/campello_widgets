@@ -212,6 +212,41 @@ TEST_F(ScrollViewFixture, WheelEventRoutesThroughRedirectHookWhenSet)
     EXPECT_FLOAT_EQ(controller->offset(), 0.0f);
 }
 
+// A slow frame: the whole drag is handled in one go afterwards. The speed at
+// release comes from when the finger moved, not from when that was handled.
+TEST_F(ScrollViewFixture, FlickHandledAllAtOnceKeepsTheFingersSpeed)
+{
+    auto flick = [&](uint64_t rest_ms) {
+        controller->jumpTo(0.0f);
+        const uint64_t now_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+        uint64_t t = now_ns - 600'000'000;
+        auto send = [&](cw::PointerEventKind kind, float y) {
+            cw::PointerEvent e;
+            e.kind         = kind;
+            e.position     = {0.0f, y};
+            e.timestamp_ns = t;
+            dispatcher->handlePointerEvent(e);
+        };
+        send(cw::PointerEventKind::down, 190.0f);
+        for (int i = 1; i <= 8; ++i)
+        {
+            t += 10'000'000;
+            send(cw::PointerEventKind::move, 190.0f - 10.0f * i);   // 1000 px/s
+        }
+        t += rest_ms * 1'000'000;
+        send(cw::PointerEventKind::up, 110.0f);
+        const float lifted = controller->offset();
+        dispatcher->tick(now_ns / 1'000'000 + 1000);
+        dispatcher->tick(now_ns / 1'000'000 + 1010);
+        return controller->offset() - lifted;
+    };
+    const float glided = flick(5);   // 10 ms at about 1000 px/s
+    EXPECT_GT(glided, 7.0f);
+    EXPECT_LT(glided, 12.0f);
+    EXPECT_FLOAT_EQ(flick(200), 0.0f) << "the finger rested before lifting";
+}
+
 // onTick()'s own spring-back/momentum must NOT be redirected -- see
 // RenderListView's own MomentumIsNotRedirectedEvenWithHookSet for the same
 // reasoning, adapted to this class's dispatcher.tick()-driven momentum path.

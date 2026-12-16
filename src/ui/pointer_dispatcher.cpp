@@ -214,7 +214,11 @@ namespace systems::leal::campello_widgets
         // calling this, and that value is respected as-is.
         PointerEvent stamped = event;
         if (stamped.timestamp_ms == 0)
-            stamped.timestamp_ms = currentMonotonicMs();
+            // When the input happened, if the platform says so (the same clock):
+            // moves handled in one go after a slow frame would otherwise look
+            // simultaneous, and a flick's speed come out as nothing or absurd.
+            stamped.timestamp_ms = stamped.timestamp_ns != 0 ? stamped.timestamp_ns / 1'000'000
+                                                             : currentMonotonicMs();
 
         // A press hides keyboard focus rings (the highlight mode follows the
         // last kind of input, as Flutter's).
