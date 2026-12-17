@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-17
+
+Pen tablets on the desktop, and Windows draws what the pointer does sooner.
+
 ### Added
 
 - **Pen tablets on macOS** (Wacom and the like). Their pen comes as `stylus` (`invertedStylus` for the eraser end) with pressure, lean and `timestamp_ns`, instead of as a mouse at full pressure, and every sample is delivered while it's near (`StylusInputOptions::coalesced_samples`). A barrel button its driver makes a right or a middle click goes to `PencilInput`'s handler (`button_down`/`button_up`), as on Android; without a handler it stays the click.
 - **Pens on Windows** (tablets and pen screens, through Windows Ink: `WM_POINTER`). The same: `stylus` and `invertedStylus` with pressure, lean, `timestamp_ns`, a position finer than a pixel and every sample between two messages. The barrel button goes to `PencilInput`'s handler, or touching with it held is a right click; a second button whose driver makes it a middle click is the second. Windows' own rings and press-and-hold are off for the pen. Tests (the lean, both platforms): `PenLean.*`.
+
+### Changed
+
+- **campello_gpu 0.44.0** (was 0.43.0): on Direct3D 12, uploads, small buffers and command encoders no longer wait for the GPU.
+- **Windows: frames no longer queue up after a late one.** Presenting once a refresh never shortened the queue, so everything drawn stayed a refresh or more behind the pointer until the window went idle. A frame now starts once at most one is still on its way to the screen (`Surface::waitForNextFrame()`). With campello_gpu 0.44.0, in Pure Draw on an Intel Iris 550: 40 ms from the pointer's move to the screen instead of 97, and 60 frames a second instead of about 32 while painting.
+- **Windows: a gradient keeps its colour ramp texture** between frames (the 32 used last) instead of making and uploading one for every draw.
 
 ## [0.46.1] - 2026-12-16
 
