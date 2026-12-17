@@ -440,6 +440,19 @@ private:
         const std::vector<Color>& colors,
         const std::vector<float>& stops);
 
+    // The gradients drawn recently: a mask that stays on screen keeps its
+    // ramp texture instead of making and uploading one every frame.
+    struct GradientLUT
+    {
+        std::vector<Color>                     colors;
+        std::vector<float>                     stops;
+        std::shared_ptr<campello_gpu::Texture> texture;
+        uint64_t                               used = 0;
+    };
+    static constexpr size_t  kMaxGradientLUTs = 32;
+    std::vector<GradientLUT> gradient_luts_;
+    uint64_t                 gradient_lut_uses_ = 0;
+
     // ------------------------------------------------------------------
     // Plain vertex-buffer pool — real per-vertex (x, y, w[, u, v]) data for
     // the rect/quad pipelines (see drawFilledQuad()/drawTexturedQuad()).

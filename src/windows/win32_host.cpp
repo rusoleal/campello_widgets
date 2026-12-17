@@ -59,6 +59,26 @@ namespace systems::leal::campello_widgets::win32
         HANDLE            g_vsync_event  = nullptr;  // auto-reset
         HANDLE            g_vsync_thread = nullptr;
 
+        // What the windows that asked for a frame present to: the vsync
+        // thread lets their queued frames be shown first.
+        std::mutex                                g_waiting_mutex;
+        std::vector<std::weak_ptr<GPU::Surface>>  g_waiting;
+
+        void waitForQueuedFrames()
+        {
+            std::vector<std::weak_ptr<GPU::Surface>> waiting;
+            {
+                std::lock_guard<std::mutex> lock(g_waiting_mutex);
+                waiting.swap(g_waiting);
+            }
+            // A composition at a time, so the frame starts right after one. Not
+            // for long: a window that isn't shown may never report a frame.
+            int refreshes = 0;
+            for (const auto& w : waiting)
+                if (const auto surface = w.lock())
+                    while (!surface->waitForNextFrame(0) && refreshes++ < 3) DwmFlush();
+        }
+
         std::function<void()>             g_window_destroyed_hook;
 
         std::mutex                        g_task_mutex;
@@ -77,6 +97,10 @@ namespace systems::leal::campello_widgets::win32
                 if (WaitForSingleObject(g_vsync_event, 200) == WAIT_TIMEOUT) continue;
                 if (!g_vsync_running.load(std::memory_order_acquire)) break;
                 DwmFlush();
+                // After a late frame there is one too many on its way, and at a
+                // frame a refresh there always would be: everything drawn would
+                // stay a refresh late. This one waits for it.
+                waitForQueuedFrames();
                 // One pending frame message at a time; the UI thread clears
                 // the flag when it handles it.
                 if (!g_frame_posted.exchange(true) && g_host_hwnd)
@@ -551,6 +575,11 @@ namespace systems::leal::campello_widgets::win32
 
     void Win32Window::requestFrame()
     {
+        if (!needs_frame_ && surface_)
+        {
+            std::lock_guard<std::mutex> lock(g_waiting_mutex);
+            g_waiting.push_back(surface_);
+        }
         needs_frame_ = true;
         signalVsync();
     }

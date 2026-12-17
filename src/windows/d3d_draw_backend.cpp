@@ -2408,6 +2408,13 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::buildGradientLUT(
 {
     if (colors.empty()) return nullptr;
 
+    for (GradientLUT& kept : gradient_luts_)
+        if (kept.colors == colors && kept.stops == stops)
+        {
+            kept.used = ++gradient_lut_uses_;
+            return kept.texture;
+        }
+
     // `stops` must be the same size as `colors` to index safely below; an
     // omitted or mismatched-size list falls back to evenly-spaced stops
     // (matches Flutter's Gradient.stops semantics) rather than indexing OOB.
@@ -2471,7 +2478,11 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::buildGradientLUT(
             static_cast<int>(GPU::TextureUsage::copyDst)));
     if (!lut) return nullptr;
 
-    lut->upload(0, static_cast<uint64_t>(kLutSize * 4), data.data());
+    if (!lut->upload(0, static_cast<uint64_t>(kLutSize * 4), data.data())) return lut;
+    if (gradient_luts_.size() >= kMaxGradientLUTs)  // an animated gradient: the least recent goes
+        gradient_luts_.erase(std::min_element(gradient_luts_.begin(), gradient_luts_.end(),
+            [](const GradientLUT& a, const GradientLUT& b) { return a.used < b.used; }));
+    gradient_luts_.push_back({colors, stops, lut, ++gradient_lut_uses_});
     return lut;
 }
 
