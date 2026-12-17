@@ -14,12 +14,15 @@
 #include <campello_widgets/ui/focus_manager.hpp>
 #include <campello_widgets/ui/text_input_manager.hpp>
 #include <campello_widgets/ui/hardware_keyboard.hpp>
+#include <campello_widgets/ui/pencil_input.hpp>
+#include <campello_widgets/ui/frame_timings.hpp>
 
 #include <campello_gpu/device.hpp>
 #include <campello_gpu/surface.hpp>
 #include <campello_gpu/constants/pixel_format.hpp>
 
 #include "d3d_draw_backend.hpp"
+#include "../ui/pen_lean.hpp"
 
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -56,6 +59,26 @@ namespace systems::leal::campello_widgets::win32
         HANDLE            g_vsync_event  = nullptr;  // auto-reset
         HANDLE            g_vsync_thread = nullptr;
 
+        // What the windows that asked for a frame present to: the vsync
+        // thread lets their queued frames be shown first.
+        std::mutex                                g_waiting_mutex;
+        std::vector<std::weak_ptr<GPU::Surface>>  g_waiting;
+
+        void waitForQueuedFrames()
+        {
+            std::vector<std::weak_ptr<GPU::Surface>> waiting;
+            {
+                std::lock_guard<std::mutex> lock(g_waiting_mutex);
+                waiting.swap(g_waiting);
+            }
+            // A composition at a time, so the frame starts right after one. Not
+            // for long: a window that isn't shown may never report a frame.
+            int refreshes = 0;
+            for (const auto& w : waiting)
+                if (const auto surface = w.lock())
+                    while (!surface->waitForNextFrame(0) && refreshes++ < 3) DwmFlush();
+        }
+
         std::function<void()>             g_window_destroyed_hook;
 
         std::mutex                        g_task_mutex;
@@ -74,6 +97,10 @@ namespace systems::leal::campello_widgets::win32
                 if (WaitForSingleObject(g_vsync_event, 200) == WAIT_TIMEOUT) continue;
                 if (!g_vsync_running.load(std::memory_order_acquire)) break;
                 DwmFlush();
+                // After a late frame there is one too many on its way, and at a
+                // frame a refresh there always would be: everything drawn would
+                // stay a refresh late. This one waits for it.
+                waitForQueuedFrames();
                 // One pending frame message at a time; the UI thread clears
                 // the flag when it handles it.
                 if (!g_frame_posted.exchange(true) && g_host_hwnd)
@@ -426,6 +453,15 @@ namespace systems::leal::campello_widgets::win32
 
         view_.setFrameRequestCallback([this] { requestFrame(); });
 
+        // A pen held still is a pen held still, not a right click; and no
+        // rings of Windows' own around it.
+        for (FEEDBACK_TYPE f : { FEEDBACK_PEN_BARRELVISUALIZATION, FEEDBACK_PEN_TAP, FEEDBACK_PEN_DOUBLETAP,
+                                 FEEDBACK_PEN_PRESSANDHOLD, FEEDBACK_PEN_RIGHTTAP })
+        {
+            BOOL off = FALSE;
+            SetWindowFeedbackSetting(hwnd_, f, 0, sizeof(off), &off);
+        }
+
         // Precision-touchpad gestures with phases (falls back to
         // WM_MOUSEWHEEL if DirectManipulation is unavailable).
         touchpad_.init(hwnd_, [this](float dx, float dy, ScrollPhase phase) {
@@ -539,6 +575,11 @@ namespace systems::leal::campello_widgets::win32
 
     void Win32Window::requestFrame()
     {
+        if (!needs_frame_ && surface_)
+        {
+            std::lock_guard<std::mutex> lock(g_waiting_mutex);
+            g_waiting.push_back(surface_);
+        }
         needs_frame_ = true;
         signalVsync();
     }
@@ -608,6 +649,7 @@ namespace systems::leal::campello_widgets::win32
         switch (msg)
         {
         case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+        case WM_POINTERDOWN:
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
             if (Win32Window* modal = forView(view_.inputBlocker()))
                 SetForegroundWindow(modal->hwnd());
@@ -670,6 +712,161 @@ namespace systems::leal::campello_widgets::win32
             return;
         }
         view_.pointerDispatcher().handlePointerEvent(e);
+    }
+
+    namespace
+    {
+        // The mouse messages Windows makes up from a pen (or a finger) carry
+        // this in GetMessageExtraInfo(); bit 7 says finger.
+        bool madeUpFromPen()
+        {
+            const auto info = static_cast<uint32_t>(GetMessageExtraInfo());
+            return (info & 0xFFFFFF00u) == 0xFF515700u && (info & 0x80u) == 0;
+        }
+
+        // A pointer sample's time (QueryPerformanceCounter) on steady_clock.
+        uint64_t steadyNsFromCounter(UINT64 counter)
+        {
+            LARGE_INTEGER now, hz;
+            if (counter == 0 || !QueryPerformanceCounter(&now) || !QueryPerformanceFrequency(&hz)) return 0;
+            const double age_s = std::max(0.0, double(now.QuadPart - int64_t(counter)) / double(hz.QuadPart));
+            return static_cast<uint64_t>(std::max<int64_t>(0, int64_t(FrameTimings::nowNs()) - int64_t(age_s * 1e9)));
+        }
+
+        // Where a pen is on the screen, in pixels: from the tablet's own
+        // finer units, as ptPixelLocation is whole pixels.
+        bool penOnScreen(const POINTER_INFO& info, double& x, double& y)
+        {
+            x = info.ptPixelLocation.x;
+            y = info.ptPixelLocation.y;
+            RECT tablet = {}, display = {};
+            if (!GetPointerDeviceRects(info.sourceDevice, &tablet, &display)) return false;
+            const double w = tablet.right - tablet.left, h = tablet.bottom - tablet.top;
+            if (w <= 0 || h <= 0) return false;
+            const double fx = display.left + (info.ptHimetricLocation.x - tablet.left) * (display.right - display.left) / w;
+            const double fy = display.top + (info.ptHimetricLocation.y - tablet.top) * (display.bottom - display.top) / h;
+            // Not the same place (a driver that maps the tablet otherwise): whole pixels, then.
+            if (std::abs(fx - x) > 2.0 || std::abs(fy - y) > 2.0) return false;
+            x = fx;
+            y = fy;
+            return true;
+        }
+    }
+
+    void Win32Window::penButton(uint32_t button, bool down, Offset at, uint64_t t_ns)
+    {
+        if (down == ((pen_buttons_ & button) != 0)) return;
+        pen_buttons_ = down ? pen_buttons_ | button : pen_buttons_ & ~button;
+        PencilEvent pe;
+        pe.kind               = down ? PencilEventKind::button_down : PencilEventKind::button_up;
+        pe.button             = button;
+        pe.has_hover_position = true;
+        pe.hover_position     = at;
+        pe.timestamp_ns       = t_ns;
+        PencilInput::dispatch(pe);
+    }
+
+    // A pen's WM_POINTER* message, as stylus events: hover, contact, pressure
+    // and lean, every sample since the last message. Its barrel button goes
+    // to PencilInput's handler; without one, touching with it held is a right
+    // click. False for what isn't a pen: a finger's and the touchpad's go on
+    // to Windows, which makes mouse messages of them.
+    bool Win32Window::dispatchPen(UINT msg, WPARAM wparam)
+    {
+        const UINT32 id = GET_POINTERID_WPARAM(wparam);
+        POINTER_INPUT_TYPE type = PT_POINTER;
+        if (!GetPointerType(id, &type) || type != PT_PEN) return false;
+
+        auto& dispatcher = view_.pointerDispatcher();
+        const auto leave = [&](PointerEventKind kind, Offset at) {
+            PointerEvent e;
+            e.kind        = kind;
+            e.pointer_id  = 0;
+            e.device_kind = PointerDeviceKind::stylus;
+            e.pressure    = 0.0f;
+            e.position    = at;
+            dispatcher.handlePointerEvent(e);
+        };
+        if (msg == WM_POINTERCAPTURECHANGED)
+        {
+            if (pen_down_) leave(PointerEventKind::cancel, pen_at_);
+            pen_down_ = false;
+            return true;
+        }
+        if (msg == WM_POINTERLEAVE)
+        {
+            penButton(StylusButtons::primary, false, pen_at_, 0);
+            penButton(StylusButtons::secondary, false, pen_at_, 0);
+            if (pen_down_) leave(PointerEventKind::cancel, pen_at_);
+            pen_down_ = pen_near_ = pen_barrel_ = false;
+            leave(PointerEventKind::cancel, pen_at_);                // a hovering pen's leaving
+            leave(PointerEventKind::move, { -1.0e6f, -1.0e6f });     // every hover ends
+            return true;
+        }
+
+        std::vector<POINTER_PEN_INFO> samples(1);
+        UINT32 count = 1;
+        if (!GetPointerPenInfo(id, samples.data())) return true;
+        if (msg == WM_POINTERUPDATE && StylusInputOptions::coalesced_samples && samples[0].pointerInfo.historyCount > 1)
+        {
+            count = std::min<UINT32>(samples[0].pointerInfo.historyCount, 256);
+            const POINTER_PEN_INFO newest = samples[0];
+            samples.resize(count);
+            if (!GetPointerPenInfoHistory(id, &count, samples.data())) { samples.assign(1, newest); count = 1; }
+            count = std::min<UINT32>(count, static_cast<UINT32>(samples.size()));
+        }
+
+        const float dpr = devicePixelRatio();
+        POINT corner = { 0, 0 };
+        ClientToScreen(hwnd_, &corner);
+        pen_near_ = true;
+        for (UINT32 i = count; i-- > 0;)   // the history is newest first
+        {
+            const POINTER_PEN_INFO& s = samples[i];
+            double x, y;
+            penOnScreen(s.pointerInfo, x, y);
+            PointerEvent e;
+            e.pointer_id   = 0;
+            e.position     = pen_at_ = { static_cast<float>((x - corner.x) / dpr), static_cast<float>((y - corner.y) / dpr) };
+            e.device_kind  = (s.penFlags & (PEN_FLAG_INVERTED | PEN_FLAG_ERASER)) ? PointerDeviceKind::invertedStylus
+                                                                                  : PointerDeviceKind::stylus;
+            e.timestamp_ns = steadyNsFromCounter(s.pointerInfo.PerformanceCount);
+            const bool touching = (s.pointerInfo.pointerFlags & POINTER_FLAG_INCONTACT) != 0;
+            e.pressure = !touching ? 0.0f
+                       : (s.penMask & PEN_MASK_PRESSURE) ? std::clamp(static_cast<float>(s.pressure) / 1024.0f, 0.0f, 1.0f) : 1.0f;
+            constexpr double kDegree = 3.14159265358979323846 / 180.0;
+            const auto lean = PenLean::fromAxes((s.penMask & PEN_MASK_TILT_X) ? s.tiltX * kDegree : 0.0,
+                                                (s.penMask & PEN_MASK_TILT_Y) ? s.tiltY * kDegree : 0.0);
+            e.tilt             = lean.tilt;
+            e.tilt_orientation = lean.orientation;
+
+            const bool barrel = (s.penFlags & PEN_FLAG_BARREL) != 0;
+            if (barrel != pen_barrel_)
+            {
+                pen_barrel_ = barrel;
+                if (PencilInput::handler() || !barrel) penButton(StylusButtons::primary, barrel, e.position, e.timestamp_ns);
+            }
+            e.stylus_buttons = pen_buttons_ | (barrel ? StylusButtons::primary : StylusButtons::none);
+
+            const bool last = i == 0;
+            if (last && msg == WM_POINTERDOWN && !pen_down_)
+            {
+                pen_down_ = true;
+                pen_as_   = barrel && !PencilInput::handler() ? PointerButton::secondary : PointerButton::primary;
+                e.kind    = PointerEventKind::down;
+            }
+            else if (last && msg == WM_POINTERUP)
+            {
+                if (!pen_down_) continue;
+                pen_down_ = false;
+                e.kind    = (s.pointerInfo.pointerFlags & POINTER_FLAG_CANCELED) ? PointerEventKind::cancel : PointerEventKind::up;
+            }
+            else e.kind = PointerEventKind::move;
+            e.button = pen_as_;
+            if (e.kind == PointerEventKind::up || e.kind == PointerEventKind::cancel) pen_as_ = PointerButton::primary;
+            dispatcher.handlePointerEvent(e);
+        }
+        return true;
     }
 
     void Win32Window::dispatchTouchpadScroll(float dx, float dy, ScrollPhase phase)
@@ -818,7 +1015,19 @@ namespace systems::leal::campello_widgets::win32
             }
             return DefWindowProcW(hwnd_, msg, wparam, lparam);
 
+        case WM_POINTERDOWN: case WM_POINTERUPDATE: case WM_POINTERUP:
+        case WM_POINTERLEAVE: case WM_POINTERCAPTURECHANGED:
+            if (msg == WM_POINTERDOWN || msg == WM_POINTERUPDATE)
+            {
+                POINTER_INPUT_TYPE type = PT_POINTER;
+                if (GetPointerType(GET_POINTERID_WPARAM(wparam), &type) && type == PT_PEN && !scopedInputAllowed(msg)) return 0;
+            }
+            // Handled here, Windows makes no mouse messages of it.
+            if (dispatchPen(msg, wparam)) return 0;
+            return DefWindowProcW(hwnd_, msg, wparam, lparam);
+
         case WM_MOUSEMOVE:
+            if (pen_near_ && madeUpFromPen()) return 0;   // its own messages said it, and more
             if (!mouse_inside_)
             {
                 TRACKMOUSEEVENT tme = {};
@@ -850,6 +1059,21 @@ namespace systems::leal::campello_widgets::win32
         case WM_LBUTTONDBLCLK: case WM_RBUTTONDBLCLK: case WM_MBUTTONDBLCLK:
         case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_MBUTTONUP:
         case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+            if (pen_near_ && msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL)
+            {
+                if (madeUpFromPen()) return 0;
+                // Windows knows one barrel button. Others come as the click
+                // their driver makes of them: the right one's, or the middle one's.
+                const bool right  = msg == WM_RBUTTONDOWN || msg == WM_RBUTTONDBLCLK || msg == WM_RBUTTONUP;
+                const bool middle = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK || msg == WM_MBUTTONUP;
+                const bool down   = msg != WM_RBUTTONUP && msg != WM_MBUTTONUP;
+                const uint32_t button = right ? StylusButtons::primary : middle ? StylusButtons::secondary : StylusButtons::none;
+                if (button && (down ? static_cast<bool>(PencilInput::handler()) : (pen_buttons_ & button) != 0))
+                {
+                    if (scopedInputAllowed(msg)) penButton(button, down, pen_at_, 0);
+                    return 0;
+                }
+            }
             if (scopedInputAllowed(msg)) dispatchPointer(msg, wparam, lparam);
             return 0;
 

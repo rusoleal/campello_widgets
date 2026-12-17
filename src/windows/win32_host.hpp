@@ -146,6 +146,8 @@ namespace systems::leal::campello_widgets
         private:
             bool  scopedInputAllowed(UINT msg);
             void  dispatchPointer(UINT msg, WPARAM wparam, LPARAM lparam);
+            bool  dispatchPen(UINT msg, WPARAM wparam);
+            void  penButton(uint32_t button, bool down, Offset at, uint64_t t_ns);
             void  dispatchKey(UINT msg, WPARAM wparam, LPARAM lparam);
             void  dispatchTouchpadScroll(float dx, float dy, ScrollPhase phase);
             float refreshHz() const;
@@ -162,6 +164,12 @@ namespace systems::leal::campello_widgets
             bool                                  positioned_   = false;
             bool                                  covers_monitor_ = false;
             bool                                  mouse_inside_ = false;
+            bool                                  pen_near_     = false;  // a pen over this window
+            bool                                  pen_down_     = false;  // touching, its down sent
+            PointerButton                         pen_as_       = PointerButton::primary;  // what that down was
+            bool                                  pen_barrel_   = false;  // the barrel button, as its last sample said
+            uint32_t                              pen_buttons_  = 0;      // held, sent to PencilInput (StylusButtons)
+            Offset                                pen_at_;
             bool                                  in_frame_     = false;
             HCURSOR                               cursor_       = nullptr;
             bool                                  cursor_hidden_ = false;  ///< SystemMouseCursor::none
