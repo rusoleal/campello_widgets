@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.1] - 2026-12-18
+
+### Changed
+- **campello_gpu 0.45.0** (was 0.44.0): `Device::setPipelineCacheDirectory()` keeps compiled compute pipelines between runs on Direct3D 12 (some drivers take half a second to make each). Nothing changes for widgets; an app turns it on for its own compute work (Pure Draw's watercolour: 2.1 s of pipelines in a first run, 15 ms after, on an Intel Iris 550).
+
 ## [0.47.0] - 2026-12-17
 
 Pen tablets on the desktop, and Windows draws what the pointer does sooner.

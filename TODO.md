@@ -1943,6 +1943,8 @@ and Android.**
 - [x] **campello_gpu with the Metal stencil-format fix**: 0.42.1, pinned in 0.43.0.
 - [x] **campello_gpu with the D3D12 copy-layout fix**: 0.42.2, pinned in 0.44.1 (found by Pure Draw on Windows).
 - [x] **campello_gpu with storage textures**: 0.43.0, pinned in 0.45.1 (Pure Draw's compositor writes its display texture).
+- [x] **campello_gpu with compute pipelines kept between runs** (Direct3D 12): 0.45.0, pinned in 0.47.1.
+- [ ] **A cached picture replays the opacity it was recorded under.** `Canvas` multiplies the ambient opacity into each command as it records (`resolvePaint(p, current_opacity_)`), and `OffsetLayer::maybeReplay()` replays a recording when only its offset and clip are unchanged, never comparing the opacity. Content recorded under an `Opacity` of 0 can stay unseen after it goes back to 1. Seen in Pure Draw (Android): a layer list row made unseen while dragged stayed unseen after the drop, inside a `SingleChildScrollView`; worked around there by making the rows afresh. Record the opacity with the picture and re-record when it differs.
 - [ ] **AddressSanitizer in CI**: a job that builds with `-fsanitize=address` and runs the universal tests, so races and use-after-frees are caught when they're introduced. Needs CI billing back; discuss before adding.
 - [ ] **Turned shapes, faster:** give the shape and arc pipelines the full transform (a tilted quad, the SDF in the shape's own space), so turned circles and ovals stay on the fast path instead of tessellating. Also clip ovals and clip rounded rects (`PushClipOvalCmd`, `PushClipRRectCmd`) under rotation: not checked yet.
 
