@@ -53,6 +53,7 @@
 #include "../gpu/vulkan/vulkan_draw_backend.hpp"
 #include "android_text_rasterizer.hpp"
 #include "android_clipboard.hpp"
+#include "../ui/touch_contact.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -562,6 +563,20 @@ static uint32_t androidKeyCodeToCharacter(int32_t keyCode, int32_t metaState)
 // Input event processing (motion + key)
 // ---------------------------------------------------------------------------
 
+// A finger's contact (PointerEvent::contact_*), from the ellipse the
+// touchscreen measures; `h` < 0: the current sample, else that historical one.
+static void setContact(Widgets::PointerEvent& e, const AInputEvent* event, size_t j, int64_t h, float dpr)
+{
+    if (e.device_kind != Widgets::PointerDeviceKind::touch) return;
+    const float major = h < 0 ? AMotionEvent_getTouchMajor(event, j)
+                              : AMotionEvent_getHistoricalTouchMajor(event, j, static_cast<size_t>(h));
+    const float minor = h < 0 ? AMotionEvent_getTouchMinor(event, j)
+                              : AMotionEvent_getHistoricalTouchMinor(event, j, static_cast<size_t>(h));
+    const auto c = Widgets::TouchContact::fromAxes(major, minor, dpr);
+    e.contact_major = c.major;
+    e.contact_minor = c.minor;
+}
+
 static Widgets::PointerDeviceKind deviceKindForMotionEvent(
     const AInputEvent* event, size_t pointer_index)
 {
@@ -1003,7 +1018,7 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
         case AMOTION_EVENT_ACTION_POINTER_DOWN:
         {
             const size_t idx = static_cast<size_t>(pointer_index);
-            dispatcher.handlePointerEvent({
+            Widgets::PointerEvent e{
                 .kind        = Widgets::PointerEventKind::down,
                 .pointer_id  = AMotionEvent_getPointerId(event, idx),
                 .position    = pos(idx),
@@ -1013,7 +1028,9 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                 .tilt        = tiltForMotionEvent(event, idx),
                 .tilt_orientation = tiltOrientationForMotionEvent(event, idx),
                 .timestamp_ns = event_time_ns,
-                .stylus_buttons = stylus_buttons});
+                .stylus_buttons = stylus_buttons};
+            setContact(e, event, idx, -1, dpr);
+            dispatcher.handlePointerEvent(e);
             break;
         }
 
@@ -1032,7 +1049,7 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                 const uint64_t t = static_cast<uint64_t>(AMotionEvent_getHistoricalEventTime(event, h));
                 for (size_t j = 0; j < pointer_count; ++j)
                 {
-                    dispatcher.handlePointerEvent({
+                    Widgets::PointerEvent e{
                         .kind        = Widgets::PointerEventKind::move,
                         .pointer_id  = AMotionEvent_getPointerId(event, j),
                         .position    = Widgets::Offset{
@@ -1045,12 +1062,14 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                         .tilt_orientation = AMotionEvent_getHistoricalAxisValue(
                                            event, AMOTION_EVENT_AXIS_ORIENTATION, j, h),
                         .timestamp_ns = t,
-                        .stylus_buttons = stylus_buttons});
+                        .stylus_buttons = stylus_buttons};
+                    setContact(e, event, j, static_cast<int64_t>(h), dpr);
+                    dispatcher.handlePointerEvent(e);
                 }
             }
             for (size_t j = 0; j < pointer_count; ++j)
             {
-                dispatcher.handlePointerEvent({
+                Widgets::PointerEvent e{
                     .kind        = Widgets::PointerEventKind::move,
                     .pointer_id  = AMotionEvent_getPointerId(event, j),
                     .position    = pos(j),
@@ -1059,7 +1078,9 @@ int32_t handleInputEvent(ActivityHost* host, AInputEvent* event)
                     .tilt        = tiltForMotionEvent(event, j),
                     .tilt_orientation = tiltOrientationForMotionEvent(event, j),
                     .timestamp_ns = event_time_ns,
-                    .stylus_buttons = stylus_buttons});
+                    .stylus_buttons = stylus_buttons};
+                setContact(e, event, j, -1, dpr);
+                dispatcher.handlePointerEvent(e);
             }
             break;
         }

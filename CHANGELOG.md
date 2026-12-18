@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-18
+
+### Added
+- **A finger's contact size** on `PointerEvent`: `contact_major` and `contact_minor`, its widths across in logical pixels, and `contact_tolerance`, how far off they may be. Fingers have no pressure, but a finger pressed harder or laid flatter touches more, so drawing apps can make one up from it. On iOS from `UITouch.majorRadius` (one radius, in steps of about 10 points: both widths are its diameter) with its tolerance; on Android from the touch ellipse's axes, for every coalesced sample. 0 elsewhere, and for pens and mice. Measured on an iPad (a 20.9, 31.3 or 41.7 pt radius) and a Galaxy Tab (about ten steps, roughly doubling from a light touch to a firm one). Tests: `TouchContact.*`.
+
 ## [0.47.1] - 2026-12-18
 
 ### Changed

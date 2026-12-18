@@ -239,7 +239,7 @@ From source, as a subdirectory (compiles campello_widgets with your app):
 include(FetchContent)
 FetchContent_Declare(campello_widgets
     GIT_REPOSITORY https://github.com/rusoleal/campello_widgets.git
-    GIT_TAG        v0.47.1)
+    GIT_TAG        v0.48.0)
 FetchContent_MakeAvailable(campello_widgets)
 target_link_libraries(my_app PRIVATE campello_widgets::campello_widgets)
 ```
