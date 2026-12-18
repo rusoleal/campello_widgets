@@ -27,6 +27,7 @@
 // by macOS and iOS (compiled in via GLOB_RECURSE in both macos.cmake and
 // ios.cmake).
 #import "../gpu/metal/metal_draw_backend.hpp"
+#include "../ui/touch_contact.hpp"
 
 #import <UIKit/UIKit.h>
 #import <MetalKit/MetalKit.h>
@@ -785,6 +786,17 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
 // UIResponder touch callbacks
 // ------------------------------------------------------------------
 
+// A finger's contact (PointerEvent::contact_*): UITouch's radius, for
+// fingers only (a Pencil reports a fixed tip).
+- (void)setContactForTouch:(UITouch*)touch onEvent:(Widgets::PointerEvent&)e
+{
+    if (touch.type != UITouchTypeDirect) return;
+    const auto c = Widgets::TouchContact::fromRadius(touch.majorRadius, touch.majorRadiusTolerance);
+    e.contact_major = c.major;
+    e.contact_minor = c.minor;
+    e.contact_tolerance = c.tolerance;
+}
+
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event
 {
     CW_VIEW_SCOPE;
@@ -796,7 +808,7 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
     // separate API this codebase doesn't handle yet.
     for (UITouch* touch in touches)
     {
-        _dispatcher->handlePointerEvent({
+        Widgets::PointerEvent e{
             .kind        = Widgets::PointerEventKind::down,
             .pointer_id  = [self acquirePointerIdForTouch:touch],
             .position    = [self offsetForTouch:touch],
@@ -804,7 +816,9 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
             .device_kind = [self deviceKindForTouch:touch],
             .tilt        = [self tiltForTouch:touch],
             .tilt_orientation = [self tiltOrientationForTouch:touch],
-            .timestamp_ns = [self timestampNsForTouch:touch]});
+            .timestamp_ns = [self timestampNsForTouch:touch]};
+        [self setContactForTouch:touch onEvent:e];
+        _dispatcher->handlePointerEvent(e);
     }
     [self drawForInput];
 }
@@ -843,6 +857,7 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
                 .tilt        = [self tiltForTouch:sample],
                 .tilt_orientation = [self tiltOrientationForTouch:sample],
                 .timestamp_ns = [self timestampNsForTouch:sample]};
+            [self setContactForTouch:sample onEvent:e];
             if (i == last)
             {
                 for (UITouch* p in predicted)

@@ -268,6 +268,22 @@ namespace systems::leal::campello_widgets
         /// screen (y down), as ScaleUpdateDetails::rotation. Add them up
         /// for the gesture's.
         float             pinch_rotation = 0.0f;
+
+        /// Touch only: the finger's contact with the screen, in logical
+        /// pixels: its longest width across (`contact_major`) and its width
+        /// at right angles to that (`contact_minor`), as the touchscreen
+        /// measures them; 0 when the platform doesn't report it (mouse,
+        /// stylus, desktop platforms). A finger pressed harder or laid
+        /// flatter touches more: apps can use it as a stand-in for the
+        /// pressure fingers don't have. Coarse and device-dependent: iOS
+        /// reports one radius in steps of about 10 points (both widths are
+        /// its diameter), Android the axes its touchscreen measures. Appended
+        /// last (positional aggregate init).
+        float             contact_major  = 0.0f;
+        float             contact_minor  = 0.0f;
+        /// How far `contact_major` may be off, either way (iOS's
+        /// `majorRadiusTolerance`, as a width); 0 where not reported.
+        float             contact_tolerance = 0.0f;
     };
 
 } // namespace systems::leal::campello_widgets
