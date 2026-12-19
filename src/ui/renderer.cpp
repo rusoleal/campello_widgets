@@ -2422,16 +2422,9 @@ namespace systems::leal::campello_widgets
             const float sx = std::hypot(m[0], m[4]);
             const float sy = std::hypot(m[1], m[5]);
             float scale = std::max(sx, sy);
-            // Warped: as large as its most stretched edge needs.
-            if (warp)
-            {
-                const auto& q = *cmd.warp;
-                const float stretch = std::max({std::hypot(q[1].x - q[0].x, q[1].y - q[0].y) / cmd.bounds.width,
-                                                std::hypot(q[2].x - q[3].x, q[2].y - q[3].y) / cmd.bounds.width,
-                                                std::hypot(q[3].x - q[0].x, q[3].y - q[0].y) / cmd.bounds.height,
-                                                std::hypot(q[2].x - q[1].x, q[2].y - q[1].y) / cmd.bounds.height});
-                if (std::isfinite(stretch) && stretch > 1.0f) scale *= stretch;
-            }
+            // A warped layer too: its content's clips are in the canvas's
+            // pixels, so a larger raster for a stretched corner would leave
+            // the content short of the layer's far edges.
             if (std::isfinite(scale) && scale > 0.0f)
             {
                 const float longest = std::max(cmd.bounds.width, cmd.bounds.height);

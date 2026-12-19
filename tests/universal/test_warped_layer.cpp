@@ -131,6 +131,28 @@ TEST(WarpedLayer, APictureLandsOnItsCorners)
     EXPECT_TRUE(wl::red(*image, 100, 100));
 }
 
+TEST(WarpedLayer, ThePictureReachesEveryCorner)
+{
+    // Clipped content (a clip the size of the picture) fills the layer to
+    // its far edges, however much a corner stretches it.
+    const std::array<cw::Offset, 4> stretched{cw::Offset{50, 0}, cw::Offset{150, 0},
+                                              cw::Offset{200, 200}, cw::Offset{0, 200}};
+    auto image = wl::render([&](cw::Canvas& c) {
+        c.saveLayerWarped(cw::Rect::fromLTWH(0, 0, 200, 200), stretched);
+        c.save();
+        c.clipRect(cw::Rect::fromLTWH(0, 0, 200, 200));
+        c.drawRect(cw::Rect::fromLTWH(0, 0, 200, 200), cw::Paint::filled(cw::Color::fromRGBA(1, 0, 0, 1)));
+        c.restore();
+        c.restore();
+    });
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    EXPECT_TRUE(wl::red(*image, 3, 197)) << "the bottom-left corner";
+    EXPECT_TRUE(wl::red(*image, 197, 197)) << "the bottom-right corner";
+    EXPECT_TRUE(wl::red(*image, 100, 198)) << "the bottom edge";
+    EXPECT_TRUE(wl::red(*image, 148, 3)) << "the top-right corner";
+    EXPECT_TRUE(wl::dark(*image, 20, 3));
+}
+
 TEST(WarpedLayer, EffectsAreDrawnBeforeTheWarp)
 {
     // A layer inside the warped one (an opacity group) is part of the flat

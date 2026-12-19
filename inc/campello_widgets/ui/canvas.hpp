@@ -302,8 +302,9 @@ namespace systems::leal::campello_widgets
          *        and bottom-left corners on `corners` (in the same space),
          *        straight lines kept straight (quadWarp()).
          *
-         * The layer is rasterized at the scale its corners need, so a
-         * stretched corner stays sharp. `paint` composites as saveLayer()'s.
+         * The layer is rasterized at the canvas's scale, as saveLayer()'s
+         * is: where a corner stretches the picture it's magnified (soft),
+         * not redrawn larger. `paint` composites as saveLayer()'s.
          * Corners that aren't a convex quad (turned inside out, or three
          * on a line) composite the layer flat, on `bounds`.
          */
