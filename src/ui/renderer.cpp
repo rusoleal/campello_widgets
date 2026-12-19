@@ -1,5 +1,6 @@
 #include "gpu/reduced_blur.hpp"
 #include <campello_widgets/ui/renderer.hpp>
+#include <campello_widgets/ui/quad_warp.hpp>
 #include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/pixel_image.hpp>
 #include <campello_widgets/ui/text_system.hpp>
@@ -2390,13 +2391,20 @@ namespace systems::leal::campello_widgets
     {
         if (!draw_backend_ || !frame_encoder_ || child_cmds.empty()) return;
 
+        // Where the layer lands: on its bounds, or (saveLayerWarped()) on
+        // its corners in perspective. The backends' composite draws the
+        // quad through this matrix with w, so the warp is exact.
+        std::optional<Matrix4> warp;
+        if (cmd.warp) warp = quadWarp(cmd.bounds, *cmd.warp);
+        const Matrix4 placed = warp ? transform * *warp : transform;
+
         // Made by the prepare walk: only the composite is left.
         if (!preparing_offscreen_ && command_key && rpe)
         {
             auto it = prepared_offscreen_.find(command_key);
             if (it != prepared_offscreen_.end())
             {
-                draw_backend_->saveLayerComposite(it->second.texture, cmd, transform, clip, *rpe);
+                draw_backend_->saveLayerComposite(it->second.texture, cmd, placed, clip, *rpe);
                 return;
             }
         }
@@ -2414,6 +2422,9 @@ namespace systems::leal::campello_widgets
             const float sx = std::hypot(m[0], m[4]);
             const float sy = std::hypot(m[1], m[5]);
             float scale = std::max(sx, sy);
+            // A warped layer too: its content's clips are in the canvas's
+            // pixels, so a larger raster for a stretched corner would leave
+            // the content short of the layer's far edges.
             if (std::isfinite(scale) && scale > 0.0f)
             {
                 const float longest = std::max(cmd.bounds.width, cmd.bounds.height);
@@ -2446,7 +2457,7 @@ namespace systems::leal::campello_widgets
                     rpe = restartRenderPass(target_view);
                 }
                 if (preparing) return;  // the main pass draws it from the cache
-                draw_backend_->saveLayerComposite(layer, cmd, transform, clip, *rpe);
+                draw_backend_->saveLayerComposite(layer, cmd, placed, clip, *rpe);
                 return;
             }
         }
@@ -2481,7 +2492,7 @@ namespace systems::leal::campello_widgets
         if (child_rpe)
         {
             if (preparing) addPrepared(command_key, PreparedOffscreen{composite_tex, cmd.bounds});
-            else draw_backend_->saveLayerComposite(composite_tex, cmd, transform, clip, *rpe);
+            else draw_backend_->saveLayerComposite(composite_tex, cmd, placed, clip, *rpe);
 
             if (replay_region_id != nullptr)
             {

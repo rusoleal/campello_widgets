@@ -498,6 +498,18 @@ namespace systems::leal::campello_widgets
         commands_.push_back(SaveLayerCmd{layer_bounds, paint, cut});
     }
 
+    void Canvas::saveLayerWarped(const Rect& bounds, const std::array<Offset, 4>& corners, const Paint& paint)
+    {
+        save();
+        if (!save_stack_.empty())
+            save_stack_.back().is_layer = true;
+        // The content isn't where it lands, so the clip doesn't cut the
+        // bounds: the composite is clipped instead, where it's drawn.
+        SaveLayerCmd cmd{bounds, paint, false};
+        cmd.warp = corners;
+        commands_.push_back(std::move(cmd));
+    }
+
     void Canvas::restore()
     {
         assert(!save_stack_.empty() && "restore() without matching save()");

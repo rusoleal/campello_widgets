@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include <memory>
 #include <vector>
 #include <campello_widgets/ui/draw_command.hpp>
@@ -290,6 +292,23 @@ namespace systems::leal::campello_widgets
          * @param paint  Paint containing blend mode and color filter.
          */
         void saveLayer(const Rect& bounds, const Paint& paint);
+
+        /**
+         * @brief Like saveLayer(), but the layer lands on four corners in
+         *        perspective (a corner pin, for a projector at an angle):
+         *        what's drawn until the matching restore() is drawn flat
+         *        within `bounds`, effects and all, then the whole picture is
+         *        composited with `bounds`' top-left, top-right, bottom-right
+         *        and bottom-left corners on `corners` (in the same space),
+         *        straight lines kept straight (quadWarp()).
+         *
+         * The layer is rasterized at the canvas's scale, as saveLayer()'s
+         * is: where a corner stretches the picture it's magnified (soft),
+         * not redrawn larger. `paint` composites as saveLayer()'s.
+         * Corners that aren't a convex quad (turned inside out, or three
+         * on a line) composite the layer flat, on `bounds`.
+         */
+        void saveLayerWarped(const Rect& bounds, const std::array<Offset, 4>& corners, const Paint& paint = Paint{});
 
         /**
          * @brief Restores the transform and clip saved by the matching `save()`.
