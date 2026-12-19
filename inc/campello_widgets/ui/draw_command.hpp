@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <memory>
 #include <variant>
 #include <vector>
@@ -140,6 +142,10 @@ namespace systems::leal::campello_widgets
         Rect  bounds;  // Nullable - if empty, uses current clip
         Paint paint;   // For color filter, blend mode
         bool  cut = false;  // the clip around it made the bounds smaller than asked for
+        /// Canvas::saveLayerWarped(): the layer, drawn flat within `bounds`,
+        /// lands on these corners (top-left, top-right, bottom-right,
+        /// bottom-left, in the same space as `bounds`) in perspective.
+        std::optional<std::array<Offset, 4>> warp;
     };
 
     /** @brief Ends a compositing layer opened with SaveLayerCmd. */
