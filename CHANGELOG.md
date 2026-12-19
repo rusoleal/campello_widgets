@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-19
+
+### Fixed
+- **`ImageFilter::colorMatrix` (and luma masks) on Direct3D 12.** The `color_matrix` fragment program had no DXIL build committed (DXIL is compiled only on a Windows host), so on Windows the filter was skipped: a luma mask let everything through as if it were fully bright. `src/shaders/bloom/generated/color_matrix_dxil.h` is generated with the Windows SDK's dxc. Checked in campello_fui's `MaskDrawn.LumaLetsThroughAsMuchAsTheMaskIsBright` on an Intel Iris 550 (D3D12): a half-bright mask now lets half through, as on Metal.
+
 ## [0.48.0] - 2026-12-18
 
 ### Added
