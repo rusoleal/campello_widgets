@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project(campello_widgets VERSION 0.49.2 LANGUAGES CXX)
+project(campello_widgets VERSION 0.50.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,6 +81,16 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/clipper2.cmake)
 # ---------------------------------------------------------------------------
 # Platform-specific build
 # ---------------------------------------------------------------------------
+# Shared (a library file next to the app) or static (linked into the app).
+# Shared by default on Android, macOS, Windows and Linux; iOS and the web are always static. An app can link every campello library statically into its one
+# binary: then set this OFF for each of them, or each would carry its own copy.
+option(CAMPELLO_WIDGETS_SHARED "Build campello_widgets as a shared library (OFF: static)" ON)
+if(CAMPELLO_WIDGETS_SHARED)
+    set(CAMPELLO_WIDGETS_LIBRARY_TYPE SHARED)
+else()
+    set(CAMPELLO_WIDGETS_LIBRARY_TYPE STATIC)
+endif()
+
 if(ANDROID)
     include(android.cmake)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")

@@ -8,7 +8,7 @@ list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/(macos|ios|windows|li
 # leaves it with unresolved symbols for any non-test executable.
 list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/testing/.*")
 
-add_library(campello_widgets SHARED ${CAMPELLO_WIDGETS_SOURCES})
+add_library(campello_widgets ${CAMPELLO_WIDGETS_LIBRARY_TYPE} ${CAMPELLO_WIDGETS_SOURCES})
 
 # The ink overlay uses SurfaceControl (Android 29+, some of it 31+) as weak
 # symbols, checked at run time, so the library still builds for older

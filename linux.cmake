@@ -8,7 +8,7 @@ list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/(android|macos|ios|wi
 # leaves it with unresolved symbols for any non-test executable.
 list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/testing/.*")
 
-add_library(campello_widgets SHARED ${CAMPELLO_WIDGETS_SOURCES})
+add_library(campello_widgets ${CAMPELLO_WIDGETS_LIBRARY_TYPE} ${CAMPELLO_WIDGETS_SOURCES})
 
 target_include_directories(campello_widgets
     PUBLIC

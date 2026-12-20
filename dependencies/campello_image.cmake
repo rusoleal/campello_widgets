@@ -3,7 +3,7 @@ cmake_policy(SET CMP0077 NEW)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
 # 0.12.1: the first release that installs a find_package package.
-set(CAMPELLO_WIDGETS_IMAGE_VERSION 0.12.1)
+set(CAMPELLO_WIDGETS_IMAGE_VERSION 0.13.0)
 
 # Skip if campello_image target is already defined (e.g., by parent project)
 if(TARGET campello_image OR TARGET campello_image::campello_image)

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-20
+
+An app can link campello_widgets, campello_gpu and campello_image statically, into its own binary.
+
+### Added
+- **`CAMPELLO_WIDGETS_SHARED`** (default `ON`, as before): `OFF` builds a static library instead of a shared one on Android, macOS, Windows and Linux (iOS and the web were static already). Set it `OFF` together with `CAMPELLO_GPU_SHARED` and `CAMPELLO_IMAGE_SHARED`, or a shared library would carry its own copy of a static one. On Windows a static build defines `CAMPELLO_WIDGETS_STATIC` (public), so `debug_flags.hpp` and `render_object.hpp` don't mark their data `dllimport`. In Pure Draw on Android, the three linked statically, with only the app's entry point exported, made the APK 7.4 MB instead of 15.1 MB, with the same start-up time and 2.4 MB less memory.
+
+### Changed
+- **campello_gpu 0.46.0** and **campello_image 0.13.0**: their `CAMPELLO_GPU_SHARED` and `CAMPELLO_IMAGE_SHARED`. Nothing else changes.
+
 ## [0.49.2] - 2026-12-20
 
 ### Fixed

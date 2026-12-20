@@ -24,7 +24,7 @@
 // compiling the library but not for consumers.
 #if defined(_WIN32) && defined(CAMPELLO_WIDGETS_BUILDING_DLL)
     #define CW_RENDER_OBJECT_API __declspec(dllexport)
-#elif defined(_WIN32)
+#elif defined(_WIN32) && !defined(CAMPELLO_WIDGETS_STATIC)
     #define CW_RENDER_OBJECT_API __declspec(dllimport)
 #else
     #define CW_RENDER_OBJECT_API
