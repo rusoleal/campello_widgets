@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Web and 32-bit Android: a page could freeze for good while drawing.** The Vulkan and web backend's offscreen texture pool hashed its keys as `size_t(width) << 40`. Where `size_t` has 32 bits (WebAssembly, armv7) that shift is undefined, so the optimizer could hash one key differently where it was added and where it was erased; erasing a size unused for 120 frames then walked the wrong bucket past its end and never returned. In the Campello glTF Viewer the page froze within seconds to minutes of an animation playing (its time label changing width), the main thread spinning in the erase. The key is now combined in 64 bits and hashed with `std::hash<uint64_t>` (also on Metal and Direct3D, where `size_t` has 64 bits, so their `<< 32` was fine). Checked in the viewer in headless Chrome: it froze after 13 s and 6 min before, and ran 15 min without freezing after.
 
+### Changed
+- **campello_gpu 0.45.2.** On the web every frame made a timestamp query set and two buffers that waited for garbage collection; an app drawing every frame could make the browser's GPU process fail (the Campello glTF Viewer's window went black for a few seconds). They are now reused.
+
 ## [0.49.1] - 2026-12-20
 
 ### Changed
