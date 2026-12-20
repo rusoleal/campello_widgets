@@ -7,7 +7,7 @@ list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/testing/.*")
 # macOS uses the shared Metal backend (src/gpu/metal/), not Vulkan.
 list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/gpu/vulkan/.*")
 
-add_library(campello_widgets SHARED ${CAMPELLO_WIDGETS_SOURCES})
+add_library(campello_widgets ${CAMPELLO_WIDGETS_LIBRARY_TYPE} ${CAMPELLO_WIDGETS_SOURCES})
 
 target_include_directories(campello_widgets
     PUBLIC

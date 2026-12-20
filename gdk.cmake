@@ -81,11 +81,16 @@ list(APPEND CAMPELLO_WIDGETS_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/windows/video_player_controller.cpp"
 )
 
-add_library(campello_widgets SHARED ${CAMPELLO_WIDGETS_SOURCES})
+add_library(campello_widgets ${CAMPELLO_WIDGETS_LIBRARY_TYPE} ${CAMPELLO_WIDGETS_SOURCES})
 set_target_properties(campello_widgets PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 # See windows.cmake's identical comment for why this define is needed.
-target_compile_definitions(campello_widgets PRIVATE CAMPELLO_WIDGETS_BUILDING_DLL)
+if(CAMPELLO_WIDGETS_SHARED)
+    target_compile_definitions(campello_widgets PRIVATE CAMPELLO_WIDGETS_BUILDING_DLL)
+else()
+    # Static: no DLL boundary, so the headers' dllimport must not apply.
+    target_compile_definitions(campello_widgets PUBLIC CAMPELLO_WIDGETS_STATIC)
+endif()
 
 # No WINAPI_FAMILY override. This target used to set
 # WINAPI_FAMILY=WINAPI_FAMILY_GAMES, which is the Xbox console partition: it

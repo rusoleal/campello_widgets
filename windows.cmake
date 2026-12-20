@@ -6,7 +6,7 @@ list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/testing/.*")
 # Windows uses its own D3D12 backend (src/windows/), not Vulkan or Metal.
 list(FILTER CAMPELLO_WIDGETS_SOURCES EXCLUDE REGEX ".*/src/gpu/(vulkan|metal)/.*")
 
-add_library(campello_widgets SHARED ${CAMPELLO_WIDGETS_SOURCES})
+add_library(campello_widgets ${CAMPELLO_WIDGETS_LIBRARY_TYPE} ${CAMPELLO_WIDGETS_SOURCES})
 set_target_properties(campello_widgets PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 # WINDOWS_EXPORT_ALL_SYMBOLS only auto-exports function symbols, not data
@@ -15,7 +15,12 @@ set_target_properties(campello_widgets PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # explicit dllexport/dllimport so that storage is shared across the DLL
 # boundary instead of duplicated per translation unit. PRIVATE: only the
 # library's own sources see this, not consumers (tests, examples).
-target_compile_definitions(campello_widgets PRIVATE CAMPELLO_WIDGETS_BUILDING_DLL)
+if(CAMPELLO_WIDGETS_SHARED)
+    target_compile_definitions(campello_widgets PRIVATE CAMPELLO_WIDGETS_BUILDING_DLL)
+else()
+    # Static: no DLL boundary, so the headers' dllimport must not apply.
+    target_compile_definitions(campello_widgets PUBLIC CAMPELLO_WIDGETS_STATIC)
+endif()
 
 target_include_directories(campello_widgets
     PUBLIC
