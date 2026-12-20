@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.5.0 FATAL_ERROR)
 cmake_policy(SET CMP0077 NEW)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
-set(CAMPELLO_WIDGETS_GPU_VERSION 0.45.0)
+set(CAMPELLO_WIDGETS_GPU_VERSION 0.45.1)
 
 # Skip if campello_gpu target is already defined (e.g., by parent project)
 if(TARGET campello_gpu OR TARGET campello_gpu::campello_gpu)

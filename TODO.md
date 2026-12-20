@@ -1944,6 +1944,7 @@ and Android.**
 - [x] **campello_gpu with the D3D12 copy-layout fix**: 0.42.2, pinned in 0.44.1 (found by Pure Draw on Windows).
 - [x] **campello_gpu with storage textures**: 0.43.0, pinned in 0.45.1 (Pure Draw's compositor writes its display texture).
 - [x] **campello_gpu with compute pipelines kept between runs** (Direct3D 12): 0.45.0, pinned in 0.47.1.
+- [x] **campello_gpu with faster read-back on Vulkan** (cached memory for CPU reads; found by Pure Draw on Android): 0.45.1, pinned in 0.49.1.
 - [x] **A finger's contact size on `PointerEvent`** (2026-12-18, 0.48.0): iOS and Android, for apps that make up a finger's pressure (Pure Draw).
 - [ ] **A finger's contact size on Windows touchscreens**: Windows' touch isn't taken through `WM_POINTER` yet (only pens and touchpads); when it is, `POINTER_TOUCH_INFO::rcContact` gives the contact.
 - [ ] **A cached picture replays the opacity it was recorded under.** `Canvas` multiplies the ambient opacity into each command as it records (`resolvePaint(p, current_opacity_)`), and `OffsetLayer::maybeReplay()` replays a recording when only its offset and clip are unchanged, never comparing the opacity. Content recorded under an `Opacity` of 0 can stay unseen after it goes back to 1. Seen in Pure Draw (Android): a layer list row made unseen while dragged stayed unseen after the drop, inside a `SingleChildScrollView`; worked around there by making the rows afresh. Record the opacity with the picture and re-record when it differs.
