@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <campello_gpu/descriptors/render_pipeline_descriptor.hpp>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -530,7 +531,8 @@ private:
         {
             size_t operator()(const SizeKey& k) const noexcept
             {
-                return (static_cast<size_t>(k.width) << 32) ^ static_cast<size_t>(k.height);
+                // In 64 bits whatever size_t is (see VulkanDrawBackend's KeyHash).
+                return std::hash<uint64_t>{}((static_cast<uint64_t>(k.width) << 32) ^ k.height);
             }
         };
 

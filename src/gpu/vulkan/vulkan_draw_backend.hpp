@@ -9,6 +9,7 @@
 #include <campello_gpu/texture_view.hpp>
 #include <array>
 #include <map>
+#include <functional>
 #include <unordered_map>
 #include <memory>
 #include <campello_gpu/descriptors/render_pipeline_descriptor.hpp>
@@ -388,10 +389,18 @@ public:
         };
         struct KeyHash
         {
+            // Combined in 64 bits, then hashed to size_t. This backend also
+            // runs where size_t has 32 bits (the web, 32-bit Android), where
+            // shifting a size_t by 32 or more is undefined: the optimizer
+            // could hash one key differently where it was inserted and where
+            // it was erased, and erasing then walked the wrong bucket past
+            // its end, forever (the web page froze; seen in the Campello glTF
+            // Viewer when an evicted size was erased).
             size_t operator()(const Key& k) const noexcept
             {
-                return (static_cast<size_t>(k.width) << 40) ^ (static_cast<size_t>(k.height) << 8) ^
-                       static_cast<size_t>(k.usage);
+                const uint64_t v = (static_cast<uint64_t>(k.width) << 40) ^ (static_cast<uint64_t>(k.height) << 8) ^
+                                   static_cast<uint64_t>(static_cast<uint32_t>(k.usage));
+                return std::hash<uint64_t>{}(v);
             }
         };
         static constexpr size_t   kGenerations  = 4;
