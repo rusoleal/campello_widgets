@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-20
+
+### Changed
+- **campello_gpu 0.45.1** (was 0.45.0): on Vulkan, buffers read back by the CPU are made in cached memory (non-coherent cached first, then any cached), and a read invalidates the range it maps. Reading back from the GPU was slow on Android in uncached memory: Pure Draw's 70 tiles took about 460 ms on a Galaxy Tab (Adreno), 145 ms with 0.45.1. Nothing changes for widgets' own drawing.
+
 ## [0.49.0] - 2026-12-19
 
 ### Added
