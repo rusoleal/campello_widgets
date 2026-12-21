@@ -1112,6 +1112,7 @@ static float macosScreenRefreshHz(NSScreen* screen)
 @implementation CampelloAppDelegate {
     NSWindow*                             _window;
     CampelloMTKView*                      _metalView;
+    GPU::PixelFormat                      _pixelFormat;   // the window's surface: bgra8unorm, or wide colour's rgba16float
     CampelloMTKDelegate*                  _mtkDelegate;
 
     // Declared first so it is destroyed last (C++ ivars are destroyed in
@@ -1186,7 +1187,9 @@ static float macosScreenRefreshHz(NSScreen* screen)
 
     _metalView = [[CampelloMTKView alloc] initWithFrame:frame device:mtlDevice];
     gMetalView = _metalView;  // Store globally for requestRefresh()
-    _metalView.colorPixelFormat         = MTLPixelFormatBGRA8Unorm;
+    // bgra8unorm, or wide colour's rgba16float (DisplayOptions::wide_color).
+    _pixelFormat = campello_widgets_macos_apply_wide_color(_metalView);
+    Widgets::DisplayOptions::wide_color_active = _pixelFormat == GPU::PixelFormat::rgba16float;
     _metalView.depthStencilPixelFormat  = MTLPixelFormatInvalid;
     _metalView.clearColor               = MTLClearColorMake(1.0, 1.0, 1.0, 1.0);
     _metalView.preferredFramesPerSecond = static_cast<NSInteger>(macosScreenRefreshHz(nil));
@@ -1312,7 +1315,7 @@ static float macosScreenRefreshHz(NSScreen* screen)
     // Create MetalDrawBackend + Renderer
     // -----------------------------------------------------------------------
     const Widgets::Color bgColor = Widgets::Color::white();
-    const GPU::PixelFormat pixelFmt = GPU::PixelFormat::bgra8unorm;
+    const GPU::PixelFormat pixelFmt = _pixelFormat;
 
     auto backendOwned = std::make_unique<Widgets::MetalDrawBackend>(
         _device, bgColor, pixelFmt);

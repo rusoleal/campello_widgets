@@ -1,4 +1,5 @@
 #import <campello_widgets/ios/run_app.hpp>
+#include <campello_widgets/ui/wide_color.hpp>
 #import <campello_widgets/ui/view.hpp>
 #import <campello_widgets/campello_widgets.hpp>
 #import <campello_widgets/widgets/element.hpp>
@@ -435,7 +436,9 @@ namespace {
     if (!root || !_device) return;
 
     const Widgets::Color   bgColor  = _background;
-    const GPU::PixelFormat pixelFmt = GPU::PixelFormat::bgra8unorm;
+    // bgra8unorm, or wide colour's rgba16float (DisplayOptions::wide_color).
+    const GPU::PixelFormat pixelFmt = self.colorPixelFormat == MTLPixelFormatRGBA16Float ? GPU::PixelFormat::rgba16float
+                                                                                          : GPU::PixelFormat::bgra8unorm;
     auto backendOwned = std::make_unique<Widgets::MetalDrawBackend>(_device, bgColor, pixelFmt);
     _backendPtr = backendOwned.get();
 
@@ -1386,6 +1389,15 @@ static Widgets::PencilPreferredAction pencilPreferredAction(UIPencilPreferredAct
                                             widgetsView:_widgetsView
                                               gpuDevice:_device];
     _metalView.colorPixelFormat         = MTLPixelFormatBGRA8Unorm;
+    if (Widgets::DisplayOptions::wide_color && Widgets::screenShowsDisplayP3())
+    {
+        // Wide colour: 16-bit float, extended-range sRGB (DisplayOptions::wide_color).
+        _metalView.colorPixelFormat = MTLPixelFormatRGBA16Float;
+        CGColorSpaceRef extended = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
+        ((CAMetalLayer*)_metalView.layer).colorspace = extended;
+        CGColorSpaceRelease(extended);
+    }
+    Widgets::DisplayOptions::wide_color_active = _metalView.colorPixelFormat == MTLPixelFormatRGBA16Float;
     _metalView.depthStencilPixelFormat  = MTLPixelFormatInvalid;
     const Widgets::Color background     = self.appearance.background;
     _metalView.background               = background;
