@@ -64,6 +64,9 @@ systems::leal::campello_gpu::PixelFormat campello_widgets_macos_apply_wide_color
                        surface:(std::shared_ptr<systems::leal::campello_gpu::Surface>)surface;
 /// Stops and joins the raster thread. Idempotent.
 - (void)stopRasterThread;
+/// The window's View, for refresh-paced frames (its frameTarget() and
+/// pacing meter). Not owned; nullptr to stop.
+- (void)setWidgetsView:(systems::leal::campello_widgets::View*)view;
 @end
 
 /// An NSWindow that runs every event it dispatches inside its View's

@@ -1,0 +1,207 @@
+// Refresh-paced windows (CAMERA_SYNC_PROPOSAL.md, items 2 and 4): the
+// pacing meter, the View's paced frames, and WindowController's forwarding.
+// A real paced window: tests/platform/test_displays.mm.
+
+#include <gtest/gtest.h>
+#include <campello_widgets/ui/frame_pacing.hpp>
+#include <campello_widgets/ui/platform_windowing.hpp>
+#include <campello_widgets/ui/view.hpp>
+#include <campello_widgets/widgets/window.hpp>
+
+namespace cw = systems::leal::campello_widgets;
+
+namespace
+{
+    constexpr uint64_t kMs     = 1'000'000;
+    constexpr uint64_t kPeriod = 41'666'667;  // 24 Hz
+}
+
+TEST(FramePacing, MeasuresTheDisplaysRateFromItsRefreshes)
+{
+    cw::PacingMeter meter;
+    EXPECT_EQ(meter.stats().measured_hz, 0.0);
+    // 24 Hz running 100 ppm fast.
+    const double period = 1e9 / (24.0 * 1.0001);
+    for (int i = 0; i < 240; ++i) meter.onRefresh(1'000 * kMs + uint64_t(i * period), kPeriod);
+    EXPECT_NEAR(meter.stats().measured_hz, 24.0024, 0.0005);
+}
+
+TEST(FramePacing, RefreshesWithNoCallbackStillCountInTheRate)
+{
+    cw::PacingMeter meter;
+    uint64_t t = 1'000 * kMs;
+    meter.onRefresh(t, kPeriod);
+    meter.onRefresh(t += kPeriod, kPeriod);
+    meter.onRefresh(t += 3 * kPeriod, kPeriod);  // two went by without a callback
+    EXPECT_NEAR(meter.stats().measured_hz, 24.0, 0.001);
+    // Out of order or repeated: ignored.
+    meter.onRefresh(t, kPeriod);
+    meter.onRefresh(t - kPeriod, kPeriod);
+    EXPECT_NEAR(meter.stats().measured_hz, 24.0, 0.001);
+}
+
+namespace
+{
+    /// Frames drawn for consecutive refreshes from `first`, each shown at
+    /// `shown[i]` (0: never), through `meter`.
+    void run(cw::PacingMeter& meter, uint64_t first_id, uint64_t link0, const std::vector<int64_t>& shown_after)
+    {
+        for (std::size_t i = 0; i < shown_after.size(); ++i)
+        {
+            const uint64_t link = link0 + i * kPeriod;
+            const auto target   = meter.target(link, kPeriod, i);
+            meter.expect(first_id + i, target);
+            meter.onPresented(first_id + i, shown_after[i] < 0 ? 0 : link + uint64_t(shown_after[i]));
+        }
+    }
+}
+
+TEST(FramePacing, LearnsHowManyRefreshesFramesTakeToBeShown)
+{
+    cw::PacingMeter meter;
+    const auto first = meter.target(1'000 * kMs, kPeriod, 0);
+    EXPECT_EQ(first.present_ns, 1'000 * kMs);  // nothing learned yet
+    EXPECT_EQ(first.link_ns, 1'000 * kMs);
+
+    // Every frame shows 3 refreshes after the link's next one (a
+    // compositor), with a little jitter.
+    std::vector<int64_t> after;
+    for (int i = 0; i < 40; ++i) after.push_back(3 * int64_t(kPeriod) + (i % 3) * int64_t(kMs));
+    run(meter, 1, 1'000 * kMs, after);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
+    const auto t = meter.target(5'000 * kMs, kPeriod, 100);
+    EXPECT_EQ(t.link_ns, 5'000 * kMs);
+    EXPECT_EQ(t.present_ns, 5'000 * kMs + 3 * kPeriod);
+    EXPECT_EQ(t.refresh, 103u);
+
+    // Once learned, frames are on time and none repeats.
+    meter.reset();
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);  // kept
+    run(meter, 100, 6'000 * kMs, after);
+    EXPECT_EQ(meter.stats().frames, 40u);
+    EXPECT_EQ(meter.stats().late, 0u);
+    EXPECT_EQ(meter.stats().missed, 0u);
+    EXPECT_EQ(meter.stats().dropped, 0u);
+}
+
+TEST(FramePacing, FramesLateOrNeverShown)
+{
+    cw::PacingMeter meter;
+    const int64_t P = int64_t(kPeriod);
+    // Frames 1 and 2 on time (latency 0), frame 3 a refresh late, frame 4
+    // never shown, frames 5 and 6 on time.
+    run(meter, 1, 1'000 * kMs, {2 * int64_t(kMs), 0, P, -1, 0, 0});
+    const auto s = meter.stats();
+    EXPECT_EQ(s.frames, 5u);
+    EXPECT_EQ(s.dropped, 1u);
+    EXPECT_EQ(s.late, 1u);
+    // Frame 3 came a refresh late, so refresh 3 showed frame 2 again: one
+    // repeat. Frame 3 then took refresh 4, frame 4's, which is why frame 4
+    // was never shown (dropped, not a repeat).
+    EXPECT_EQ(s.missed, 1u);
+
+    meter.onPresented(99, 1'000 * kMs);  // never expected: ignored
+    meter.onPresented(1, 1'000 * kMs);   // reported twice: ignored
+    EXPECT_EQ(meter.stats().frames, 5u);
+
+    meter.reset();
+    EXPECT_EQ(meter.stats().frames, 0u);
+    EXPECT_EQ(meter.stats().missed, 0u);
+}
+
+TEST(FramePacing, RefreshesLeftWithoutAFrameOnPurposeAreNotMissed)
+{
+    cw::PacingMeter meter;
+    // Frames for refreshes 0 and 3 only (nothing changed in between): each
+    // shown on its refresh.
+    const uint64_t link0 = 1'000 * kMs;
+    meter.expect(1, meter.target(link0, kPeriod, 0));
+    meter.onPresented(1, link0);
+    meter.expect(2, meter.target(link0 + 3 * kPeriod, kPeriod, 3));
+    meter.onPresented(2, link0 + 3 * kPeriod);
+    EXPECT_EQ(meter.stats().missed, 0u);
+    EXPECT_EQ(meter.stats().frames, 2u);
+}
+
+TEST(FramePacing, UnpacedFramesAreNotExpected)
+{
+    cw::PacingMeter meter;
+    meter.expect(1, cw::FrameTarget{});  // no target
+    meter.expect(0, meter.target(1'000 * kMs, kPeriod, 0));  // no frame id
+    meter.onPresented(1, 1'000 * kMs);
+    meter.onPresented(0, 1'000 * kMs);
+    EXPECT_EQ(meter.stats().frames, 0u);
+}
+
+TEST(FramePacing, AViewsPacedFrameSetsItsTargetAndRunsTheCallback)
+{
+    cw::View view;
+    EXPECT_EQ(view.frameTarget(), cw::FrameTarget{});
+
+    cw::FrameTarget seen;
+    cw::View* current = nullptr;
+    view.setPacedFrameCallback([&](const cw::FrameTarget& t) {
+        seen    = t;
+        current = cw::View::current();
+    });
+    const cw::FrameTarget target{1'000 * kMs, 7, kPeriod, 1'000 * kMs};
+    view.beginPacedFrame(target);
+    EXPECT_EQ(seen, target);
+    EXPECT_EQ(current, &view);  // inside the view's scope
+    EXPECT_EQ(view.frameTarget(), target);
+    view.endPacedFrame();
+    EXPECT_EQ(view.frameTarget(), cw::FrameTarget{});
+
+    // The meter is the view's, and shared (the raster thread keeps it).
+    ASSERT_NE(view.pacingMeter(), nullptr);
+    view.pacingMeter()->expect(1, target);
+    view.pacingMeter()->onPresented(1, target.present_ns);
+    EXPECT_EQ(view.pacingStats().frames, 1u);
+    view.resetPacingStats();
+    EXPECT_EQ(view.pacingStats().frames, 0u);
+}
+
+TEST(FramePacing, PlatformWindowsWithoutPacingIgnoreIt)
+{
+    class Plain : public cw::PlatformWindow
+    {
+    public:
+        cw::View& view() override { return view_; }
+        void setRootRenderBox(std::shared_ptr<cw::RenderBox>) override {}
+        void setTitle(const std::string&) override {}
+        void setSize(cw::Size) override {}
+        cw::WindowMetrics metrics() const override { return {}; }
+        void show() override {}
+        void requestClose() override {}
+        cw::View view_;
+    } plain;
+    plain.setRefreshPaced(true);
+    EXPECT_FALSE(plain.isRefreshPaced());
+    EXPECT_FALSE(cw::WindowOptions{}.refresh_paced);
+}
+
+TEST(FramePacing, WindowControllerForwardsPacing)
+{
+    class Paced : public cw::PlatformWindow
+    {
+    public:
+        cw::View& view() override { return view_; }
+        void setRootRenderBox(std::shared_ptr<cw::RenderBox>) override {}
+        void setTitle(const std::string&) override {}
+        void setSize(cw::Size) override {}
+        cw::WindowMetrics metrics() const override { return {}; }
+        void show() override {}
+        void requestClose() override {}
+        void setRefreshPaced(bool paced) override { paced_ = paced; }
+        bool isRefreshPaced() const override { return paced_; }
+        cw::View view_;
+        bool     paced_ = false;
+    };
+    auto controller = cw::WindowController::adopt(std::make_unique<Paced>());
+    ASSERT_NE(controller, nullptr);
+    EXPECT_FALSE(controller->isRefreshPaced());
+    controller->setRefreshPaced(true);
+    EXPECT_TRUE(controller->isRefreshPaced());
+    controller->setRefreshPaced(false);
+    EXPECT_FALSE(controller->isRefreshPaced());
+}

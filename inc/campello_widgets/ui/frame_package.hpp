@@ -1,5 +1,6 @@
 #pragma once
 
+#include <campello_widgets/ui/frame_pacing.hpp>
 #include <string>
 
 #include <campello_widgets/ui/draw_command.hpp>
@@ -75,6 +76,14 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<void> retained_drawable;
 
         uint64_t frame_id = 0; // diagnostics only
+
+        // A refresh-paced window's frame (WindowOptions::refresh_paced): when
+        // to present it, steady_clock nanoseconds (Surface::
+        // setNextPresentTime()), 0 for as soon as possible; the refresh it's
+        // for; and the meter that hears when it reached the display.
+        uint64_t                     present_at_ns = 0;
+        FrameTarget                  present_target;
+        std::shared_ptr<PacingMeter> pacing;
 
         // Debug frame capture (see Renderer::requestFrameCapture()): when
         // non-empty, rasterFrame() also draws this frame into an offscreen

@@ -1,0 +1,97 @@
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <mutex>
+
+namespace systems::leal::campello_widgets
+{
+    /**
+     * @brief The refresh a paced window's frame is drawn for (see
+     * WindowOptions::refresh_paced and View::frameTarget()).
+     *
+     * Times are std::chrono::steady_clock nanoseconds.
+     */
+    struct FrameTarget
+    {
+        /// When the frame being built will reach the display: the display
+        /// link's next refresh plus the refreshes frames take to get there
+        /// (PacingStats::latency_refreshes). 0 outside a paced frame.
+        uint64_t present_ns = 0;
+        /// That refresh's number, counted from the window becoming paced
+        /// (with gaps where refreshes went by without a frame).
+        uint64_t refresh = 0;
+        /// present_ns minus the learned latency: the display link's next
+        /// refresh when the frame was started.
+        uint64_t link_ns = 0;
+        /// The display's refresh period: what the next present_ns is ahead.
+        uint64_t period_ns = 0;
+
+        bool operator==(const FrameTarget&) const = default;
+    };
+
+    /// How well a paced window's frames kept to the display's refreshes
+    /// (View::pacingStats()).
+    struct PacingStats
+    {
+        /// Paced frames that reached the display.
+        uint64_t frames = 0;
+        /// Refreshes that showed a frame again when a new one was meant for
+        /// them (the frame after it came a refresh or more late): judder.
+        uint64_t missed = 0;
+        /// Frames that reached the display after the refresh they were
+        /// drawn for (FrameTarget::present_ns).
+        uint64_t late = 0;
+        /// Frames that never reached the display (a later one replaced it).
+        uint64_t dropped = 0;
+        /// How many refreshes after the display link's next one frames
+        /// reach the display: the compositor's pipeline. Learned from the
+        /// slow end of the frames shown (their 90th percentile) and added
+        /// to FrameTarget::present_ns, where frames are presented.
+        uint32_t latency_refreshes = 0;
+        /// The display's real refresh rate over the last 10 seconds of
+        /// refreshes (0 until two have been seen). Two displays at "24 Hz"
+        /// differ by parts per million; this shows by how much.
+        double measured_hz = 0.0;
+    };
+
+    /**
+     * @brief Counts a paced window's frames, missed refreshes and the
+     * display's real rate, and learns how many refreshes frames take to
+     * reach the display. Thread-safe: refreshes come from the UI thread,
+     * presents from the raster thread.
+     */
+    class PacingMeter
+    {
+    public:
+        /// A refresh went by at `vsync_ns` (the display's refresh
+        /// timestamps, not a timer): for measured_hz.
+        void onRefresh(uint64_t vsync_ns, uint64_t period_ns);
+
+        /// The target for a frame built for the display link's next refresh
+        /// at `next_refresh_ns`: that refresh plus the learned latency.
+        FrameTarget target(uint64_t next_refresh_ns, uint64_t period_ns, uint64_t refresh) const;
+
+        /// Frame `frame_id` was submitted for `target`.
+        void expect(uint64_t frame_id, const FrameTarget& target);
+        /// Frame `frame_id` reached the display at `actual_ns` (0: never
+        /// shown). Frames never expect()ed are ignored.
+        void onPresented(uint64_t frame_id, uint64_t actual_ns);
+
+        PacingStats stats() const;
+        /// Clears the counts (the learned latency stays).
+        void        reset();
+
+    private:
+        mutable std::mutex              mutex_;
+        PacingStats                     stats_;
+        std::deque<uint64_t>            refreshes_;  // the last 10 s of vsync times
+        std::map<uint64_t, FrameTarget> pending_;    // by frame id
+        std::deque<uint32_t>            latencies_;  // the last frames', in refreshes
+        uint32_t                        latency_ = 0;
+        FrameTarget                     last_shown_target_;
+        uint64_t                        last_shown_ns_ = 0;
+    };
+
+} // namespace systems::leal::campello_widgets

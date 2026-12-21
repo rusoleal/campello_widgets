@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-21
+
+The rest of camera sync on macOS (`CAMERA_SYNC_PROPOSAL.md`, items 2 to 4): windows that draw once per refresh of their own display, each frame presented for the refresh it was drawn for, and counted.
+
+### Added
+- **Refresh-paced windows: `WindowOptions::refresh_paced`**, `PlatformWindow::setRefreshPaced()` / `isRefreshPaced()` and the same on `WindowController`. A paced window draws once per refresh of its own display, driven by that display's link (`NSView` display links, macOS 14 and later), whatever rate the main window's display runs at. `requestFrame()` then waits for the next refresh, so no frame is presented off the cadence. Other platforms ignore it for now.
+- **`View::frameTarget()`** and **`View::setPacedFrameCallback()`**: while a paced frame is built, `FrameTarget` says when it will reach the display (`present_ns`, steady_clock), which refresh it is and the period. Apps draw what's meant for that moment, not for "now". The callback runs before each paced frame, to mark what changed.
+- **`View::pacingStats()`**: frames shown, `missed` refreshes (a frame shown again when a new one was meant for it), `late` and `dropped` frames, the pipeline's `latency_refreshes`, and the display's `measured_hz` (a least-squares fit over the last 10 s of refreshes: two "24 Hz" displays differ by parts per million). `PacingMeter` (`ui/frame_pacing.hpp`) does the counting.
+- **Frames presented at their time**: a paced frame goes to `Surface::setNextPresentTime()` with its target. The latency is learned from the slow end of the frames shown, so frames wait for their refresh and few come late.
+- Tests: `FramePacing.*` (the meter, the view, the controller), and on macOS `MacDisplays.APacedWindowDrawsOncePerRefreshForItsTargets` and `MacDisplays.APacedWindowOnADisplaySwitchedTo24Hz` (with `CAMPELLO_WIDGETS_SWITCH_MODES=1`).
+
+### Changed
+- **campello_gpu 0.47.0**: Metal reports when presents reached the display, so macOS windows now report `FramePresentKind::displayed` times to `FrameTimings` (they reported `submitted` before).
+- `Displays::setMode()`'s documentation: macOS applies a switch for the app's lifetime only in a regular app that has been active; a command-line process's switch is only reported. The switching tests activate their process.
+
+### Fixed
+- The macOS integration tests link Cocoa, CoreGraphics and MetalKit themselves (they stopped linking when 0.50.0 made the library's frameworks private).
+
+Checked on macOS 15 with two 1080p monitors: a paced window on a 60 Hz display drew 120 frames in 2 s, 0–1 missed, the pipeline 2 refreshes, measured 60.000 Hz; on a 144 Hz monitor switched to 24 Hz, 120 frames in 5 s, 1 missed, measured 24.0000 Hz.
+
 ## [0.52.0] - 2026-12-21
 
 The first step of camera sync (`CAMERA_SYNC_PROPOSAL.md`): an app can run a display at a camera's rate.

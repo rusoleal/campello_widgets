@@ -1,7 +1,21 @@
 # Proposal: display modes and frames on the display's refresh
 
-Status: **accepted** (2026-12-21), with the decisions at the end. In progress:
-1 on macOS done (0.52.0); then 2–4 on macOS, then Windows. Touches campello_widgets and
+Status: **accepted** (2026-12-21), with the decisions at the end. macOS done:
+1 in 0.52.0, 2–4 in 0.53.0 (campello_gpu 0.47.0). Windows next.
+
+What macOS taught, beyond the plan:
+
+- A switch for the app's lifetime (`kCGConfigureForAppOnly`) only takes
+  effect in a regular app that has been active: a command-line process's is
+  reported by CoreGraphics while the display keeps its timing. Once applied
+  it stays while other apps are in front.
+- Frames reach the display some refreshes after the display link's next one
+  (the compositor): 2 at 60 Hz, 3–5 at 24 and 144 Hz on the test machine. So
+  `FrameTarget::present_ns` is the link's next refresh plus that latency,
+  learned from the slow end of the frames shown, and frames are presented at
+  it: they wait for their refresh instead of arriving early or late.
+- `measured_hz` is a least-squares fit over the refreshes: the first and
+  last timestamps alone wobbled by 0.3%. Touches campello_widgets and
 campello_gpu.
 
 Requested by campello_fui for **camera sync** (its D-063): a screen filmed

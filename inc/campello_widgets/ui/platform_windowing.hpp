@@ -79,6 +79,12 @@ namespace systems::leal::campello_widgets
         /// While the window shows, its display doesn't sleep and the
         /// screensaver doesn't start.
         bool                    keep_display_awake = false;
+        /// Draw once per refresh of the window's own display, driven by that
+        /// display's refresh (not the main window's), each frame presented
+        /// for its refresh: see View::frameTarget() and View::pacingStats().
+        /// requestFrame() then waits for the next refresh. macOS 14 and later
+        /// for now; elsewhere the window draws on request as usual.
+        bool                    refresh_paced = false;
     };
 
     /// A window's current geometry, as the widget tree sees it (MediaQuery).
@@ -140,6 +146,11 @@ namespace systems::leal::campello_widgets
         virtual bool        isFullScreen() const { return false; }
         /// The display the window is (mostly) on, or empty if unknown.
         virtual std::string displayId() const { return {}; }
+
+        /// See WindowOptions::refresh_paced. Platforms without it ignore the
+        /// call, and isRefreshPaced() stays false.
+        virtual void setRefreshPaced(bool paced) { (void)paced; }
+        virtual bool isRefreshPaced() const { return false; }
 
         /// The user (or requestClose()) asked to close the window.
         std::function<void()> on_close_requested;
