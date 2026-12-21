@@ -11,6 +11,31 @@
 
 namespace systems::leal::campello_widgets
 {
+    /// One way a display can run: a resolution and a refresh rate (see
+    /// Displays::modes() and Displays::setMode(), CAMERA_SYNC_PROPOSAL.md).
+    struct DisplayMode
+    {
+        /// The desktop's size in this mode, logical pixels ("looks like").
+        uint32_t width  = 0;
+        uint32_t height = 0;
+        /// What the display is sent, physical pixels.
+        uint32_t pixel_width  = 0;
+        uint32_t pixel_height = 0;
+        /// The refresh rate exactly: 24000/1001 for "23.976 Hz". Where the
+        /// platform gives only a decimal number (macOS), the nearest video
+        /// rate (n or n * 1000/1001 Hz) within 0.005 Hz, else rounded to
+        /// 1/1000 Hz (see detail::refreshRational()).
+        uint32_t refresh_num = 60;
+        uint32_t refresh_den = 1;
+        bool     interlaced  = false;
+        /// The platform's own name for the mode, opaque: tells apart modes
+        /// that look the same here. What setMode() looks the mode up by.
+        std::string id;
+
+        double refreshHz() const { return refresh_den ? double(refresh_num) / refresh_den : 0.0; }
+        bool operator==(const DisplayMode&) const = default;
+    };
+
     /// One connected display (a monitor, a projector, a laptop's panel).
     struct DisplayInfo
     {
@@ -34,6 +59,10 @@ namespace systems::leal::campello_widgets
         float    refresh_hz   = 60.0f;
         bool     primary      = false;
         bool     built_in     = false;  ///< A laptop's own panel.
+        /// The mode it runs in now (an empty id where the platform can't
+        /// tell). `refresh_hz` stays the rate windows draw at, which can be
+        /// a variable-refresh panel's highest.
+        DisplayMode mode;
 
         bool operator==(const DisplayInfo&) const = default;
     };
@@ -60,9 +89,32 @@ namespace systems::leal::campello_widgets
         static uint64_t subscribe(std::function<void()> on_changed);
         static void     unsubscribe(uint64_t id);
 
+        /// Every mode `display_id` can run in that the desktop can use, the
+        /// platform's order, without duplicates. Empty for a display that
+        /// isn't connected, or where the platform can't tell (implemented on
+        /// macOS; Windows next).
+        static std::vector<DisplayMode> modes(std::string_view display_id);
+
+        /// Switches `display_id` to `mode` (one of modes(), found by its id)
+        /// **for this app's lifetime**: when the app quits or crashes, the
+        /// system puts back the mode the user chose. The subscribers hear of
+        /// it as a change. False if the display isn't connected, the mode
+        /// isn't one of its modes, or the system refused it.
+        static bool setMode(std::string_view display_id, const DisplayMode& mode);
+
+        /// Puts back the mode `display_id` had before this app's first
+        /// setMode() on it. Nothing if setMode() never changed it.
+        static void restoreMode(std::string_view display_id);
+
         /// Tests: what all() returns from now on (std::nullopt: the
-        /// platform's again). Runs the subscribers.
+        /// platform's again, and no test modes). Runs the subscribers.
         static void setForTesting(std::optional<std::vector<DisplayInfo>> displays);
+
+        /// Tests, with setForTesting(): what modes(display_id) returns.
+        /// setMode() then changes that display's `mode` and `refresh_hz` in
+        /// the test list (and runs the subscribers); restoreMode() puts the
+        /// first one back.
+        static void setModesForTesting(std::string display_id, std::vector<DisplayMode> modes);
 
         /// For platform layers: displays changed, run the subscribers.
         static void notifyChanged();
@@ -75,5 +127,12 @@ namespace systems::leal::campello_widgets
         /// serial number (0).
         std::string hardwareDisplayId(std::string_view prefix, uint32_t vendor, uint32_t model,
                                       uint32_t serial, uint32_t unit);
+
+        /// A refresh rate given in Hz as a fraction: n/1 or (n * 1000)/1001
+        /// when it's within 0.005 Hz of one (23.976 → 24000/1001), else
+        /// rounded to 1/1000 Hz and reduced (59.875 → 479/8). 0/1 for 0 or
+        /// less.
+        struct Rational { uint32_t num = 0; uint32_t den = 1; };
+        Rational refreshRational(double hz);
     }
 }

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-21
+
+The first step of camera sync (`CAMERA_SYNC_PROPOSAL.md`): an app can run a display at a camera's rate.
+
+### Added
+- **Display modes on macOS: `Displays::modes()`, `setMode()`, `restoreMode()`** and `DisplayMode` (`ui/displays.hpp`). `modes()` lists every mode a display can run in that the desktop can use, without duplicates; each has its logical and pixel size, its refresh rate as an exact fraction (24000/1001 for 23.976 Hz) and an opaque `id`. `setMode()` switches a display **for the app's lifetime**: when the app quits or crashes, macOS puts back the user's mode (`kCGConfigureForAppOnly`). The current mode is a no-op, and unknown modes or displays are refused. `restoreMode()` puts back the mode from before the first switch. Subscribers hear of switches as display changes. Windows and other platforms return no modes for now.
+- **`DisplayInfo::mode`**: the mode a display runs in now (`refresh_hz` stays the rate windows draw at).
+- **`detail::refreshRational()`**: a rate in Hz as a fraction, snapped to n or n * 1000/1001 Hz within 0.005 Hz, else to 1/1000 Hz. macOS gives rates as decimals a hair off (24.0000001).
+- **`Displays::setModesForTesting()`**: with `setForTesting()`, a display's modes; `setMode()` and `restoreMode()` then change the test list, so apps can test their choice of mode.
+- Tests: `Displays.RefreshRatesBecomeTheVideoRatesTheyAre`, `Displays.TestModesSwitchAndRestoreAndTellTheSubscribers`, `Displays.LeavingTestModeForgetsTheTestModes`, and on macOS `MacDisplays.ListsEachDisplaysModesWithItsCurrentOne`, `MacDisplays.SettingTheCurrentModeKeepsItAndUnknownModesAreRefused` and `MacDisplays.SwitchesARealDisplaysRefreshRateAndBack` (only with `CAMPELLO_WIDGETS_SWITCH_MODES=1`: the display goes black for a moment).
+
+Checked on a 144 Hz monitor: switched to 24 Hz and back; a process that switched it to 24 Hz and then crashed left it at 144 Hz.
+
 ## [0.51.0] - 2026-12-21
 
 ### Added
