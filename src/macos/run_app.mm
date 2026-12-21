@@ -1002,7 +1002,7 @@ static float macosScreenRefreshHz(NSScreen* screen)
                     if (t.actualPresentTimeNs != 0)
                         Widgets::FrameTimings::reportPresented(t.presentId, t.actualPresentTimeNs,
                                                                Widgets::FramePresentKind::displayed);
-                    if (pkg.pacing) pkg.pacing->onPresented(t.presentId, t.actualPresentTimeNs);
+                    if (pkg.pacing) pkg.pacing->onPresented(t.presentId, t.actualPresentTimeNs, t.gpuDoneNs);
                 }
         });
     _rasterThread->start();

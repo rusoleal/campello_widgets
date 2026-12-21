@@ -12,8 +12,14 @@ What macOS taught, beyond the plan:
 - Frames reach the display some refreshes after the display link's next one
   (the compositor): 2 at 60 Hz, 3–5 at 24 and 144 Hz on the test machine. So
   `FrameTarget::present_ns` is the link's next refresh plus that latency,
-  learned from the slow end of the frames shown, and frames are presented at
-  it: they wait for their refresh instead of arriving early or late.
+  and frames are presented at it: they wait for their refresh instead of
+  arriving early or late.
+- That latency can't be learned from when frames are shown: presented at
+  their target, they show then even when they could have been earlier, so
+  it only ever rose (0.53.0: a slow start in campello_fui left it at 9
+  refreshes, 150 ms). From 0.54.0 a late frame raises it at once, and it
+  comes down when the GPU finished every recent frame (campello_gpu 0.48's
+  `gpuDoneNs`) three refreshes or more before its present, keeping two.
 - `measured_hz` is a least-squares fit over the refreshes: the first and
   last timestamps alone wobbled by 0.3%. Touches campello_widgets and
 campello_gpu.
