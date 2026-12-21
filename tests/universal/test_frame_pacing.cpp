@@ -84,6 +84,66 @@ TEST(FramePacing, LearnsHowManyRefreshesFramesTakeToBeShown)
     EXPECT_EQ(meter.stats().dropped, 0u);
 }
 
+namespace
+{
+    /// `n` frames for consecutive refreshes from `link0`, each finished by
+    /// the GPU `ready` after its link refresh and shown at its target (on
+    /// time), or `ready` plus a refresh when that's past its target.
+    uint64_t runReady(cw::PacingMeter& meter, uint64_t first_id, uint64_t link0, int n, uint64_t ready)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const uint64_t link = link0 + uint64_t(i) * kPeriod;
+            const auto target   = meter.target(link, kPeriod, uint64_t(i));
+            meter.expect(first_id + uint64_t(i), target);
+            const uint64_t done  = link + ready;
+            const uint64_t shown = std::max(target.present_ns, done + kPeriod);
+            meter.onPresented(first_id + uint64_t(i), shown, done);
+        }
+        return first_id + uint64_t(n);
+    }
+}
+
+TEST(FramePacing, ALateFrameRaisesTheLatencyAtOnceAndTheGpusSlackLowersIt)
+{
+    cw::PacingMeter meter;
+    // A slow start (shaders compiling): one frame shown 9 refreshes late.
+    meter.expect(1, meter.target(1'000 * kMs, kPeriod, 0));
+    meter.onPresented(1, 1'000 * kMs + 9 * kPeriod, 1'000 * kMs + 8 * kPeriod);
+    EXPECT_EQ(meter.stats().latency_refreshes, 9u);
+    EXPECT_EQ(meter.stats().late, 1u);
+
+    // Then every frame is finished half a refresh after its link refresh:
+    // 8 refreshes early for a present 9 after. A window of them, and the
+    // latency comes down, keeping two refreshes of slack.
+    uint64_t id = runReady(meter, 2, 2'000 * kMs, 30, kPeriod / 2);
+    EXPECT_EQ(meter.stats().latency_refreshes, 9u) << "not before a full window";
+    id = runReady(meter, id, 4'000 * kMs, 1, kPeriod / 2);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
+    // There it stays: frames ready two refreshes early are on time.
+    id = runReady(meter, id, 5'000 * kMs, 100, kPeriod / 2);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
+    EXPECT_EQ(meter.stats().late, 1u) << "none late on the way down";
+
+    // Heavier frames (ready 2.6 refreshes after the link): late at 3, so
+    // up to 4 at once, and back down only when they're light again.
+    id = runReady(meter, id, 10'000 * kMs, 40, 13 * kPeriod / 5);
+    EXPECT_EQ(meter.stats().latency_refreshes, 4u);
+    EXPECT_EQ(meter.stats().late, 2u) << "one late frame, then on time";
+}
+
+TEST(FramePacing, WithoutTheGpusTimesTheLatencyOnlyRises)
+{
+    cw::PacingMeter meter;
+    meter.expect(1, meter.target(1'000 * kMs, kPeriod, 0));
+    meter.onPresented(1, 1'000 * kMs + 5 * kPeriod);
+    EXPECT_EQ(meter.stats().latency_refreshes, 5u);
+    // On time ever after, but nothing says how early they could have been.
+    std::vector<int64_t> after(60, 5 * int64_t(kPeriod));
+    run(meter, 2, 2'000 * kMs, after);
+    EXPECT_EQ(meter.stats().latency_refreshes, 5u);
+}
+
 TEST(FramePacing, FramesLateOrNeverShown)
 {
     cw::PacingMeter meter;

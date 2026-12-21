@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-21
+
+### Fixed
+- **A paced window's latency came down again** (`PacingMeter`, `PacingStats::latency_refreshes`). Frames are presented at their target, so when they are shown can't say a lower latency would do: in 0.53.0 it only rose, and a slow start (shader compiles, a busy first second) left it high for good (campello_fui saw 9 refreshes, 150 ms, where 2 would do). Now a late frame raises it at once, to the refreshes that frame took, and it comes down when the GPU finished each of the last 31 frames three refreshes or more before its present time, keeping two refreshes of slack.
+
+- **Paced frames are presented half a refresh before their target.** A present "at a time" shows on the first refresh at or after it, and the predicted refresh time could fall a hair after the real one: every frame then showed a refresh late and the latency rose for ever (in campello_fui: 20 to 55 refreshes, and the drawables held that long blocked the next frames). Now the target's own refresh is the first one after the present time. On two displays at 100 and 144 Hz: a steady 2 to 3 refreshes, no more late or missed frames after the first second.
+
+### Changed
+- **`PacingMeter::onPresented(frame_id, actual_ns, gpu_done_ns)`** takes when the GPU finished the frame (0: unknown, and then the latency only rises). macOS passes campello_gpu's `PresentTiming::gpuDoneNs`.
+- **campello_gpu 0.48.0** (`PresentTiming::gpuDoneNs` for timed presents).
+- Tests: `FramePacing.ALateFrameRaisesTheLatencyAtOnceAndTheGpusSlackLowersIt`, `FramePacing.WithoutTheGpusTimesTheLatencyOnlyRises`.
+
 ## [0.53.0] - 2026-12-21
 
 The rest of camera sync on macOS (`CAMERA_SYNC_PROPOSAL.md`, items 2 to 4): windows that draw once per refresh of their own display, each frame presented for the refresh it was drawn for, and counted.

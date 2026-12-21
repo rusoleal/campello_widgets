@@ -1,7 +1,6 @@
 #include <campello_widgets/ui/frame_pacing.hpp>
 
 #include <algorithm>
-#include <vector>
 
 namespace systems::leal::campello_widgets
 {
@@ -9,7 +8,8 @@ namespace systems::leal::campello_widgets
     {
         constexpr uint64_t    kWindowNs     = 10'000'000'000ull;  // measured_hz's window
         constexpr std::size_t kMaxPending   = 64;                 // presents never reported
-        constexpr std::size_t kLatencyFrames = 31;                // the latency's median over
+        constexpr std::size_t kSlackFrames  = 31;                 // frames ready early before lowering
+        constexpr uint32_t    kKeepSlack    = 2;                  // refreshes kept between GPU done and present
 
         /// Whole periods in `ns`, rounded to the nearest.
         uint64_t periods(uint64_t ns, uint64_t period_ns)
@@ -64,7 +64,7 @@ namespace systems::leal::campello_widgets
         while (pending_.size() > kMaxPending) pending_.erase(pending_.begin());
     }
 
-    void PacingMeter::onPresented(uint64_t frame_id, uint64_t actual_ns)
+    void PacingMeter::onPresented(uint64_t frame_id, uint64_t actual_ns, uint64_t gpu_done_ns)
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = pending_.find(frame_id);
@@ -81,7 +81,8 @@ namespace systems::leal::campello_widgets
         if (p == 0) return;
 
         // Late: after the refresh it was drawn for.
-        if (actual_ns > t.present_ns + p / 2) ++stats_.late;
+        const bool late = actual_ns > t.present_ns + p / 2;
+        if (late) ++stats_.late;
 
         // Repeats: the refreshes between this frame and the one shown before
         // it, beyond the refreshes between the ones they were drawn for.
@@ -94,17 +95,31 @@ namespace systems::leal::campello_widgets
         last_shown_ns_     = actual_ns;
         last_shown_target_ = t;
 
-        // The latency: how many refreshes after the link's next one frames
-        // reach the display, from the slow end of the last frames (their
-        // 90th percentile). Frames are presented at their target, so ones
-        // that could have been faster wait for it, and few come late.
-        const uint64_t after = actual_ns > t.link_ns ? periods(actual_ns - t.link_ns, p) : 0;
-        latencies_.push_back(static_cast<uint32_t>(std::min<uint64_t>(after, 60)));
-        while (latencies_.size() > kLatencyFrames) latencies_.pop_front();
-        std::vector<uint32_t> sorted(latencies_.begin(), latencies_.end());
-        const std::size_t k = (sorted.size() * 9) / 10;
-        std::nth_element(sorted.begin(), sorted.begin() + k, sorted.end());
-        latency_                 = sorted[k];
+        // The latency. Frames are presented at their target, so when they
+        // are shown says only that they weren't late: it can't tell that a
+        // lower latency would do. So it goes up as soon as a frame is late
+        // (to the refreshes that one took), and down only on the GPU's word:
+        // when every one of the last frames was finished more than
+        // kKeepSlack refreshes before its present time, keeping kKeepSlack
+        // (macOS's compositor needs one, and a busy frame some more).
+        if (late)
+        {
+            const uint64_t after = actual_ns > t.link_ns ? periods(actual_ns - t.link_ns, p) : 0;
+            latency_ = std::max<uint32_t>(latency_, static_cast<uint32_t>(std::min<uint64_t>(after, 60)));
+            slack_.clear();
+        }
+        else if (gpu_done_ns != 0)
+        {
+            const uint64_t early = gpu_done_ns < t.present_ns ? (t.present_ns - gpu_done_ns) / p : 0;
+            slack_.push_back(static_cast<uint32_t>(std::min<uint64_t>(early, 60)));
+            if (slack_.size() > kSlackFrames) slack_.pop_front();
+            const uint32_t least = *std::min_element(slack_.begin(), slack_.end());
+            if (slack_.size() == kSlackFrames && least >= kKeepSlack + 1 && latency_ > 0)
+            {
+                latency_ -= std::min(latency_, least - kKeepSlack);
+                slack_.clear();  // a new window at the new latency
+            }
+        }
         stats_.latency_refreshes = latency_;
     }
 

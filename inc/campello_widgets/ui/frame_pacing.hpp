@@ -45,10 +45,12 @@ namespace systems::leal::campello_widgets
         uint64_t late = 0;
         /// Frames that never reached the display (a later one replaced it).
         uint64_t dropped = 0;
-        /// How many refreshes after the display link's next one frames
-        /// reach the display: the compositor's pipeline. Learned from the
-        /// slow end of the frames shown (their 90th percentile) and added
-        /// to FrameTarget::present_ns, where frames are presented.
+        /// How many refreshes after the display link's next one frames are
+        /// presented (FrameTarget::present_ns): the compositor's pipeline
+        /// plus the time to build and draw a frame. Raised at once when a
+        /// frame comes late; lowered when the GPU finished every recent
+        /// frame three refreshes or more before its present time (where
+        /// the platform says when, macOS), keeping two of slack.
         uint32_t latency_refreshes = 0;
         /// The display's real refresh rate over the last 10 seconds of
         /// refreshes (0 until two have been seen). Two displays at "24 Hz"
@@ -76,8 +78,9 @@ namespace systems::leal::campello_widgets
         /// Frame `frame_id` was submitted for `target`.
         void expect(uint64_t frame_id, const FrameTarget& target);
         /// Frame `frame_id` reached the display at `actual_ns` (0: never
-        /// shown). Frames never expect()ed are ignored.
-        void onPresented(uint64_t frame_id, uint64_t actual_ns);
+        /// shown); the GPU finished it at `gpu_done_ns` (0: unknown).
+        /// Frames never expect()ed are ignored.
+        void onPresented(uint64_t frame_id, uint64_t actual_ns, uint64_t gpu_done_ns = 0);
 
         PacingStats stats() const;
         /// Clears the counts (the learned latency stays).
@@ -88,7 +91,7 @@ namespace systems::leal::campello_widgets
         PacingStats                     stats_;
         std::deque<uint64_t>            refreshes_;  // the last 10 s of vsync times
         std::map<uint64_t, FrameTarget> pending_;    // by frame id
-        std::deque<uint32_t>            latencies_;  // the last frames', in refreshes
+        std::deque<uint32_t>            slack_;      // the last frames' whole refreshes ready early
         uint32_t                        latency_ = 0;
         FrameTarget                     last_shown_target_;
         uint64_t                        last_shown_ns_ = 0;
