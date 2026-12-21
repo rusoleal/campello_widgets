@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-21
+
+### Added
+- **Wide colour on Apple: `DisplayOptions::wide_color`** (off by default). On a Display P3 screen, macOS and iOS windows draw into a 16-bit float surface in extended-range sRGB (`rgba16float`, `kCGColorSpaceExtendedSRGB`), so colours outside sRGB (values below 0 or above 1, such as a P3 colour converted to sRGB) reach the screen instead of being clipped. sRGB colours land where they did, so an app looks the same. Read when a window's surface is made (set it before `runApp()`); `DisplayOptions::wide_color_active` says whether the main window got it. Twice the surface's memory. Elsewhere, or on an sRGB screen, nothing changes.
+- **`screenShowsDisplayP3()`** (`ui/wide_color.hpp`): whether the main screen shows Display P3's range (iOS: the screen's display gamut; macOS: the main screen represents P3; other platforms: false).
+- Tests: `OffscreenWindow.AFloatTargetKeepsColoursOutsideSrgb` (P3 red as a colour and P3 green from a 16-bit float image read back from a float target, below 0 and above 1 kept), `WideColor.OffByDefault`.
+
+Checked on an iPad (7th generation, an sRGB screen): a 10-bit extended surface drew the app unchanged with the same stroke latency in Pure Draw (input to display p50 57.5 ms against 58 ms); no P3 screen was at hand, so P3 itself is checked by the read-back numbers above.
+
 ## [0.50.0] - 2026-12-20
 
 An app can link campello_widgets, campello_gpu and campello_image statically, into its own binary.

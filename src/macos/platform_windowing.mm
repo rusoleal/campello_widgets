@@ -56,7 +56,7 @@ namespace
             window_.widgetsView = view_.get();
 
             mtk_ = [[CampelloMTKView alloc] initWithFrame:frame device:MTLCreateSystemDefaultDevice()];
-            mtk_.colorPixelFormat        = MTLPixelFormatBGRA8Unorm;
+            campello_widgets_macos_apply_wide_color(mtk_);   // the surface reads its format back
             mtk_.depthStencilPixelFormat = MTLPixelFormatInvalid;
             mtk_.autoresizingMask        = NSViewWidthSizable | NSViewHeightSizable;
             // On demand, like the main window: frames only when requested.

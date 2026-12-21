@@ -45,6 +45,22 @@ namespace systems::leal::campello_widgets
         /// Whether the main window currently renders front-buffered (set by
         /// the platform layer once a frame has been rendered that way).
         static inline bool front_buffer_active = false;
+
+        /// Wide colour: windows made on a Display P3 screen
+        /// (`screenShowsDisplayP3()`) draw into a 16-bit float surface in
+        /// extended-range sRGB (`rgba16float`, `kCGColorSpaceExtendedSRGB`).
+        /// sRGB colours land where they did, so nothing else changes; values
+        /// below 0 or above 1 (a P3 colour converted to sRGB) reach the
+        /// screen instead of being clipped. Twice the surface's memory and
+        /// bandwidth.
+        ///
+        /// macOS and iOS only; elsewhere, or on an sRGB screen, nothing
+        /// changes. Read when a window's surface is made: set it before
+        /// runApp(). `wide_color_active` says whether the main window got it.
+        static inline bool wide_color = false;
+
+        /// Whether the main window draws wide (set by the platform layer).
+        static inline bool wide_color_active = false;
     };
 
     /**

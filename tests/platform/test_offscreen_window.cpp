@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <campello_widgets/campello_widgets.hpp>
 #include <campello_widgets/ui/offscreen_window.hpp>
+#include <campello_widgets/ui/frame_timings.hpp>
 #include <campello_widgets/ui/view.hpp>
 #include <campello_widgets/ui/post_frame_callbacks.hpp>
 #include <campello_widgets/ui/render_box.hpp>
@@ -15,6 +16,7 @@
 #include <campello_gpu/texture.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <vector>
 
@@ -566,4 +568,83 @@ TEST(OffscreenWindow, TextAboveWhiteDrawsAsWhiteInAnEightBitTarget)
         ASSERT_NEAR(a.r, b.r, 1) << i;
         ASSERT_NEAR(a.a, b.a, 1) << i;
     }
+}
+
+// ---- wide colour (DisplayOptions::wide_color) -----------------------------
+
+namespace
+{
+    // Display P3's reddest red and greenest green, as extended-range sRGB
+    // (P3 to linear, to linear sRGB, back to the sRGB curve with its sign):
+    // what a wide-colour app draws to show them.
+    constexpr cw::Color kP3Red{1.0931f, -0.2266f, -0.1500f, 1.0f};
+    constexpr cw::Color kP3Green{-0.5113f, 1.0182f, -0.3107f, 1.0f};
+
+    uint16_t floatToHalf(float f)   // normal values only (all these are)
+    {
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        const uint32_t sign = (u >> 16) & 0x8000u;
+        const int32_t  exp  = int32_t((u >> 23) & 0xffu) - 127 + 15;
+        const uint32_t mant = u & 0x7fffffu;
+        if (exp <= 0) return uint16_t(sign);
+        uint32_t h = sign | (uint32_t(exp) << 10) | (mant >> 13);
+        if (mant & 0x1000u) ++h;   // round to nearest
+        return uint16_t(h);
+    }
+
+    // Left: P3 red as a colour. Right: P3 green from a 16-bit float image,
+    // the way a wide-colour app draws its own picture.
+    class OutsideSrgbBox : public cw::RenderBox
+    {
+    public:
+        std::shared_ptr<gpu::Texture> image;
+        void performLayout() override { size_ = cw::Size{constraints_.max_width, constraints_.max_height}; }
+        void performPaint(cw::PaintContext& context, const cw::Offset& offset) override
+        {
+            context.canvas().drawRect(cw::Rect::fromLTWH(offset.x, offset.y, 32, 32), cw::Paint::filled(kP3Red));
+            context.canvas().drawImage(image, cw::Rect::fromLTWH(0, 0, 1, 1), cw::Rect::fromLTWH(offset.x + 32, offset.y, 32, 32),
+                                       cw::FilterQuality::none);
+        }
+    };
+} // namespace
+
+TEST(OffscreenWindow, AFloatTargetKeepsColoursOutsideSrgb)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    auto image = device->createTexture(gpu::TextureType::tt2d, gpu::PixelFormat::rgba16float, 4, 4, 1, 1, 1,
+                                       static_cast<gpu::TextureUsage>(static_cast<int>(gpu::TextureUsage::textureBinding) |
+                                                                     static_cast<int>(gpu::TextureUsage::copyDst)));
+    ASSERT_NE(image, nullptr);
+    std::vector<uint16_t> halves;
+    for (int i = 0; i < 16; ++i)
+        for (float v : {kP3Green.r, kP3Green.g, kP3Green.b, kP3Green.a}) halves.push_back(floatToHalf(v));
+    ASSERT_TRUE(image->upload(0, halves.size() * 2, halves.data()));
+
+    auto controller = makeFloatWindow(device);
+    ASSERT_NE(controller, nullptr);
+    auto* window = cw::OffscreenWindow::of(*controller);
+    auto box = std::make_shared<OutsideSrgbBox>();
+    box->image = image;
+    window->setRootRenderBox(box);
+    ASSERT_TRUE(window->renderFrame());
+    const auto pixels = readBackFloat(*window->lastFrame());
+    ASSERT_FALSE(pixels.empty());
+
+    // Below 0 and above 1 kept, within a half float's step.
+    const FloatPixel red = pixels[16 * 64 + 16];
+    EXPECT_NEAR(red.r, kP3Red.r, 0.002f);
+    EXPECT_NEAR(red.g, kP3Red.g, 0.002f);
+    EXPECT_NEAR(red.b, kP3Red.b, 0.002f);
+    const FloatPixel green = pixels[16 * 64 + 48];
+    EXPECT_NEAR(green.r, kP3Green.r, 0.002f);
+    EXPECT_NEAR(green.g, kP3Green.g, 0.002f);
+    EXPECT_NEAR(green.b, kP3Green.b, 0.002f);
+}
+
+TEST(WideColor, OffByDefault)
+{
+    EXPECT_FALSE(cw::DisplayOptions::wide_color);
+    EXPECT_FALSE(cw::DisplayOptions::wide_color_active);
 }

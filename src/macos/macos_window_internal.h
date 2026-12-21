@@ -6,6 +6,8 @@
 #import <Cocoa/Cocoa.h>
 #import <MetalKit/MetalKit.h>
 
+#include <campello_gpu/constants/pixel_format.hpp>
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -29,6 +31,11 @@ namespace systems::leal::campello_widgets
 /// share `device` with the main window.
 std::unique_ptr<systems::leal::campello_widgets::PlatformWindowing>
 makeMacPlatformWindowing(std::shared_ptr<systems::leal::campello_gpu::Device> device);
+
+/// Wide colour (DisplayOptions::wide_color) for a window's view: on a
+/// Display P3 screen, a 16-bit float surface in extended-range sRGB. Returns
+/// the surface's pixel format.
+systems::leal::campello_gpu::PixelFormat campello_widgets_macos_apply_wide_color(MTKView* view);
 
 /// The MTKView that renders one window and turns AppKit events into
 /// campello_widgets pointer, key and text input events for that window.
