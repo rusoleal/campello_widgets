@@ -115,17 +115,17 @@ TEST(FramePacing, ALateFrameRaisesTheLatencyAtOnceAndTheGpusSlackLowersIt)
 
     // Then every frame is finished half a refresh after its link refresh:
     // 8 refreshes early for a present 9 after. A window of them, and the
-    // latency comes down to keep one refresh of slack.
+    // latency comes down, keeping two refreshes of slack.
     uint64_t id = runReady(meter, 2, 2'000 * kMs, 30, kPeriod / 2);
     EXPECT_EQ(meter.stats().latency_refreshes, 9u) << "not before a full window";
     id = runReady(meter, id, 4'000 * kMs, 1, kPeriod / 2);
-    EXPECT_EQ(meter.stats().latency_refreshes, 2u);
-    // There it stays: frames ready a refresh early are on time.
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
+    // There it stays: frames ready two refreshes early are on time.
     id = runReady(meter, id, 5'000 * kMs, 100, kPeriod / 2);
-    EXPECT_EQ(meter.stats().latency_refreshes, 2u);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
     EXPECT_EQ(meter.stats().late, 1u) << "none late on the way down";
 
-    // Heavier frames (ready 2.6 refreshes after the link): late at 2, so
+    // Heavier frames (ready 2.6 refreshes after the link): late at 3, so
     // up to 4 at once, and back down only when they're light again.
     id = runReady(meter, id, 10'000 * kMs, 40, 13 * kPeriod / 5);
     EXPECT_EQ(meter.stats().latency_refreshes, 4u);
