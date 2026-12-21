@@ -647,7 +647,13 @@ namespace systems::leal::campello_widgets
             // window's meter told what to expect (the platform reports when
             // it reached the display).
             if (package.present_at_ns) {
-                package.surface->setNextPresentTime(package.present_at_ns);
+                // Half a refresh before it: "at a time" is the first refresh
+                // at or after it, and the predicted refresh time can fall a
+                // hair after the real one, which would hold every frame one
+                // refresh too long (and raise the latency for ever).
+                const uint64_t early = package.present_target.period_ns / 2;
+                package.surface->setNextPresentTime(package.present_at_ns > early ? package.present_at_ns - early
+                                                                                  : package.present_at_ns);
                 if (package.pacing) package.pacing->expect(package.frame_id, package.present_target);
             }
             package.surface->schedulePresent(cmd_buffer);

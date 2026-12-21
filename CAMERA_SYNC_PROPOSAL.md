@@ -20,6 +20,12 @@ What macOS taught, beyond the plan:
   refreshes, 150 ms). From 0.54.0 a late frame raises it at once, and it
   comes down when the GPU finished every recent frame (campello_gpu 0.48's
   `gpuDoneNs`) three refreshes or more before its present, keeping two.
+  Frames are also presented half a refresh before their target: "at a time"
+  is the first refresh at or after it, and a predicted refresh a hair late
+  held every frame a refresh too long.
+- A display switched again within a few seconds of being put back keeps its
+  old timing although CoreGraphics reports the new mode: `measured_hz` shows
+  it, and the app's re-sync (switching away and back) is the way out.
 - `measured_hz` is a least-squares fit over the refreshes: the first and
   last timestamps alone wobbled by 0.3%. Touches campello_widgets and
 campello_gpu.
