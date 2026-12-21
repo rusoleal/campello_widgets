@@ -216,3 +216,67 @@ TEST_F(MacDisplays, KeepDisplayAwakeHoldsAnAssertionWhileTheWindowLives)
     controller_.reset();
     EXPECT_FALSE(holdsDisplayAssertion());
 }
+
+// ---- Display modes (CAMERA_SYNC_PROPOSAL.md) ------------------------------
+
+TEST_F(MacDisplays, ListsEachDisplaysModesWithItsCurrentOne)
+{
+    for (const auto& d : cw::Displays::all())
+    {
+        EXPECT_FALSE(d.mode.id.empty()) << d.name;
+        EXPECT_EQ(d.mode.pixel_width, d.pixel_width);
+        EXPECT_GT(d.mode.refresh_num, 0u);
+        const auto modes = cw::Displays::modes(d.id);
+        ASSERT_FALSE(modes.empty()) << d.name;
+        bool current = false;
+        for (std::size_t i = 0; i < modes.size(); ++i)
+        {
+            EXPECT_FALSE(modes[i].id.empty());
+            EXPECT_GT(modes[i].pixel_width, 0u);
+            EXPECT_GT(modes[i].refreshHz(), 0.0);
+            for (std::size_t j = 0; j < i; ++j) EXPECT_NE(modes[i], modes[j]) << "a duplicate";
+            current = current || modes[i].id == d.mode.id;
+        }
+        EXPECT_TRUE(current) << d.name << ": its current mode " << d.mode.id << " isn't listed";
+    }
+    EXPECT_TRUE(cw::Displays::modes("mac:0-0-0").empty());
+}
+
+TEST_F(MacDisplays, SettingTheCurrentModeKeepsItAndUnknownModesAreRefused)
+{
+    const auto d = cw::Displays::all().front();
+    EXPECT_TRUE(cw::Displays::setMode(d.id, d.mode));
+    EXPECT_EQ(cw::Displays::find(d.id)->mode.id, d.mode.id);
+    cw::Displays::restoreMode(d.id);
+    EXPECT_EQ(cw::Displays::find(d.id)->mode.id, d.mode.id);
+
+    cw::DisplayMode unknown = d.mode;
+    unknown.id = "0:0x0";
+    EXPECT_FALSE(cw::Displays::setMode(d.id, unknown));
+    EXPECT_FALSE(cw::Displays::setMode("mac:0-0-0", d.mode));
+}
+
+// Switches a real display to another refresh rate and back: the display goes
+// black for a moment, so only when asked (CAMPELLO_WIDGETS_SWITCH_MODES=1).
+TEST_F(MacDisplays, SwitchesARealDisplaysRefreshRateAndBack)
+{
+    if (!std::getenv("CAMPELLO_WIDGETS_SWITCH_MODES")) GTEST_SKIP() << "set CAMPELLO_WIDGETS_SWITCH_MODES=1";
+    for (const auto& d : cw::Displays::all())
+    {
+        // The same resolution at another rate, 24 Hz or 50 Hz if offered.
+        std::optional<cw::DisplayMode> other;
+        for (const auto& m : cw::Displays::modes(d.id))
+            if (m.width == d.mode.width && m.height == d.mode.height && m.pixel_width == d.mode.pixel_width &&
+                m.refreshHz() != d.mode.refreshHz() && (!other || m.refreshHz() < other->refreshHz()))
+                other = m;
+        if (!other) continue;
+        ASSERT_TRUE(cw::Displays::setMode(d.id, *other)) << d.name;
+        spin(2.0);
+        EXPECT_EQ(cw::Displays::find(d.id)->mode.id, other->id) << d.name;
+        cw::Displays::restoreMode(d.id);
+        spin(2.0);
+        EXPECT_EQ(cw::Displays::find(d.id)->mode.id, d.mode.id) << d.name;
+        return;
+    }
+    GTEST_SKIP() << "no display offers another rate at its resolution";
+}

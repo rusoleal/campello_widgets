@@ -1,6 +1,7 @@
 # Proposal: display modes and frames on the display's refresh
 
-Status: **accepted** (2026-12-21), with the recommendations at the end. macOS first. Touches campello_widgets and
+Status: **accepted** (2026-12-21), with the decisions at the end. In progress:
+1 on macOS done (0.52.0); then 2–4 on macOS, then Windows. Touches campello_widgets and
 campello_gpu.
 
 Requested by campello_fui for **camera sync** (its D-063): a screen filmed
@@ -52,23 +53,22 @@ and can't tell when a frame missed its refresh.
 // inc/campello_widgets/ui/displays.hpp
 struct DisplayMode
 {
-    uint32_t pixel_width  = 0;
+    uint32_t width  = 0;          // the desktop's size in this mode ("looks like")
+    uint32_t height = 0;
+    uint32_t pixel_width  = 0;    // what the display is sent
     uint32_t pixel_height = 0;
     /// The refresh rate exactly: 24000/1001 for "23.976". Where the platform
-    /// gives only a float (macOS's CGDisplayModeGetRefreshRate), the nearest
-    /// of the video rates (n * 1000/1001 or n) within 0.01 Hz, else rounded
-    /// to 1/1000.
+    /// gives only a decimal number (macOS's CGDisplayModeGetRefreshRate), the
+    /// nearest video rate (n or n * 1000/1001) within 0.005 Hz, else rounded
+    /// to 1/1000 Hz.
     uint32_t refresh_num  = 60;
     uint32_t refresh_den  = 1;
-    /// Points per pixel the desktop uses in this mode (a "looks like"
-    /// resolution on macOS); 1 elsewhere.
-    float    device_pixel_ratio = 1.0f;
     bool     interlaced = false;
-    /// The platform's own handle, opaque (to tell apart two modes that look
-    /// the same here).
+    /// The platform's own name for the mode, opaque (to tell apart two modes
+    /// that look the same here).
     std::string id;
 
-    double refreshHz() const { return double(refresh_num) / refresh_den; }
+    double refreshHz() const;
     bool operator==(const DisplayMode&) const = default;
 };
 
@@ -96,6 +96,10 @@ public:
 
     /// Puts back the mode the display had before the first setMode().
     static void restoreMode(std::string_view display_id);
+
+    /// Tests, with setForTesting(): a display's modes; setMode() then
+    /// changes the test list.
+    static void setModesForTesting(std::string display_id, std::vector<DisplayMode> modes);
 };
 ```
 
@@ -104,8 +108,11 @@ public:
   resolution are listed), `CGBeginDisplayConfiguration` +
   `CGConfigureDisplayWithDisplayMode` + `CGCompleteDisplayConfiguration(…,
   kCGConfigureForAppOnly)`: the system restores it at exit, crash included.
-  `CGRestorePermanentDisplayConfiguration` for restoreMode() of all
-  displays; one display goes back to its saved mode.
+  restoreMode() configures the mode saved before the first switch. Checked
+  on a 144 Hz monitor: to 24 Hz and back, and a process that switched to
+  24 Hz then crashed left it at 144 Hz. Monitors list whole rates only here
+  (24, 25, 30, 50, 60, 100, 120, 144 Hz), though as decimals a hair off
+  (24.0000001), hence the snapping.
 - **Windows:** `QueryDisplayConfig` / `DisplayConfigGetDeviceInfo` give the
   rational `vSyncFreq` (EnumDisplaySettingsEx only gives whole Hz, so 23.976
   and 24 both read "24"); modes listed with `EnumDisplaySettingsEx`, matched
