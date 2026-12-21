@@ -216,6 +216,16 @@ namespace systems::leal::campello_widgets
         return window_ && window_->isFullScreen();
     }
 
+    void WindowController::setRefreshPaced(bool paced)
+    {
+        if (window_) window_->setRefreshPaced(paced);
+    }
+
+    bool WindowController::isRefreshPaced() const
+    {
+        return window_ && window_->isRefreshPaced();
+    }
+
     std::string WindowController::displayId() const
     {
         return window_ ? window_->displayId() : std::string{};

@@ -64,6 +64,21 @@ namespace systems::leal::campello_widgets
         if (frame_request_) frame_request_();
     }
 
+    void View::setPacedFrameCallback(std::function<void(const FrameTarget&)> callback)
+    {
+        paced_frame_ = std::move(callback);
+    }
+
+    void View::beginPacedFrame(const FrameTarget& target)
+    {
+        frame_target_ = target;
+        if (paced_frame_)
+        {
+            Scope scope(this);
+            paced_frame_(target);
+        }
+    }
+
     void View::makePrimary() noexcept
     {
         s_primary = this;

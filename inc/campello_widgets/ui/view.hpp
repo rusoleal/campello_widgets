@@ -1,5 +1,6 @@
 #pragma once
 
+#include <campello_widgets/ui/frame_pacing.hpp>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -83,6 +84,34 @@ namespace systems::leal::campello_widgets
         void requestFrame();
 
         // ------------------------------------------------------------------
+        // Refresh-paced frames (WindowOptions::refresh_paced)
+        // ------------------------------------------------------------------
+
+        /// While a paced window builds a frame: the refresh it's for. An app
+        /// picks what to draw from present_ns, not from "now", so the
+        /// picture is the one meant for the moment it's seen. All zero
+        /// outside paced frames.
+        const FrameTarget& frameTarget() const noexcept { return frame_target_; }
+
+        /// Called on the UI thread before each paced frame is built, with
+        /// its target (also frameTarget() then). Mark what changed for that
+        /// moment here: a paced window only rebuilds what's dirty.
+        void setPacedFrameCallback(std::function<void(const FrameTarget&)> callback);
+
+        /// This window's pacing since it became paced or the last reset.
+        PacingStats pacingStats() const { return pacing_->stats(); }
+        void        resetPacingStats() { pacing_->reset(); }
+
+        /// For platform layers: a paced frame for `target` begins (sets
+        /// frameTarget() and runs the paced-frame callback); end it with
+        /// endPacedFrame() once built.
+        void beginPacedFrame(const FrameTarget& target);
+        void endPacedFrame() noexcept { frame_target_ = {}; }
+        /// For platform layers: the meter the raster thread reports to
+        /// (shared: it may outlive the view by one frame).
+        const std::shared_ptr<PacingMeter>& pacingMeter() const noexcept { return pacing_; }
+
+        // ------------------------------------------------------------------
         // Modal blocking (Phase 17)
         // ------------------------------------------------------------------
 
@@ -153,6 +182,9 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<TextInputManager>  text_input_manager_;
         Renderer*                          renderer_ = nullptr;
         std::function<void()>              frame_request_;
+        FrameTarget                        frame_target_;
+        std::function<void(const FrameTarget&)> paced_frame_;
+        std::shared_ptr<PacingMeter>       pacing_ = std::make_shared<PacingMeter>();
         std::vector<View*>                 input_blockers_;
     };
 

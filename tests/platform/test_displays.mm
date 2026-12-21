@@ -6,6 +6,10 @@
 #include <gtest/gtest.h>
 #include <campello_widgets/macos/platform_windowing.hpp>
 #include <campello_widgets/ui/displays.hpp>
+#include <campello_widgets/ui/canvas.hpp>
+#include <campello_widgets/ui/paint_context.hpp>
+#include <campello_widgets/ui/render_box.hpp>
+#include <campello_widgets/ui/view.hpp>
 #include <campello_widgets/ui/system_mouse_cursor.hpp>
 #include <campello_widgets/widgets/window.hpp>
 
@@ -15,6 +19,8 @@
 #import <IOKit/pwr_mgt/IOPMLib.h>
 
 #include <unistd.h>
+
+#include <algorithm>
 
 namespace cw  = systems::leal::campello_widgets;
 namespace gpu = systems::leal::campello_gpu;
@@ -50,6 +56,16 @@ namespace
     void spin(double seconds)
     {
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+    }
+
+    /// Mode switches for the app's lifetime only take effect in a regular,
+    /// activated app (a command-line process's are only reported): be one.
+    void becomeARegularApp()
+    {
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp activateIgnoringOtherApps:YES];
+        for (int i = 0; i < 30 && !NSApp.isActive; ++i) spin(0.1);
+        spin(0.5);
     }
 
     /// Whether this process holds a display-sleep assertion.
@@ -270,13 +286,162 @@ TEST_F(MacDisplays, SwitchesARealDisplaysRefreshRateAndBack)
                 m.refreshHz() != d.mode.refreshHz() && (!other || m.refreshHz() < other->refreshHz()))
                 other = m;
         if (!other) continue;
+        becomeARegularApp();
         ASSERT_TRUE(cw::Displays::setMode(d.id, *other)) << d.name;
         spin(2.0);
         EXPECT_EQ(cw::Displays::find(d.id)->mode.id, other->id) << d.name;
+        // Really refreshing at that rate, not only reporting it.
+        EXPECT_NEAR(cw::Displays::find(d.id)->refresh_hz, other->refreshHz(), 0.5) << d.name;
         cw::Displays::restoreMode(d.id);
         spin(2.0);
         EXPECT_EQ(cw::Displays::find(d.id)->mode.id, d.mode.id) << d.name;
+        EXPECT_NEAR(cw::Displays::find(d.id)->refresh_hz, d.refresh_hz, 0.5) << d.name;
         return;
     }
     GTEST_SKIP() << "no display offers another rate at its resolution";
+}
+
+// ---- Refresh-paced windows (CAMERA_SYNC_PROPOSAL.md) ----------------------
+
+namespace
+{
+    /// A box that repaints every time it's asked (a show that moves).
+    class Ticking : public cw::RenderBox
+    {
+    public:
+        void performLayout() override { size_ = constraints_.constrain({10000.0f, 10000.0f}); }
+        void performPaint(cw::PaintContext& context, const cw::Offset& offset) override
+        {
+            // Something to draw (an empty frame isn't presented), moving.
+            cw::Paint paint;
+            paint.color = cw::Color::fromRGB(paints % 2 ? 1.0f : 0.0f, 0.5f, 0.2f);
+            context.canvas().drawRect(cw::Rect{offset.x, offset.y, 40.0f, 40.0f}, paint);
+            ++paints;
+        }
+        int paints = 0;
+    };
+}
+
+TEST_F(MacDisplays, APacedWindowDrawsOncePerRefreshForItsTargets)
+{
+    if (@available(macOS 14.0, *)) {} else GTEST_SKIP() << "needs macOS 14's view display links";
+    // The display with the lowest rate: closest to a camera's.
+    auto displays = cw::Displays::all();
+    const auto target = *std::min_element(displays.begin(), displays.end(), [](const auto& a, const auto& b) {
+        return a.mode.refreshHz() < b.mode.refreshHz();
+    });
+    controller_ = cw::WindowController::create(
+        {.title = "paced test", .size = {320.0f, 200.0f}, .display = target.id, .refresh_paced = true});
+    ASSERT_NE(controller_, nullptr);
+    EXPECT_TRUE(controller_->isRefreshPaced());
+
+    auto box = std::make_shared<Ticking>();
+    controller_->platformWindow()->setRootRenderBox(box);
+    controller_->show();
+    cw::View* view = controller_->view();
+    ASSERT_NE(view, nullptr);
+
+    std::vector<cw::FrameTarget> targets;
+    view->setPacedFrameCallback([&](const cw::FrameTarget& t) {
+        targets.push_back(t);
+        box->markNeedsPaint();
+    });
+    spin(1.0);  // on screen, and the pipeline's latency learned
+    view->resetPacingStats();
+    targets.clear();
+    spin(2.0);
+
+    const auto stats = view->pacingStats();
+    const double hz  = cw::Displays::find(target.id)->mode.refreshHz();
+    std::printf("  display %s at %.3f Hz: %zu paced frames, %llu shown, %llu missed, %llu late, %llu dropped, "
+                "latency %u refreshes, measured %.4f Hz\n",
+                target.name.c_str(), hz, targets.size(), (unsigned long long)stats.frames,
+                (unsigned long long)stats.missed, (unsigned long long)stats.late,
+                (unsigned long long)stats.dropped, stats.latency_refreshes, stats.measured_hz);
+
+    // A frame per refresh, give or take the refreshes the busy test thread
+    // skipped.
+    ASSERT_GT(targets.size(), 2u);
+    EXPECT_GT(double(targets.size()), 0.8 * 2.0 * hz);
+    // Targets whole periods apart, refresh numbers counting up.
+    for (std::size_t i = 1; i < targets.size(); ++i)
+    {
+        // The learned latency can change between frames: compare the
+        // link's refreshes (refresh minus the latency).
+        auto linkRefresh = [](const cw::FrameTarget& t) {
+            return t.refresh - (t.present_ns - t.link_ns) / t.period_ns;
+        };
+        EXPECT_GT(linkRefresh(targets[i]), linkRefresh(targets[i - 1])) << i;
+        const double gap     = double(targets[i].link_ns - targets[i - 1].link_ns);
+        const double periods = double(linkRefresh(targets[i]) - linkRefresh(targets[i - 1]));
+        EXPECT_NEAR(gap, periods * double(targets[i].period_ns), 0.05 * double(targets[i].period_ns)) << i;
+        // The learned latency: whole refreshes after the link's next one.
+        EXPECT_EQ((targets[i].present_ns - targets[i].link_ns) % targets[i].period_ns, 0u) << i;
+    }
+    // The display's measured rate is its mode's, and almost every frame
+    // reached the display on the refresh it was drawn for.
+    EXPECT_NEAR(stats.measured_hz, hz, 0.01 * hz);
+    EXPECT_GT(stats.frames, targets.size() * 8 / 10);
+    EXPECT_LT(stats.late, targets.size() / 10 + 2);
+    EXPECT_LT(stats.missed, targets.size() / 10 + 2);
+    EXPECT_EQ(view->frameTarget(), cw::FrameTarget{});  // outside a paced frame
+
+    // Unpaced again: draws on request.
+    controller_->setRefreshPaced(false);
+    EXPECT_FALSE(controller_->isRefreshPaced());
+    targets.clear();
+    spin(0.2);
+    EXPECT_TRUE(targets.empty());
+}
+
+// Camera sync end to end: a display switched to 24 Hz (if it offers it), a
+// paced window on it. The display goes black for a moment, so only when
+// asked (CAMPELLO_WIDGETS_SWITCH_MODES=1).
+TEST_F(MacDisplays, APacedWindowOnADisplaySwitchedTo24Hz)
+{
+    if (!std::getenv("CAMPELLO_WIDGETS_SWITCH_MODES")) GTEST_SKIP() << "set CAMPELLO_WIDGETS_SWITCH_MODES=1";
+    if (@available(macOS 14.0, *)) {} else GTEST_SKIP() << "needs macOS 14's view display links";
+    for (const auto& d : cw::Displays::all())
+    {
+        std::optional<cw::DisplayMode> at24;
+        for (const auto& m : cw::Displays::modes(d.id))
+            if (m.width == d.mode.width && m.height == d.mode.height && m.refresh_num == 24 && m.refresh_den == 1)
+                at24 = m;
+        if (!at24) continue;
+        becomeARegularApp();
+        ASSERT_TRUE(cw::Displays::setMode(d.id, *at24)) << d.name;
+        spin(2.0);
+
+        controller_ = cw::WindowController::create(
+            {.title = "paced 24", .size = {320.0f, 200.0f}, .display = d.id, .refresh_paced = true});
+        ASSERT_NE(controller_, nullptr);
+        auto box = std::make_shared<Ticking>();
+        controller_->platformWindow()->setRootRenderBox(box);
+        controller_->show();
+        cw::View* view = controller_->view();
+        int frames = 0;
+        view->setPacedFrameCallback([&](const cw::FrameTarget&) {
+            ++frames;
+            box->markNeedsPaint();
+        });
+        spin(1.5);
+        view->resetPacingStats();
+        frames = 0;
+        spin(5.0);
+        const auto stats = view->pacingStats();
+        std::printf("  %s at 24 Hz: %d paced frames in 5 s, %llu shown, %llu missed, %llu late, latency %u, "
+                    "measured %.4f Hz\n",
+                    d.name.c_str(), frames, (unsigned long long)stats.frames, (unsigned long long)stats.missed,
+                    (unsigned long long)stats.late, stats.latency_refreshes, stats.measured_hz);
+        controller_.reset();
+        spin(0.1);
+        cw::Displays::restoreMode(d.id);
+        spin(2.0);
+
+        EXPECT_NEAR(stats.measured_hz, 24.0, 0.05);
+        EXPECT_NEAR(frames, 120, 6);
+        EXPECT_LT(stats.missed, 3u);
+        return;
+    }
+    GTEST_SKIP() << "no display offers 24 Hz at its resolution";
 }

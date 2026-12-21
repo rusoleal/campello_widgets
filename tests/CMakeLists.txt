@@ -175,7 +175,7 @@ if(BUILD_INTEGRATION_TESTS)
             # test_displays.mm checks the keep-awake power assertion.
             set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/platform/test_displays.mm
                 PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-            target_link_libraries(campello_widgets_integration_tests PRIVATE "-framework IOKit")
+            target_link_libraries(campello_widgets_integration_tests PRIVATE "-framework IOKit" "-framework CoreGraphics" "-framework Cocoa" "-framework MetalKit")
         endif()
         if(EMSCRIPTEN)
             # A page run in a browser with real WebGPU, with campello_gpu's

@@ -5,6 +5,8 @@
 
 #import "macos_window_internal.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 #import <campello_widgets/ui/platform_windowing.hpp>
 #import <campello_widgets/ui/view.hpp>
 #import <campello_widgets/ui/renderer.hpp>
@@ -12,6 +14,7 @@
 #import <campello_widgets/ui/pointer_dispatcher.hpp>
 #import <campello_widgets/ui/color.hpp>
 #import <campello_widgets/ui/displays.hpp>
+#import <campello_widgets/ui/frame_timings.hpp>
 #import <campello_widgets/macos/platform_windowing.hpp>
 
 #import <campello_gpu/device.hpp>
@@ -30,8 +33,23 @@ namespace { class MacPlatformWindow; }
 @property (nonatomic, assign) MacPlatformWindow* owner;
 @end
 
+/// The target of a paced window's display link (WindowOptions::
+/// refresh_paced). Holds a raw owner pointer, cleared by the owner.
+@interface CampelloPacer : NSObject
+@property (nonatomic, assign) MacPlatformWindow* owner;
+- (void)tick:(id)link;
+@end
+
 namespace
 {
+    /// Core Animation's clock (CACurrentMediaTime) to steady_clock ns.
+    uint64_t steadyNsFromMediaTime(CFTimeInterval t)
+    {
+        const int64_t now_ns = (int64_t)Widgets::FrameTimings::nowNs();
+        const int64_t ns     = now_ns + (int64_t)((t - CACurrentMediaTime()) * 1e9);
+        return ns > 0 ? (uint64_t)ns : 0;
+    }
+
     class MacPlatformWindow final : public Widgets::PlatformWindow
     {
     public:
@@ -120,11 +138,14 @@ namespace
             }
             last_display_ = displayId();
             displays_subscription_ = Widgets::Displays::subscribe([this] { screenChanged(); });
+            if (options.refresh_paced) setRefreshPaced(true);
         }
 
         ~MacPlatformWindow() override
         {
             Widgets::Displays::unsubscribe(displays_subscription_);
+            stopLink();
+            pacer_.owner = nullptr;
             if (awake_held_) campelloKeepDisplayAwake(false);
             bridge_.owner = nullptr;      // late AppKit callbacks become no-ops
             teardownRenderer();
@@ -158,6 +179,7 @@ namespace
             delegate_ = [[CampelloMTKDelegate alloc] initWithDevice:device_
                                                            renderer:renderer_
                                                             surface:surface_];
+            [delegate_ setWidgetsView:view_.get()];
             mtk_.delegate = delegate_;
             view_->requestFrame();
         }
@@ -205,6 +227,34 @@ namespace
         }
 
         bool isFullScreen() const override { return full_screen_; }
+
+        void setRefreshPaced(bool paced) override
+        {
+            if (paced == (link_ != nil)) return;
+            if (paced) startLink();
+            else       stopLink();
+        }
+
+        bool isRefreshPaced() const override { return link_ != nil; }
+
+        // A refresh of the window's display (its display link, UI thread):
+        // build the frame for the refresh after it, presented at its time.
+        void pacedTick(CADisplayLink* link) API_AVAILABLE(macos(14.0))
+        {
+            if (!renderer_ || !delegate_) return;
+            const CFTimeInterval period = link.targetTimestamp - link.timestamp;
+            if (period <= 0.0) return;
+            const uint64_t next_ns   = steadyNsFromMediaTime(link.targetTimestamp);
+            const uint64_t period_ns = (uint64_t)(period * 1e9);
+            if (pace_origin_ns_ == 0) pace_origin_ns_ = next_ns;
+            const uint64_t refresh = (next_ns - pace_origin_ns_ + period_ns / 2) / period_ns;
+            const auto& meter = view_->pacingMeter();
+            meter->onRefresh(steadyNsFromMediaTime(link.timestamp), period_ns);
+            const Widgets::FrameTarget target = meter->target(next_ns, period_ns, refresh);
+            view_->beginPacedFrame(target);
+            [mtk_ draw];  // drawInMTKView: now, synchronously
+            view_->endPacedFrame();
+        }
 
         std::string displayId() const override { return campelloDisplayIdForScreen(window_.screen); }
 
@@ -364,6 +414,40 @@ namespace
             return NSApp.mainWindow;
         }
 
+        void startLink()
+        {
+            if (@available(macOS 14.0, *))
+            {
+                if (!pacer_)
+                {
+                    pacer_       = [[CampelloPacer alloc] init];
+                    pacer_.owner = this;
+                }
+                // Follows the window's screen: its refresh, whichever display
+                // the window is on.
+                CADisplayLink* link = [mtk_ displayLinkWithTarget:pacer_ selector:@selector(tick:)];
+                [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+                link_ = link;
+                pace_origin_ns_ = 0;
+                view_->resetPacingStats();
+                // Requests wait for the next refresh: frames drawn between
+                // refreshes would be presented early, off the cadence.
+                view_->setFrameRequestCallback([] {});
+            }
+        }
+
+        void stopLink()
+        {
+            if (!link_) return;
+            [link_ invalidate];
+            link_ = nil;
+            __weak CampelloMTKView* weak_mtk = mtk_;
+            view_->setFrameRequestCallback([weak_mtk] {
+                if (CampelloMTKView* m = weak_mtk) [m setNeedsDisplay:YES];
+            });
+            view_->requestFrame();
+        }
+
         void teardownRenderer()
         {
             // The raster thread first: it may be rasterizing with the renderer.
@@ -398,6 +482,9 @@ namespace
         uint64_t                            displays_subscription_ = 0;
         bool                                keep_awake_ = false;
         bool                                awake_held_ = false;
+        id                                  link_  = nil;  // CADisplayLink (macOS 14)
+        CampelloPacer*                      pacer_ = nil;
+        uint64_t                            pace_origin_ns_ = 0;
     };
 
     class MacPlatformWindowing final : public Widgets::PlatformWindowing
@@ -424,6 +511,14 @@ namespace
         std::shared_ptr<GPU::Device> device_;
     };
 }
+
+@implementation CampelloPacer
+- (void)tick:(id)link
+{
+    if (@available(macOS 14.0, *))
+        if (MacPlatformWindow* owner = self.owner) owner->pacedTick((CADisplayLink*)link);
+}
+@end
 
 @implementation CampelloPlatformWindowBridge
 

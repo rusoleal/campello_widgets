@@ -117,6 +117,9 @@ namespace systems::leal::campello_widgets
         void        setFullScreen(bool full_screen, const std::string& display = {});
         bool        isFullScreen() const;
         std::string displayId() const;
+        /// See WindowOptions::refresh_paced.
+        void        setRefreshPaced(bool paced);
+        bool        isRefreshPaced() const;
 
         /// Closes the native window: the hosted widget subtree is unmounted
         /// first, then the window (renderer, surface, View) goes, then

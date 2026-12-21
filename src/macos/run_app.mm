@@ -971,6 +971,7 @@ static float macosScreenRefreshHz(NSScreen* screen)
     std::shared_ptr<GPU::Device>           _device;
     std::shared_ptr<Widgets::Renderer>     _renderer;
     std::shared_ptr<GPU::Surface>          _surface;  // per-window present path (may be null)
+    Widgets::View*                         _widgetsView;  // for paced frames (may be null)
     // Declared last so its destructor (stop()+join) runs before _device/
     // _renderer would otherwise be released by ARC's reverse-declaration-
     // order ivar teardown — but -dealloc below resets it explicitly first
@@ -987,7 +988,22 @@ static float macosScreenRefreshHz(NSScreen* screen)
 
     _rasterThread = std::make_unique<Widgets::RasterThread>(
         [renderer = _renderer](const Widgets::FramePackage& pkg) {
+            // Exact display times (Metal's presentedTime through the
+            // surface): tag the present with the frame id, then report the
+            // frames that have reached the display, for latency measurement
+            // and to a paced window's meter.
+            const bool timed = pkg.surface && pkg.surface->supportsPresentTiming();
+            if (timed && pkg.frame_id != 0)
+                pkg.surface->setNextPresentId(static_cast<uint32_t>(pkg.frame_id));
             renderer->rasterFrame(pkg);
+            if (timed)
+                for (const auto& t : pkg.surface->getPastPresentTimings())
+                {
+                    if (t.actualPresentTimeNs != 0)
+                        Widgets::FrameTimings::reportPresented(t.presentId, t.actualPresentTimeNs,
+                                                               Widgets::FramePresentKind::displayed);
+                    if (pkg.pacing) pkg.pacing->onPresented(t.presentId, t.actualPresentTimeNs);
+                }
         });
     _rasterThread->start();
 
@@ -1006,6 +1022,11 @@ static float macosScreenRefreshHz(NSScreen* screen)
 - (void)stopRasterThread
 {
     _rasterThread.reset();
+}
+
+- (void)setWidgetsView:(Widgets::View*)view
+{
+    _widgetsView = view;
 }
 
 - (void)dealloc
@@ -1033,6 +1054,14 @@ static float macosScreenRefreshHz(NSScreen* screen)
         auto package = _renderer->buildFrame((float)drawableSize.width, (float)drawableSize.height);
         if (!package) return;
         package->surface = _surface;
+        if (_widgetsView && _widgetsView->frameTarget().present_ns)
+        {
+            // Held for its refresh: presented at present_ns, the link's
+            // next refresh plus the refreshes frames take to get there.
+            package->present_at_ns  = _widgetsView->frameTarget().present_ns;
+            package->present_target = _widgetsView->frameTarget();
+            package->pacing         = _widgetsView->pacingMeter();
+        }
         if (_rasterThread) _rasterThread->submit(std::move(*package));
         else               _renderer->rasterFrame(*package);
         return;

@@ -99,7 +99,11 @@ namespace systems::leal::campello_widgets
         /// **for this app's lifetime**: when the app quits or crashes, the
         /// system puts back the mode the user chose. The subscribers hear of
         /// it as a change. False if the display isn't connected, the mode
-        /// isn't one of its modes, or the system refused it.
+        /// isn't one of its modes, or the system refused it. macOS applies
+        /// it only in a regular app that has been active (as runApp()
+        /// apps are): a command-line process's switch is reported by
+        /// CoreGraphics but the display keeps its timing. It then stays
+        /// while other apps are in front.
         static bool setMode(std::string_view display_id, const DisplayMode& mode);
 
         /// Puts back the mode `display_id` had before this app's first
