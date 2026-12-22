@@ -9,6 +9,7 @@ namespace systems::leal::campello_widgets
         constexpr uint64_t    kWindowNs     = 10'000'000'000ull;  // measured_hz's window
         constexpr std::size_t kMaxPending   = 64;                 // presents never reported
         constexpr std::size_t kSlackFrames  = 31;                 // frames ready early before lowering
+        constexpr std::size_t kStepFrames   = 8;                  // the same, right after a lowering
         constexpr uint32_t    kKeepSlack    = 2;                  // refreshes kept between GPU done and present
 
         /// Whole periods in `ns`, rounded to the nearest.
@@ -97,27 +98,58 @@ namespace systems::leal::campello_widgets
 
         // The latency. Frames are presented at their target, so when they
         // are shown says only that they weren't late: it can't tell that a
-        // lower latency would do. So it goes up as soon as a frame is late
-        // (to the refreshes that one took), and down only on the GPU's word:
-        // when every one of the last frames was finished more than
-        // kKeepSlack refreshes before its present time, keeping kKeepSlack
-        // (macOS's compositor needs one, and a busy frame some more).
+        // lower latency would do. So it goes up as soon as a frame is late,
+        // and down only on the GPU's word: when every one of the last frames
+        // was finished more than kKeepSlack refreshes before its present
+        // time, keeping kKeepSlack (macOS's compositor needs one, and a busy
+        // frame some more).
+        //
+        // How far up: to the refreshes that frame took, but no further
+        // than what the GPU needed for it plus the slack (or one more, when
+        // the latency already is that: a compositor that needs more is
+        // learned a refresh at a time). A frame the GPU finished early and
+        // the display still held (a window appearing, a display changing
+        // mode) says nothing a higher latency would help with, and a stall
+        // a second long would otherwise raise it to dozens of refreshes.
+        // Where the platform doesn't say when the GPU finished, to the
+        // refreshes the frame took.
         if (late)
         {
             const uint64_t after = actual_ns > t.link_ns ? periods(actual_ns - t.link_ns, p) : 0;
-            latency_ = std::max<uint32_t>(latency_, static_cast<uint32_t>(std::min<uint64_t>(after, 60)));
+            uint64_t raise = after;
+            if (gpu_done_ns != 0)
+            {
+                const uint64_t gpu  = gpu_done_ns > t.link_ns ? (gpu_done_ns - t.link_ns + p - 1) / p : 0;
+                const uint64_t need = gpu + kKeepSlack;
+                raise = std::min(after, latency_ < need ? need : uint64_t(latency_) + 1);
+            }
+            latency_ = std::max<uint32_t>(latency_, static_cast<uint32_t>(std::min<uint64_t>(raise, 60)));
             slack_.clear();
+            lowering_ = false;
         }
         else if (gpu_done_ns != 0)
         {
             const uint64_t early = gpu_done_ns < t.present_ns ? (t.present_ns - gpu_done_ns) / p : 0;
             slack_.push_back(static_cast<uint32_t>(std::min<uint64_t>(early, 60)));
             if (slack_.size() > kSlackFrames) slack_.pop_front();
-            const uint32_t least = *std::min_element(slack_.begin(), slack_.end());
-            if (slack_.size() == kSlackFrames && least >= kKeepSlack + 1 && latency_ > 0)
+            // Right after a lowering, a short window decides the next step:
+            // a high latency comes down only a frame's refreshes at a time
+            // (frames queued for far-off presents hold the window's
+            // drawables, so each new frame waits for one and the GPU finishes
+            // it about a frame before its present, however high the latency).
+            // Once a window says no lower, or a frame comes late, back to the
+            // long one.
+            const std::size_t window = lowering_ ? kStepFrames : kSlackFrames;
+            if (slack_.size() >= window)
             {
-                latency_ -= std::min(latency_, least - kKeepSlack);
-                slack_.clear();  // a new window at the new latency
+                const uint32_t least = *std::min_element(slack_.end() - std::ptrdiff_t(window), slack_.end());
+                if (least >= kKeepSlack + 1 && latency_ > 0)
+                {
+                    latency_ -= std::min(latency_, least - kKeepSlack);
+                    slack_.clear();  // a new window at the new latency
+                    lowering_ = true;
+                }
+                else lowering_ = false;
             }
         }
         stats_.latency_refreshes = latency_;

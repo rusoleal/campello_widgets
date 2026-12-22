@@ -48,9 +48,12 @@ namespace systems::leal::campello_widgets
         /// How many refreshes after the display link's next one frames are
         /// presented (FrameTarget::present_ns): the compositor's pipeline
         /// plus the time to build and draw a frame. Raised at once when a
-        /// frame comes late; lowered when the GPU finished every recent
-        /// frame three refreshes or more before its present time (where
-        /// the platform says when, macOS), keeping two of slack.
+        /// frame comes late: to the refreshes it took, or, when the GPU
+        /// finished it in time and the display held it (a mode change, a
+        /// window appearing), only to what the GPU needs plus two of slack,
+        /// or by one. Lowered when the GPU finished every recent frame
+        /// three refreshes or more before its present time (where the
+        /// platform says when, macOS), keeping two of slack.
         uint32_t latency_refreshes = 0;
         /// The display's real refresh rate over the last 10 seconds of
         /// refreshes (0 until two have been seen). Two displays at "24 Hz"
@@ -93,6 +96,7 @@ namespace systems::leal::campello_widgets
         std::map<uint64_t, FrameTarget> pending_;    // by frame id
         std::deque<uint32_t>            slack_;      // the last frames' whole refreshes ready early
         uint32_t                        latency_ = 0;
+        bool                            lowering_ = false;  // lowered at the last window
         FrameTarget                     last_shown_target_;
         uint64_t                        last_shown_ns_ = 0;
     };
