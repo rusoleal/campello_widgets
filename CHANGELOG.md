@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-23
+
 ### Changed
 - **Mounting elements is faster under inherited widgets** (`Element`). Each element copied its parent's whole map of inherited widgets (Theme, MediaQuery, ...); now they share it, and only an `InheritedElement` makes its own. Mounting and unmounting 2,000 elements under 6 inherited widgets went from 3.3 to 1.3 ms on a Mac (Core i5-8500B). `Element`'s layout changed: rebuild what subclasses it.
 - Tests: `InheritedLookup.NoneAboveFindsNothing`, `InheritedLookup.WhatABranchAddsStaysInIt`, `InheritedLookup.AnUpdateReachesWhatDependsOnIt`.
@@ -14,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **A paced window no longer repeats a frame every few seconds at a latency that's just too low** (`PacingMeter`). The GPU's slack said one refresh less would do (3 rather than 4 at 144 Hz); there the compositor now and then showed a frame a refresh late, the latency went back up, and 31 frames later down again: a repeated frame every 3 to 6 s in campello_fui. Now a frame a refresh or two late at a latency it was just lowered to marks that latency too low: not tried again for a minute, then 2, 4... up to 16 while it keeps failing. Frames late by more (a stall) mark nothing, nor do frames late above a floor already held (a busy machine's hiccups: each would otherwise ratchet the latency up). On a 144 Hz display under load (a browser sharing the GPU): 7 late frames in 80 s rather than 13, at a mean latency of 4.1 refreshes rather than 3.2.
 - Tests: `FramePacing.ALatencyThatWasJustTooLowIsNotTriedAgainForAWhile`, `FramePacing.HiccupsAboveAHeldLatencyDontRatchetItUp`.
+- **`TextField`'s `on_changed` follows text written straight to its controller** (`RenderTextField`). The iOS keyboard, macOS and Windows input methods and Linux IBus write to the `TextEditingController` without a key event, so `on_changed` wasn't called and a search field typed on an iPad didn't filter. Now the field listens to its controller and calls `on_changed` once for every change, however made (the app's own `setText` too), and not for a selection alone. `RenderTextField::watchController()` is new.
+- Tests: `RenderTextField.OnChangedFollowsPlatformInput`, `OnChangedOncePerTypedKey`, `OnChangedNotForSelectionAlone`, `OnChangedFollowsANewController`, `ControllerOutlivesField`.
 
 ## [0.54.1] - 2026-12-23
 
