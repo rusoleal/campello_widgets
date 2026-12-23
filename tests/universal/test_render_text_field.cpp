@@ -2,6 +2,9 @@
 #include <campello_widgets/ui/render_text_field.hpp>
 #include <campello_widgets/ui/text_editing_controller.hpp>
 #include <campello_widgets/ui/box_constraints.hpp>
+#include <campello_widgets/ui/text_input_manager.hpp>
+
+#include <memory>
 
 namespace cw = systems::leal::campello_widgets;
 
@@ -263,4 +266,105 @@ TEST(RenderTextField, OnSubmittedCalledOnEnter)
     field.handleKeyEvent(ev);
 
     EXPECT_EQ(submitted, "done");
+}
+
+// -----------------------------------------------------------------------
+// on_changed for text written straight to the controller (the iOS
+// keyboard, input methods): once per change, however it was made
+// -----------------------------------------------------------------------
+
+TEST(RenderTextField, OnChangedFollowsPlatformInput)
+{
+    auto ctrl = std::make_shared<cw::TextEditingController>();
+    cw::RenderTextField field;
+    field.controller = ctrl;
+    field.watchController();
+
+    std::vector<std::string> seen;
+    field.on_changed = [&](const std::string& t){ seen.push_back(t); };
+
+    // As iOS's insertText: and the input methods do: through the manager.
+    cw::TextInputManager manager;
+    manager.registerInputTarget({ctrl.get()});
+    manager.insertText("p");
+    manager.insertText("a");
+    ctrl->deleteBackward();   // as iOS's deleteBackward does
+    manager.unregisterInputTarget();
+
+    ASSERT_EQ(seen.size(), 3u);
+    EXPECT_EQ(seen[0], "p");
+    EXPECT_EQ(seen[1], "pa");
+    EXPECT_EQ(seen[2], "p");
+}
+
+TEST(RenderTextField, OnChangedOncePerTypedKey)
+{
+    auto ctrl = std::make_shared<cw::TextEditingController>();
+    cw::RenderTextField field;
+    field.controller = ctrl;
+    field.watchController();
+
+    int calls = 0;
+    field.on_changed = [&](const std::string&){ ++calls; };
+
+    cw::KeyEvent ev;
+    ev.kind      = cw::KeyEventKind::down;
+    ev.key_code  = cw::KeyCode::unknown;
+    ev.character = 'x';
+    field.handleKeyEvent(ev);
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(ctrl->text(), "x");
+}
+
+TEST(RenderTextField, OnChangedNotForSelectionAlone)
+{
+    auto ctrl = std::make_shared<cw::TextEditingController>("abc");
+    cw::RenderTextField field;
+    field.controller = ctrl;
+    field.watchController();
+
+    int calls = 0;
+    field.on_changed = [&](const std::string&){ ++calls; };
+    ctrl->setSelection(0, 2);
+    ctrl->selectAll();
+
+    EXPECT_EQ(calls, 0);
+}
+
+TEST(RenderTextField, OnChangedFollowsANewController)
+{
+    auto first  = std::make_shared<cw::TextEditingController>();
+    auto second = std::make_shared<cw::TextEditingController>();
+    cw::RenderTextField field;
+    field.controller = first;
+    field.watchController();
+
+    std::vector<std::string> seen;
+    field.on_changed = [&](const std::string& t){ seen.push_back(t); };
+
+    field.controller = second;
+    field.watchController();
+    first->insertText("old");
+    second->insertText("new");
+
+    ASSERT_EQ(seen.size(), 1u);
+    EXPECT_EQ(seen[0], "new");
+}
+
+TEST(RenderTextField, ControllerOutlivesField)
+{
+    auto ctrl = std::make_shared<cw::TextEditingController>();
+    int calls = 0;
+    {
+        auto field = std::make_unique<cw::RenderTextField>();
+        field->controller = ctrl;
+        field->watchController();
+        field->on_changed = [&](const std::string&){ ++calls; };
+        ctrl->insertText("a");
+    }
+    ctrl->insertText("b");   // the field is gone: nothing is called
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(ctrl->text(), "ab");
 }

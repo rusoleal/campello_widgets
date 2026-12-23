@@ -61,7 +61,12 @@ namespace systems::leal::campello_widgets
         int  min_lines = 1;  ///< Minimum number of lines to show (multi-line only)
         bool expands   = false; ///< Whether to expand to fill parent (multi-line only)
 
-        /** Called after each text change (controller is already updated). */
+        /**
+         * Called after each text change (controller is already updated), once
+         * per change, however it was made: typed keys, and also what platform
+         * input writes straight to the controller (the iOS keyboard, input
+         * methods on macOS, Linux and Windows) or the app's own setText().
+         */
         std::function<void(const std::string&)> on_changed;
 
         /** Called when Enter is pressed (single-line) or Ctrl+Enter (multi-line). */
@@ -90,6 +95,12 @@ namespace systems::leal::campello_widgets
 
         void attach() override;
         void detach() override;
+
+        /**
+         * @brief Follows `controller` for on_changed: called when it is set
+         * (TextFieldProxy does), and on attach(). Safe to call again.
+         */
+        void watchController();
 
         void performLayout() override;
         void performPaint(PaintContext& ctx, const Offset& offset) override;
@@ -181,6 +192,15 @@ namespace systems::leal::campello_widgets
         float scroll_offset_y_ = 0.0f;           ///< Vertical scroll offset
 
         void applyScrollDelta(float delta);
+
+        // on_changed for changes made outside handleKeyEvent (see watchController)
+        void unwatchController();
+        void controllerChanged();
+        void reportText();
+        std::shared_ptr<TextEditingController> watched_;
+        uint64_t    watch_id_   = 0;
+        std::string reported_;           ///< the text on_changed last saw
+        int         own_edits_  = 0;     ///< inside handleKeyEvent: it reports itself
     };
 
 } // namespace systems::leal::campello_widgets
