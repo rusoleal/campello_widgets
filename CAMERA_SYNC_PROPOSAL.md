@@ -20,6 +20,10 @@ What macOS taught, beyond the plan:
   refreshes, 150 ms). From 0.54.0 a late frame raises it at once, and it
   comes down when the GPU finished every recent frame (campello_gpu 0.48's
   `gpuDoneNs`) three refreshes or more before its present, keeping two.
+  From 0.54.1 a late frame raises it no further than what the GPU needed
+  plus those two (a display holding frames while it changes mode had pushed
+  it to 49), and after a lowering the next step is judged on 8 frames
+  rather than 31: settled in about 9 s rather than 35.
   Frames are also presented half a refresh before their target: "at a time"
   is the first refresh at or after it, and a predicted refresh a hair late
   held every frame a refresh too long.
