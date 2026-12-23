@@ -132,6 +132,63 @@ TEST(FramePacing, ALateFrameRaisesTheLatencyAtOnceAndTheGpusSlackLowersIt)
     EXPECT_EQ(meter.stats().late, 2u) << "one late frame, then on time";
 }
 
+TEST(FramePacing, ADisplayHoldingFramesTheGpuFinishedInTimeRaisesTheLatencyLittle)
+{
+    cw::PacingMeter meter;
+    // A display changing mode holds every frame for a second (144 of its
+    // refreshes), though the GPU finished each half a refresh after its
+    // link refresh: up to what the GPU needs plus two of slack, then a
+    // refresh a frame, not to the 144 the stall took.
+    for (uint64_t i = 0; i < 6; ++i)
+    {
+        const uint64_t link = 1'000 * kMs + i * kPeriod;
+        meter.expect(i + 1, meter.target(link, kPeriod, i));
+        meter.onPresented(i + 1, 1'000 * kMs + 144 * kPeriod, link + kPeriod / 2);
+    }
+    EXPECT_EQ(meter.stats().late, 6u);
+    EXPECT_EQ(meter.stats().latency_refreshes, 8u) << "3, then one more for each of the other five";
+
+    // Then frames are on time again, and a window of them brings it back.
+    uint64_t id = runReady(meter, 10, 3'000 * kMs, 31, kPeriod / 2);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
+    id = runReady(meter, id, 5'000 * kMs, 100, kPeriod / 2);
+    EXPECT_EQ(meter.stats().late, 6u);
+}
+
+TEST(FramePacing, AHighLatencyComesDownInQuickStepsWhenFramesWaitForDrawables)
+{
+    cw::PacingMeter meter;
+    // A start-up stall left the latency at 26 refreshes. A frame every 6
+    // refreshes (24 fps at 144 Hz) queued that far ahead holds the
+    // drawables, so the GPU finishes each one 6 refreshes before its
+    // present (or half a refresh after its link refresh, when it needn't
+    // wait): the slack says only "4 lower" at each window.
+    meter.expect(1, meter.target(1'000 * kMs, kPeriod, 0));
+    meter.onPresented(1, 1'000 * kMs + 26 * kPeriod);
+    ASSERT_EQ(meter.stats().latency_refreshes, 26u);
+
+    uint64_t id   = 2;
+    uint64_t link = 2'000 * kMs;
+    auto frames   = [&](int n) {
+        for (int i = 0; i < n; ++i, ++id, link += 6 * kPeriod)
+        {
+            const auto t        = meter.target(link, kPeriod, id);
+            const uint64_t done = std::max(link + kPeriod / 2, t.present_ns - 6 * kPeriod);
+            meter.expect(id, t);
+            meter.onPresented(id, t.present_ns, done);
+        }
+    };
+    frames(31);
+    EXPECT_EQ(meter.stats().latency_refreshes, 22u) << "a full window first";
+    frames(8);
+    EXPECT_EQ(meter.stats().latency_refreshes, 18u) << "then short ones while it comes down";
+    frames(8 * 4);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u);
+    frames(200);
+    EXPECT_EQ(meter.stats().latency_refreshes, 3u) << "and there it stays";
+    EXPECT_EQ(meter.stats().late, 1u);
+}
+
 TEST(FramePacing, WithoutTheGpusTimesTheLatencyOnlyRises)
 {
     cw::PacingMeter meter;
