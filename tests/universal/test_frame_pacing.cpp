@@ -2,6 +2,7 @@
 // pacing meter, the View's paced frames, and WindowController's forwarding.
 // A real paced window: tests/platform/test_displays.mm.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <campello_widgets/ui/frame_pacing.hpp>
 #include <campello_widgets/ui/platform_windowing.hpp>
@@ -187,6 +188,79 @@ TEST(FramePacing, AHighLatencyComesDownInQuickStepsWhenFramesWaitForDrawables)
     frames(200);
     EXPECT_EQ(meter.stats().latency_refreshes, 3u) << "and there it stays";
     EXPECT_EQ(meter.stats().late, 1u);
+}
+
+TEST(FramePacing, ALatencyThatWasJustTooLowIsNotTriedAgainForAWhile)
+{
+    cw::PacingMeter meter;
+    // The GPU finishes every frame half a refresh after its link refresh, so
+    // its slack says 3 refreshes will do; but at 3 the compositor shows
+    // every 40th frame a refresh late. A frame each refresh, for 10 minutes.
+    meter.expect(1, meter.target(1'000 * kMs, kPeriod, 0));
+    meter.onPresented(1, 1'000 * kMs + 4 * kPeriod, 1'000 * kMs + 3 * kPeriod / 2);  // a heavier first frame
+    ASSERT_EQ(meter.stats().latency_refreshes, 4u);
+
+    uint64_t id = 2, link = 2'000 * kMs;
+    int at3 = 0;
+    std::vector<uint32_t> latency;  // each minute
+    for (int frame = 0; frame < 24 * 600; ++frame, ++id, link += kPeriod)
+    {
+        const auto t = meter.target(link, kPeriod, id);
+        const bool slow = meter.stats().latency_refreshes == 3 && ++at3 % 40 == 0;
+        meter.expect(id, t);
+        meter.onPresented(id, t.present_ns + (slow ? kPeriod : 0), link + kPeriod / 2);
+        if (frame % (24 * 60) == 24 * 60 - 1) latency.push_back(meter.stats().latency_refreshes);
+    }
+    // Lowered to 3, late there once: 4 for a minute, then 3 tried again and
+    // late again, held for 2, then 4 minutes. Without the hold: a late frame
+    // every couple of seconds, about 200 in 10 minutes.
+    EXPECT_EQ(meter.stats().late, 1u + 4u) << "the first, then one at each try";
+    EXPECT_EQ(meter.stats().latency_refreshes, 4u);
+    EXPECT_EQ(std::count(latency.begin(), latency.end(), 4u), 10) << "4 at every minute's end";
+
+    // A stall (a frame held 40 refreshes) marks nothing: once it passes the
+    // latency comes down again as far as the hold allows.
+    meter.expect(id, meter.target(link, kPeriod, id));
+    meter.onPresented(id, link + 40 * kPeriod, link + kPeriod / 2);
+    ++id; link += kPeriod;
+    for (int frame = 0; frame < 200; ++frame, ++id, link += kPeriod)
+    {
+        const auto t = meter.target(link, kPeriod, id);
+        meter.expect(id, t);
+        meter.onPresented(id, t.present_ns, link + kPeriod / 2);
+    }
+    EXPECT_EQ(meter.stats().latency_refreshes, 4u) << "raised to 5 by the stall, then back to 4 but not 3: the hold stands";
+}
+
+TEST(FramePacing, HiccupsAboveAHeldLatencyDontRatchetItUp)
+{
+    cw::PacingMeter meter;
+    // 3 was found too low: 4 is held. Then a busy machine makes every 50th
+    // frame a refresh late, whatever the latency.
+    meter.expect(1, meter.target(1'000 * kMs, kPeriod, 0));
+    meter.onPresented(1, 1'000 * kMs + 4 * kPeriod, 1'000 * kMs + 3 * kPeriod / 2);
+    uint64_t id = 2, link = 2'000 * kMs;
+    auto frames = [&](int n, int every) {
+        for (int i = 0; i < n; ++i, ++id, link += kPeriod)
+        {
+            const auto t = meter.target(link, kPeriod, id);
+            meter.expect(id, t);
+            meter.onPresented(id, t.present_ns + (id % every == 0 ? kPeriod : 0), link + kPeriod / 2);
+        }
+    };
+    frames(31 + 39, 1'000'000);  // lowered to 3...
+    frames(1, 1);                // ...and late there
+    ASSERT_EQ(meter.stats().latency_refreshes, 4u);
+
+    uint32_t most = 0;
+    for (int i = 0; i < 24 * 50; ++i)  // 50 s, within the hold
+    {
+        frames(1, 50);
+        most = std::max(most, meter.stats().latency_refreshes);
+    }
+    EXPECT_LE(most, 5u) << "up a refresh at a hiccup, and back";
+    frames(40, 1'000'000);
+    EXPECT_EQ(meter.stats().latency_refreshes, 4u) << "back at the held 4: no floor set above it";
 }
 
 TEST(FramePacing, WithoutTheGpusTimesTheLatencyOnlyRises)
