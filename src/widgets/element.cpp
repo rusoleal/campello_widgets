@@ -75,8 +75,9 @@ namespace systems::leal::campello_widgets
 
     const InheritedWidget* Element::getInheritedWidget(const std::type_info& type)
     {
-        auto it = inherited_widgets_.find(std::type_index(type));
-        if (it == inherited_widgets_.end()) return nullptr;
+        if (!inherited_widgets_) return nullptr;
+        auto it = inherited_widgets_->find(std::type_index(type));
+        if (it == inherited_widgets_->end()) return nullptr;
         InheritedElement* inh = it->second;
         inh->addDependent(this);
         return &static_cast<const InheritedWidget&>(inh->widget());

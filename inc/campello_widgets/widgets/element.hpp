@@ -257,7 +257,7 @@ namespace systems::leal::campello_widgets
 
     protected:
         /**
-         * @brief Hook called after inherited_widgets_ is copied from parent
+         * @brief Hook called after inherited_widgets_ is taken from the parent
          *        but before rebuild(). Override in InheritedElement to insert
          *        itself into the map so descendants can find it during the
          *        initial build.
@@ -298,10 +298,12 @@ namespace systems::leal::campello_widgets
 
         /**
          * @brief Map from widget type to the nearest ancestor InheritedElement of
-         *        that type. Populated during mount() by copying the parent's map.
-         *        InheritedElement adds itself during its own mount().
+         *        that type; null when there are none. Shared with the parent
+         *        (set in mount()), so never changed in place: InheritedElement
+         *        replaces its own with a copy that has itself added.
          */
-        std::unordered_map<std::type_index, InheritedElement*> inherited_widgets_;
+        using InheritedMap = std::unordered_map<std::type_index, InheritedElement*>;
+        std::shared_ptr<const InheritedMap> inherited_widgets_;
     };
 
 } // namespace systems::leal::campello_widgets
