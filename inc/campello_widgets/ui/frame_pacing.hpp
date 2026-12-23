@@ -53,7 +53,11 @@ namespace systems::leal::campello_widgets
         /// window appearing), only to what the GPU needs plus two of slack,
         /// or by one. Lowered when the GPU finished every recent frame
         /// three refreshes or more before its present time (where the
-        /// platform says when, macOS), keeping two of slack.
+        /// platform says when, macOS), keeping two of slack, but not back
+        /// to a latency that was just lowered to and then had a frame a
+        /// refresh or two late: not for a minute, then two, four... up to
+        /// 16 while it keeps failing. One such floor at a time: frames late
+        /// above it are a busy machine's hiccups, not a reason for another.
         uint32_t latency_refreshes = 0;
         /// The display's real refresh rate over the last 10 seconds of
         /// refreshes (0 until two have been seen). Two displays at "24 Hz"
@@ -97,6 +101,10 @@ namespace systems::leal::campello_widgets
         std::deque<uint32_t>            slack_;      // the last frames' whole refreshes ready early
         uint32_t                        latency_ = 0;
         bool                            lowering_ = false;  // lowered at the last window
+        bool                            tried_    = false;  // latency_ came from a lowering, no late frame since
+        uint32_t                        floor_    = 0;      // the lowest latency to lower to, until floor_until_ns_
+        uint64_t                        floor_until_ns_ = 0;
+        uint64_t                        hold_ns_  = 0;      // how long floor_ was last held
         FrameTarget                     last_shown_target_;
         uint64_t                        last_shown_ns_ = 0;
     };
