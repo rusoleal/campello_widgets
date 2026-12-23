@@ -78,11 +78,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS — arm64 (native, test on Debug only to save time)
+          # macOS runners are scarce (jobs wait in GitHub's queue), so two jobs:
+          # Debug on arm64 runs the tests (asserts on); Release cross-compiles
+          # x86_64 (build only), checking the optimised build and Intel. The
+          # iOS Release job compiles optimised arm64. (Not one universal
+          # build: vector_math's AVX2 file would be compiled for arm64 too.)
           - { platform: macOS, os: macos-latest, arch: arm64, build_type: Debug, test: true }
-          - { platform: macOS, os: macos-latest, arch: arm64, build_type: Release, test: false }
-          # macOS — x86_64 (cross-compile from Apple Silicon runner, build only)
-          - { platform: macOS, os: macos-latest, arch: x86_64, build_type: Debug, test: false }
           - { platform: macOS, os: macos-latest, arch: x86_64, build_type: Release, test: false }
 
           # Linux — x86_64
@@ -255,7 +256,8 @@ jobs:
           path: self-tests/
 
   # ---------------------------------------------------------------------------
-  # iOS — cross-compilation check (Debug & Release, no test execution)
+  # iOS — cross-compilation check (Release only: the iOS code is the same in
+  # Debug, Release is what apps ship, and macOS runners are scarce)
   # ---------------------------------------------------------------------------
   ios:
     name: iOS / arm64 / ${{ matrix.build_type }}
@@ -265,7 +267,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build_type: [Debug, Release]
+        build_type: [Release]
     steps:
       - uses: actions/checkout@v6
 
