@@ -102,6 +102,7 @@ namespace systems::leal::campello_widgets
             r.on_submitted         = on_submitted;
             r.on_tap               = on_tap;
             r.focus_node           = focus_node;
+            r.watchController();
         }
     };
 

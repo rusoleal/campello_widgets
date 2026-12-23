@@ -38,6 +38,7 @@ namespace systems::leal::campello_widgets
 
     RenderTextField::~RenderTextField()
     {
+        unwatchController();
         if (auto* d = pointerDispatcher())
         {
             d->removeHandler(this);
@@ -58,6 +59,43 @@ namespace systems::leal::campello_widgets
         // See FocusNode::parent()'s doc comment -- the ancestor chain is
         // resolved lazily from this owner pointer, not walked here.
         if (focus_node) focus_node->setOwner(this);
+        watchController();
+    }
+
+    void RenderTextField::watchController()
+    {
+        if (watched_ == controller) return;
+        unwatchController();
+        watched_ = controller;
+        if (!watched_) return;
+        reported_ = watched_->text();
+        // The controller calls its listeners from a copy, so one removed
+        // while it notifies can still be called: hence isAlive().
+        watch_id_ = watched_->addListener([this] {
+            if (RenderObject::isAlive(this)) controllerChanged();
+        });
+    }
+
+    void RenderTextField::unwatchController()
+    {
+        if (watched_) watched_->removeListener(watch_id_);
+        watched_.reset();
+        watch_id_ = 0;
+    }
+
+    void RenderTextField::controllerChanged()
+    {
+        if (own_edits_ > 0 || !controller || controller.get() != watched_.get()) return;
+        if (controller->text() == reported_) return;   // only the selection moved
+        reported_ = controller->text();
+        markNeedsLayout();
+        if (on_changed) on_changed(reported_);
+    }
+
+    void RenderTextField::reportText()
+    {
+        reported_ = controller->text();
+        on_changed(reported_);
     }
 
     void RenderTextField::detach()
@@ -71,6 +109,7 @@ namespace systems::leal::campello_widgets
         }
 
         if (focus_node) focus_node->setOwner(nullptr);
+        unwatchController();
     }
 
     // -------------------------------------------------------------------------
@@ -393,6 +432,13 @@ namespace systems::leal::campello_widgets
     {
         if (!controller) return false;
         if (event.kind == KeyEventKind::up) return false;
+        // What this handler edits, it reports itself (and checks it lives after).
+        struct OwnEdits
+        {
+            RenderTextField* field;
+            explicit OwnEdits(RenderTextField* f) : field(f) { ++field->own_edits_; }
+            ~OwnEdits() { if (RenderObject::isAlive(field)) --field->own_edits_; }
+        } own_edits(this);
 
         const bool shift = (event.modifiers & KeyModifiers::shift) != 0;
         const bool ctrl  = (event.modifiers & KeyModifiers::ctrl)  != 0
@@ -411,7 +457,7 @@ namespace systems::leal::campello_widgets
         case KeyCode::backspace:
             controller->deleteBackward();
             if (on_changed) {
-                on_changed(controller->text());
+                reportText();
                 if (!RenderObject::isAlive(this)) return true;
             }
             resetCursorBlink();
@@ -420,7 +466,7 @@ namespace systems::leal::campello_widgets
         case KeyCode::delete_forward:
             controller->deleteForward();
             if (on_changed) {
-                on_changed(controller->text());
+                reportText();
                 if (!RenderObject::isAlive(this)) return true;
             }
             resetCursorBlink();
@@ -432,7 +478,7 @@ namespace systems::leal::campello_widgets
                 // Multi-line: Insert newline
                 controller->insertText("\n");
                 if (on_changed) {
-                    on_changed(controller->text());
+                    reportText();
                     if (!RenderObject::isAlive(this)) return true;
                 }
                 resetCursorBlink();
@@ -603,7 +649,7 @@ namespace systems::leal::campello_widgets
                 if (shift) controller->redo();
                 else       controller->undo();
                 if (on_changed) {
-                    on_changed(controller->text());
+                    reportText();
                     if (!RenderObject::isAlive(this)) return true;
                 }
                 resetCursorBlink();
@@ -628,7 +674,7 @@ namespace systems::leal::campello_widgets
                     Clipboard::setText(controller->selectedText());
                     controller->deleteBackward(); // deletes the whole selection
                     if (on_changed) {
-                        on_changed(controller->text());
+                        reportText();
                         if (!RenderObject::isAlive(this)) return true;
                     }
                     resetCursorBlink();
@@ -645,7 +691,7 @@ namespace systems::leal::campello_widgets
                 {
                     controller->insertText(clip);
                     if (on_changed) {
-                        on_changed(controller->text());
+                        reportText();
                         if (!RenderObject::isAlive(this)) return true;
                     }
                     resetCursorBlink();
@@ -688,7 +734,7 @@ namespace systems::leal::campello_widgets
             }
             controller->insertText(std::string_view(buf));
             if (on_changed) {
-                on_changed(controller->text());
+                reportText();
                 if (!RenderObject::isAlive(this)) return true;
             }
             resetCursorBlink();
