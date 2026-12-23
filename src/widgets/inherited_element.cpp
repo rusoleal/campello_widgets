@@ -15,8 +15,12 @@ namespace systems::leal::campello_widgets
 
     void InheritedElement::onMountInheritance()
     {
-        // Insert ourselves so descendants can find us by our widget's exact type.
-        inherited_widgets_[std::type_index(widget_.get()->widgetType())] = this;
+        // Add ourselves so descendants can find us by our widget's exact type:
+        // in a copy, as the parent and its other children share the map.
+        auto own = inherited_widgets_ ? std::make_shared<InheritedMap>(*inherited_widgets_)
+                                      : std::make_shared<InheritedMap>();
+        (*own)[std::type_index(widget_.get()->widgetType())] = this;
+        inherited_widgets_ = std::move(own);
     }
 
     void InheritedElement::update(WidgetRef new_widget)
