@@ -10,6 +10,8 @@ namespace systems::leal::campello_widgets
         constexpr std::size_t kMaxPending   = 64;                 // presents never reported
         constexpr std::size_t kSlackFrames  = 31;                 // frames ready early before lowering
         constexpr std::size_t kStepFrames   = 8;                  // the same, right after a lowering
+        constexpr uint64_t    kHoldNs       = 60'000'000'000ull;  // a latency found too low isn't tried for this long,
+        constexpr uint64_t    kMaxHoldNs    = 16 * kHoldNs;       // doubling up to this while it keeps failing
         constexpr uint32_t    kKeepSlack    = 2;                  // refreshes kept between GPU done and present
 
         /// Whole periods in `ns`, rounded to the nearest.
@@ -123,6 +125,23 @@ namespace systems::leal::campello_widgets
                 const uint64_t need = gpu + kKeepSlack;
                 raise = std::min(after, latency_ < need ? need : uint64_t(latency_) + 1);
             }
+            // A frame a refresh or two late at a latency it was lowered to:
+            // that latency is too low, though the GPU's slack said it would
+            // do (the compositor now and then needs one more). Not tried
+            // again for a while, or every lowering to it costs a repeated
+            // frame. Frames late by more were held by a stall, and say
+            // nothing about it; so does a frame late above a floor still
+            // held (a busy machine's hiccup: marking each would ratchet the
+            // latency up).
+            const bool held = actual_ns < floor_until_ns_;
+            if (tried_ && after <= uint64_t(latency_) + 2 && !(held && latency_ + 1 > floor_))
+            {
+                const uint32_t floor = latency_ + 1;
+                hold_ns_       = floor == floor_ && hold_ns_ != 0 ? std::min(hold_ns_ * 2, kMaxHoldNs) : kHoldNs;
+                floor_         = floor;
+                floor_until_ns_ = actual_ns + hold_ns_;
+            }
+            tried_ = false;
             latency_ = std::max<uint32_t>(latency_, static_cast<uint32_t>(std::min<uint64_t>(raise, 60)));
             slack_.clear();
             lowering_ = false;
@@ -143,11 +162,14 @@ namespace systems::leal::campello_widgets
             if (slack_.size() >= window)
             {
                 const uint32_t least = *std::min_element(slack_.end() - std::ptrdiff_t(window), slack_.end());
-                if (least >= kKeepSlack + 1 && latency_ > 0)
+                uint32_t lower = least >= kKeepSlack + 1 ? latency_ - std::min(latency_, least - kKeepSlack) : latency_;
+                if (actual_ns < floor_until_ns_) lower = std::max(lower, std::min(floor_, latency_));
+                if (lower < latency_)
                 {
-                    latency_ -= std::min(latency_, least - kKeepSlack);
+                    latency_ = lower;
                     slack_.clear();  // a new window at the new latency
                     lowering_ = true;
+                    tried_    = true;
                 }
                 else lowering_ = false;
             }

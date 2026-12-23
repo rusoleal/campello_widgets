@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A paced window no longer repeats a frame every few seconds at a latency that's just too low** (`PacingMeter`). The GPU's slack said one refresh less would do (3 rather than 4 at 144 Hz); there the compositor now and then showed a frame a refresh late, the latency went back up, and 31 frames later down again: a repeated frame every 3 to 6 s in campello_fui. Now a frame a refresh or two late at a latency it was just lowered to marks that latency too low: not tried again for a minute, then 2, 4... up to 16 while it keeps failing. Frames late by more (a stall) mark nothing, nor do frames late above a floor already held (a busy machine's hiccups: each would otherwise ratchet the latency up). On a 144 Hz display under load (a browser sharing the GPU): 7 late frames in 80 s rather than 13, at a mean latency of 4.1 refreshes rather than 3.2.
+- Tests: `FramePacing.ALatencyThatWasJustTooLowIsNotTriedAgainForAWhile`, `FramePacing.HiccupsAboveAHeldLatencyDontRatchetItUp`.
+
 ## [0.54.1] - 2026-12-23
 
 ### Fixed
