@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-23
+
 ### Fixed
 - **A paced window's latency settles in seconds after a start-up stall** (`PacingMeter`). While windows appear and displays change mode, the display holds frames the GPU finished in time; each one raised the latency to the refreshes it took, up to 49. Then frames queued that far ahead held the window's drawables, the GPU finished each new one about a frame before its present, and the latency came down only a frame's refreshes every 31 frames: about 20 s to settle in campello_fui (two displays at 144 and 100 Hz, 24 and 25 fps). Now a late frame raises it no further than what the GPU needed for it plus the two refreshes of slack (or one more when it already is that: a compositor that needs more is still learned, a refresh at a time), and after a lowering the next step is judged on 8 frames rather than 31, until a window says no lower or a frame comes late. Same displays: a peak of 24 rather than 45, settled at 3 to 4 in about 9 s rather than 35. The steady state is as before.
 - Tests: `FramePacing.ADisplayHoldingFramesTheGpuFinishedInTimeRaisesTheLatencyLittle`, `FramePacing.AHighLatencyComesDownInQuickStepsWhenFramesWaitForDrawables`.
