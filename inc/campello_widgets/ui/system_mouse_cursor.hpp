@@ -17,6 +17,12 @@ namespace systems::leal::campello_widgets
         resize_ns,  ///< North-south resize (vertical edges).
         resize_ew,  ///< East-west resize (horizontal edges).
         none,       ///< Hidden (e.g. over a full-screen output or a video).
+        resize_nwse, ///< Diagonal resize, top-left to bottom-right (those corners).
+        resize_nesw, ///< Diagonal resize, top-right to bottom-left (those corners).
+        grab,        ///< Open hand: something can be dragged.
+        grabbing,    ///< Closed hand: something is being dragged.
+        crosshair,   ///< Precise picking (e.g. a colour picker, a drawing tool).
+        move,        ///< Four-way move.
     };
 
     using CursorSetFn = std::function<void(SystemMouseCursor)>;

@@ -181,6 +181,12 @@ static jint pointerIconType(Widgets::SystemMouseCursor c)
         case Widgets::SystemMouseCursor::forbidden: return 1012;  // TYPE_NO_DROP
         case Widgets::SystemMouseCursor::resize_ns: return 1015;  // TYPE_VERTICAL_DOUBLE_ARROW
         case Widgets::SystemMouseCursor::resize_ew: return 1014;  // TYPE_HORIZONTAL_DOUBLE_ARROW
+        case Widgets::SystemMouseCursor::resize_nwse: return 1017;  // TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW
+        case Widgets::SystemMouseCursor::resize_nesw: return 1016;  // TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW
+        case Widgets::SystemMouseCursor::grab:      return 1020;  // TYPE_GRAB
+        case Widgets::SystemMouseCursor::grabbing:  return 1021;  // TYPE_GRABBING
+        case Widgets::SystemMouseCursor::crosshair: return 1007;  // TYPE_CROSSHAIR
+        case Widgets::SystemMouseCursor::move:      return 1013;  // TYPE_ALL_SCROLL
         default:                                    return 1000;  // TYPE_ARROW
     }
 }

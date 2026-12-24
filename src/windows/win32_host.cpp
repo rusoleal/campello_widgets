@@ -272,6 +272,12 @@ namespace systems::leal::campello_widgets::win32
             case SystemMouseCursor::forbidden: return LoadCursorA(nullptr, IDC_NO);
             case SystemMouseCursor::resize_ns: return LoadCursorA(nullptr, IDC_SIZENS);
             case SystemMouseCursor::resize_ew: return LoadCursorA(nullptr, IDC_SIZEWE);
+            case SystemMouseCursor::resize_nwse: return LoadCursorA(nullptr, IDC_SIZENWSE);
+            case SystemMouseCursor::resize_nesw: return LoadCursorA(nullptr, IDC_SIZENESW);
+            case SystemMouseCursor::grab:      // no hand that grabs in Windows: the hand
+            case SystemMouseCursor::grabbing:  return LoadCursorA(nullptr, IDC_HAND);
+            case SystemMouseCursor::crosshair: return LoadCursorA(nullptr, IDC_CROSS);
+            case SystemMouseCursor::move:      return LoadCursorA(nullptr, IDC_SIZEALL);
             case SystemMouseCursor::none:      return nullptr;  // hidden
             case SystemMouseCursor::arrow:
             default:                           return LoadCursorA(nullptr, IDC_ARROW);

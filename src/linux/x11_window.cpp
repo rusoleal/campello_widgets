@@ -172,6 +172,7 @@ namespace
     struct Cursors
     {
         Cursor arrow = 0, pointer = 0, text = 0, forbidden = 0, resize_ns = 0, resize_ew = 0;
+        Cursor resize_nwse = 0, resize_nesw = 0, grab = 0, crosshair = 0, move = 0;
     } g_cursors;
 
     // The refresh rate through XRandR's RandR 1.1 calls, loaded at run time
@@ -279,13 +280,21 @@ namespace systems::leal::campello_widgets::x11
         g_cursors.forbidden = XCreateFontCursor(display, XC_X_cursor);
         g_cursors.resize_ns = XCreateFontCursor(display, XC_sb_v_double_arrow);
         g_cursors.resize_ew = XCreateFontCursor(display, XC_sb_h_double_arrow);
+        // The cursor font has no two-way diagonals: its corner arrows.
+        g_cursors.resize_nwse = XCreateFontCursor(display, XC_bottom_right_corner);
+        g_cursors.resize_nesw = XCreateFontCursor(display, XC_bottom_left_corner);
+        g_cursors.grab        = XCreateFontCursor(display, XC_hand1);  // grab and grabbing
+        g_cursors.crosshair   = XCreateFontCursor(display, XC_crosshair);
+        g_cursors.move        = XCreateFontCursor(display, XC_fleur);
     }
 
     void shutdown()
     {
         if (!g_display) return;
         for (Cursor c : {g_cursors.arrow, g_cursors.pointer, g_cursors.text,
-                         g_cursors.forbidden, g_cursors.resize_ns, g_cursors.resize_ew})
+                         g_cursors.forbidden, g_cursors.resize_ns, g_cursors.resize_ew,
+                         g_cursors.resize_nwse, g_cursors.resize_nesw, g_cursors.grab,
+                         g_cursors.crosshair, g_cursors.move})
             if (c) XFreeCursor(g_display, c);
         g_cursors = {};
         g_display = nullptr;
@@ -577,6 +586,12 @@ namespace systems::leal::campello_widgets::x11
             case SystemMouseCursor::forbidden: cur = g_cursors.forbidden; break;
             case SystemMouseCursor::resize_ns: cur = g_cursors.resize_ns; break;
             case SystemMouseCursor::resize_ew: cur = g_cursors.resize_ew; break;
+            case SystemMouseCursor::resize_nwse: cur = g_cursors.resize_nwse; break;
+            case SystemMouseCursor::resize_nesw: cur = g_cursors.resize_nesw; break;
+            case SystemMouseCursor::grab:
+            case SystemMouseCursor::grabbing:  cur = g_cursors.grab;      break;
+            case SystemMouseCursor::crosshair: cur = g_cursors.crosshair; break;
+            case SystemMouseCursor::move:      cur = g_cursors.move;      break;
             default: break;
         }
         XDefineCursor(g_display, window_, cur);
