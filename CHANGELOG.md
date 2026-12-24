@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-24
+
 ### Fixed
 - **Filling a path that touches or crosses itself no longer hangs** (`triangulateContour`). The ear clipper went round forever when no corner was a free ear: a contour visiting a vertex twice (a room outline from Campello BIM with a thin spike into a wall junction) froze the app drawing it. A vertex on one of the ear's corners no longer blocks it, so such contours fill exactly, repeated points are dropped first, and after a whole pass without an ear the current corner is clipped anyway, so a contour that crosses itself fills approximately and the call always returns.
 - Tests: `PathTriangulation.AContourTouchingItselfIsFilledExactly`, `AContourCrossingItselfStillEnds`, `RepeatedPointsChangeNothing`.
