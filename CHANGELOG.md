@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - macOS: the diagonal resizes need macOS 15 (`frameResizeCursorFromPosition:inDirections:`) and are the crosshair before it; `move` is the open hand (AppKit has no public four-way cursor).
   - Windows: `grab` and `grabbing` are the hand (no grabbing hand in Windows).
   - X11 (the cursor font): the diagonals are its corner arrows; `grabbing` is `grab`'s hand.
+- **iOS and iPadOS deliver files opened in the app** (`setOpenFilesHandler`). A file opened from Files ("Open in", Share) or AirDrop, at launch or while the app runs, reaches the app's open-files handler as a copy in its temporary folder: one it can read for as long as it likes, whether the file was handed in (the system's copy in Documents/Inbox is then removed) or opened in place (a security-scoped file in another app's or a cloud's storage, waited for if it isn't downloaded yet, and left untouched). With scenes (`scene:openURLContexts:` and a scene's launch options) or without (`application:openURL:options:`). The app's Info.plist declares the types it opens.
 
 ## [0.55.1] - 2026-12-24
 

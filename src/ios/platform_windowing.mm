@@ -309,6 +309,13 @@ namespace
     if (![scene isKindOfClass:UIWindowScene.class]) return;
     auto* windowScene = (UIWindowScene*)scene;
 
+    // Files the app was started (or this scene opened) to open: once the
+    // scene is set up, so the app's handler finds its windows.
+    if (connectionOptions.URLContexts.count > 0) {
+        NSSet<UIOpenURLContext*>* contexts = connectionOptions.URLContexts;
+        dispatch_async(dispatch_get_main_queue(), ^{ cwIOSOpenURLContexts(contexts); });
+    }
+
     // An external display: offered to the app; unclaimed, it keeps mirroring.
     if (isExternalDisplayRole(session.role)) {
         auto window = std::make_unique<IOSPlatformWindow>(cwIOSDevice(), "External display",
@@ -357,6 +364,13 @@ namespace
                                                                 options:nil
                                                            errorHandler:nil];
     }
+}
+
+// Files opened in the app while it runs (Files' "Open in", Share, AirDrop).
+- (void)scene:(UIScene*)scene openURLContexts:(NSSet<UIOpenURLContext*>*)URLContexts
+{
+    (void)scene;
+    cwIOSOpenURLContexts(URLContexts);
 }
 
 - (void)sceneDidDisconnect:(UIScene*)scene

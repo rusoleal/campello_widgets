@@ -10,8 +10,16 @@ namespace systems::leal::campello_widgets
     /**
      * @brief Files the platform asks the app to open: on macOS a document
      * double-clicked in Finder, dropped on the Dock icon or opened with
-     * `open -a App file` (the app's Info.plist declares the document
-     * types it handles: CFBundleDocumentTypes).
+     * `open -a App file`; on iOS and iPadOS a file opened in the app from
+     * Files, Share or AirDrop. The app's Info.plist declares the document
+     * types it handles (CFBundleDocumentTypes, and on iOS
+     * UTImportedTypeDeclarations for types of its own).
+     *
+     * On iOS the paths are the app's own copies, in its temporary folder:
+     * readable for as long as it likes, never the original (a file opened
+     * in place stays where it is, untouched). Other platforms deliver the
+     * files' own paths. Android and Windows don't deliver yet: an app
+     * reads its activity's intents, or its command line, itself.
      *
      * These don't arrive as command-line arguments. At launch they can
      * come before the app has set its handler, so they're queued and

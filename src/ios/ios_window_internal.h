@@ -52,6 +52,11 @@ void cwIOSDetachMain();
 bool cwIOSMainAttached();
 std::shared_ptr<systems::leal::campello_gpu::Device> cwIOSDevice();
 
+// --- open_files.mm: files other apps open in this one, copied for the app
+/// and delivered to its open-files handler.
+void cwIOSOpenURLs(NSArray<NSURL*>* urls);
+void cwIOSOpenURLContexts(NSSet<UIOpenURLContext*>* contexts);
+
 // --- platform_windowing.mm
 std::unique_ptr<systems::leal::campello_widgets::PlatformWindowing>
 makeIOSPlatformWindowing(std::shared_ptr<systems::leal::campello_gpu::Device> device);

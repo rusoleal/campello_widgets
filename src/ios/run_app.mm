@@ -1657,6 +1657,19 @@ std::shared_ptr<GPU::Device> cwIOSDevice()
     return YES;
 }
 
+// Files opened in the app without scenes (the legacy lifecycle); with
+// scenes they come to CampelloSceneDelegate.
+- (BOOL)application:(UIApplication*)application
+            openURL:(NSURL*)url
+            options:(NSDictionary<UIApplicationOpenURLOptionsKey, id>*)options
+{
+    (void)application;
+    (void)options;
+    if (!url.isFileURL) return NO;
+    cwIOSOpenURLs(@[url]);
+    return YES;
+}
+
 // Every scene, whatever its role, is handled by CampelloSceneDelegate:
 // configured here so Info.plist doesn't have to name classes.
 - (UISceneConfiguration*)application:(UIApplication*)application
