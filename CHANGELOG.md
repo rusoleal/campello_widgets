@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **iOS and iPadOS deliver files opened in the app** (`setOpenFilesHandler`). A file opened from Files ("Open in", Share) or AirDrop, at launch or while the app runs, reaches the app's open-files handler as a copy in its temporary folder: one it can read for as long as it likes, whether the file was handed in (the system's copy in Documents/Inbox is then removed) or opened in place (a security-scoped file in another app's or a cloud's storage, waited for if it isn't downloaded yet, and left untouched). With scenes (`scene:openURLContexts:` and a scene's launch options) or without (`application:openURL:options:`). The app's Info.plist declares the types it opens.
+
 ## [0.55.0] - 2026-12-23
 
 ### Changed
