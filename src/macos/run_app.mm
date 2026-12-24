@@ -1427,6 +1427,29 @@ static float macosScreenRefreshHz(NSScreen* screen)
                 cursor = [NSCursor resizeUpDownCursor]; break;
             case Widgets::SystemMouseCursor::resize_ew:
                 cursor = [NSCursor resizeLeftRightCursor]; break;
+            case Widgets::SystemMouseCursor::resize_nwse:
+            case Widgets::SystemMouseCursor::resize_nesw:
+                // AppKit's diagonal resize cursors came with macOS 15; before
+                // it there's no public one: the crosshair, as precise.
+#if defined(__MAC_15_0)
+                if (@available(macOS 15.0, *)) {
+                    cursor = [NSCursor frameResizeCursorFromPosition:c == Widgets::SystemMouseCursor::resize_nwse
+                                                                         ? NSCursorFrameResizePositionTopLeft
+                                                                         : NSCursorFrameResizePositionTopRight
+                                                        inDirections:NSCursorFrameResizeDirectionsAll];
+                    break;
+                }
+#endif
+                cursor = [NSCursor crosshairCursor]; break;
+            case Widgets::SystemMouseCursor::grab:
+                cursor = [NSCursor openHandCursor]; break;
+            case Widgets::SystemMouseCursor::grabbing:
+                cursor = [NSCursor closedHandCursor]; break;
+            case Widgets::SystemMouseCursor::crosshair:
+                cursor = [NSCursor crosshairCursor]; break;
+            case Widgets::SystemMouseCursor::move:
+                // No public four-way cursor in AppKit: the open hand.
+                cursor = [NSCursor openHandCursor]; break;
             default:
                 cursor = [NSCursor arrowCursor]; break;
         }

@@ -143,6 +143,12 @@ namespace systems::leal::campello_widgets
                 case SystemMouseCursor::forbidden: return "not-allowed";
                 case SystemMouseCursor::resize_ns: return "ns-resize";
                 case SystemMouseCursor::resize_ew: return "ew-resize";
+                case SystemMouseCursor::resize_nwse: return "nwse-resize";
+                case SystemMouseCursor::resize_nesw: return "nesw-resize";
+                case SystemMouseCursor::grab:      return "grab";
+                case SystemMouseCursor::grabbing:  return "grabbing";
+                case SystemMouseCursor::crosshair: return "crosshair";
+                case SystemMouseCursor::move:      return "move";
                 case SystemMouseCursor::none:      return "none";
                 default:                           return "default";
             }
