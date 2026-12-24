@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **iOS and iPadOS deliver files opened in the app** (`setOpenFilesHandler`). A file opened from Files ("Open in", Share) or AirDrop, at launch or while the app runs, reaches the app's open-files handler as a copy in its temporary folder: one it can read for as long as it likes, whether the file was handed in (the system's copy in Documents/Inbox is then removed) or opened in place (a security-scoped file in another app's or a cloud's storage, waited for if it isn't downloaded yet, and left untouched). With scenes (`scene:openURLContexts:` and a scene's launch options) or without (`application:openURL:options:`). The app's Info.plist declares the types it opens.
 
+## [0.55.1] - 2026-12-24
+
+### Fixed
+- **Filling a path that touches or crosses itself no longer hangs** (`triangulateContour`). The ear clipper went round forever when no corner was a free ear: a contour visiting a vertex twice (a room outline from Campello BIM with a thin spike into a wall junction) froze the app drawing it. A vertex on one of the ear's corners no longer blocks it, so such contours fill exactly, repeated points are dropped first, and after a whole pass without an ear the current corner is clipped anyway, so a contour that crosses itself fills approximately and the call always returns.
+- Tests: `PathTriangulation.AContourTouchingItselfIsFilledExactly`, `AContourCrossingItselfStillEnds`, `RepeatedPointsChangeNothing`.
+
 ## [0.55.0] - 2026-12-23
 
 ### Changed

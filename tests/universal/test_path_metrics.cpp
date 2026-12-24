@@ -267,3 +267,61 @@ TEST(PathFlattening, CurvesStayWithinATenthOfAPixel)
     }
     EXPECT_LT(worst, 0.12f);
 }
+
+namespace {
+
+float triangleArea(const std::vector<cw::PathTessVertex>& t)
+{
+    float area = 0.0f;
+    for (std::size_t i = 0; i + 2 < t.size(); i += 3)
+        area += std::fabs((t[i + 1].x - t[i].x) * (t[i + 2].y - t[i].y) - (t[i + 1].y - t[i].y) * (t[i + 2].x - t[i].x)) * 0.5f;
+    return area;
+}
+
+float contourArea(const cw::PathContour& c)
+{
+    float twice = 0.0f;
+    for (std::size_t i = 0; i < c.size(); ++i)
+        twice += c[i].x * c[(i + 1) % c.size()].y - c[(i + 1) % c.size()].x * c[i].y;
+    return std::fabs(twice) * 0.5f;
+}
+
+} // namespace
+
+TEST(PathTriangulation, AContourTouchingItselfIsFilledExactly)
+{
+    // A room outline from Campello BIM that hung the ear clipper: a thin
+    // spike into a wall junction, its base vertex visited twice.
+    const cw::PathContour room = {{53.993f, 505.315f}, {93.092f, 502.895f}, {93.092f, 484.233f}, {53.993f, 484.233f},
+                                  {53.993f, 481.897f}, {53.326f, 482.564f}, {53.993f, 484.233f}};
+    std::vector<cw::PathTessVertex> triangles;
+    cw::triangulateContour(room, triangles);
+    EXPECT_EQ(triangles.size() % 3, 0u);
+    EXPECT_NEAR(triangleArea(triangles), contourArea(room), 0.01f);
+}
+
+TEST(PathTriangulation, AContourCrossingItselfStillEnds)
+{
+    // No ear is ever free of other vertices here; the call must return.
+    const cw::PathContour bowtie = {{0, 0}, {10, 10}, {10, 0}, {0, 10}};
+    const cw::PathContour star = {{50, 0}, {79, 90}, {2, 35}, {98, 35}, {21, 90}, {50, 0}, {79, 90}, {2, 35}};
+    for (const auto& contour : {bowtie, star})
+    {
+        std::vector<cw::PathTessVertex> triangles;
+        cw::triangulateContour(contour, triangles);
+        EXPECT_EQ(triangles.size() % 3, 0u);
+        EXPECT_LE(triangles.size(), 3 * contour.size());
+    }
+}
+
+TEST(PathTriangulation, RepeatedPointsChangeNothing)
+{
+    const cw::PathContour square = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
+    const cw::PathContour doubled = {{0, 0}, {0, 0}, {10, 0}, {10, 10}, {10, 10}, {0, 10}, {0, 0}};
+    std::vector<cw::PathTessVertex> a, b;
+    cw::triangulateContour(square, a);
+    cw::triangulateContour(doubled, b);
+    EXPECT_EQ(a.size(), 6u);
+    EXPECT_EQ(b.size(), 6u);
+    EXPECT_NEAR(triangleArea(b), 100.0f, 1e-3f);
+}
