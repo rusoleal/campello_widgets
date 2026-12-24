@@ -158,12 +158,15 @@ std::vector<PathContour> buildPathContours(const Path& path)
 
 void triangulateContour(const PathContour& poly, std::vector<PathTessVertex>& triangles)
 {
-    PathContour verts = poly;
-    if (verts.size() > 1 &&
-        verts.front().x == verts.back().x && verts.front().y == verts.back().y)
+    // Repeated points (a closing point, a doubled vertex) add nothing.
+    const auto same = [](const PathTessVertex& p, const PathTessVertex& q) { return p.x == q.x && p.y == q.y; };
+    PathContour verts;
+    verts.reserve(poly.size());
+    for (const auto& v : poly)
     {
-        verts.pop_back();
+        if (verts.empty() || !same(verts.back(), v)) verts.push_back(v);
     }
+    while (verts.size() > 1 && same(verts.front(), verts.back())) verts.pop_back();
     if (verts.size() < 3) return;
 
     float signed_area = 0.0f;
@@ -180,6 +183,9 @@ void triangulateContour(const PathContour& poly, std::vector<PathTessVertex>& tr
 
     size_t count = idx.size();
     size_t i = 0;
+    // Corners looked at since the last ear: a whole pass without one means
+    // the contour isn't simple (it crosses itself), and no ear will come.
+    size_t misses = 0;
     while (count > 3)
     {
         size_t i0 = idx[(i + count - 1) % count];
@@ -190,18 +196,25 @@ void triangulateContour(const PathContour& poly, std::vector<PathTessVertex>& tr
         const auto& b = verts[i1];
         const auto& c = verts[i2];
 
+        // Out of ears: clip this corner anyway, so the fill ends (a
+        // non-simple contour is drawn approximately rather than never).
+        const bool force = misses >= count;
+
         float cr = pathCross2d(a, b, c);
         bool convex = ccw ? (cr >= -1e-4f) : (cr <= 1e-4f);
-        if (!convex) { i = (i + 1) % count; continue; }
+        if (!convex && !force) { i = (i + 1) % count; ++misses; continue; }
 
         bool inside = false;
-        for (size_t j = 0; j < count; ++j)
+        for (size_t j = 0; j < count && !force; ++j)
         {
             size_t vi = idx[j];
             if (vi == i0 || vi == i1 || vi == i2) continue;
+            // A vertex where the contour touches itself, on one of the
+            // ear's corners, doesn't block it.
+            if (same(verts[vi], a) || same(verts[vi], b) || same(verts[vi], c)) continue;
             if (pointInTriangle(verts[vi], a, b, c)) { inside = true; break; }
         }
-        if (inside) { i = (i + 1) % count; continue; }
+        if (inside) { i = (i + 1) % count; ++misses; continue; }
 
         triangles.push_back(a);
         triangles.push_back(b);
@@ -210,6 +223,7 @@ void triangulateContour(const PathContour& poly, std::vector<PathTessVertex>& tr
         idx.erase(idx.begin() + i);
         --count;
         i = i % count;
+        misses = 0;
     }
 
     if (count == 3)

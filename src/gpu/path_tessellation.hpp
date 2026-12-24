@@ -34,8 +34,9 @@ std::vector<PathContour> buildPathContours(const Path& path);
 /**
  * @brief Ear-clip triangulation of a single closed contour.
  *
- * Appends triangles (3 vertices each) to `out`. The contour is assumed to be
- * a simple polygon after flattening; self-intersections are not handled.
+ * Appends triangles (3 vertices each) to `out`. Exact for simple polygons,
+ * including ones that touch themselves at a vertex; a contour that crosses
+ * itself is filled approximately, and the call always returns.
  */
 void triangulateContour(const PathContour& contour, std::vector<PathTessVertex>& out);
 
