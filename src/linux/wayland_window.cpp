@@ -1066,6 +1066,12 @@ namespace systems::leal::campello_widgets::wayland
             case SystemMouseCursor::forbidden: css_name = "not-allowed"; legacy_name = "crossed_circle"; break;
             case SystemMouseCursor::resize_ns: css_name = "ns-resize";   legacy_name = "sb_v_double_arrow"; break;
             case SystemMouseCursor::resize_ew: css_name = "ew-resize";   legacy_name = "sb_h_double_arrow"; break;
+            case SystemMouseCursor::resize_nwse: css_name = "nwse-resize"; legacy_name = "bd_double_arrow"; break;
+            case SystemMouseCursor::resize_nesw: css_name = "nesw-resize"; legacy_name = "fd_double_arrow"; break;
+            case SystemMouseCursor::grab:      css_name = "grab";        legacy_name = "openhand"; break;
+            case SystemMouseCursor::grabbing:  css_name = "grabbing";    legacy_name = "closedhand"; break;
+            case SystemMouseCursor::crosshair: css_name = "crosshair";   legacy_name = "cross"; break;
+            case SystemMouseCursor::move:      css_name = "move";        legacy_name = "fleur"; break;
             default: break;
         }
         wl_cursor* wl_cur = loadThemeCursor(css_name, legacy_name);
