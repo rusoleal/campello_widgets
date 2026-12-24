@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-24
+
 ### Added
 - **More cursor shapes** (`SystemMouseCursor`): `resize_nwse` and `resize_nesw` (diagonal resize, for corners), `grab` and `grabbing` (open and closed hand), `crosshair` and `move`. Added at the end of the enum, so existing values keep their numbers. Mapped on macOS, Windows, the web, Wayland, X11 and Android; where a platform has no such shape it shows the closest it has:
   - macOS: the diagonal resizes need macOS 15 (`frameResizeCursorFromPosition:inDirections:`) and are the crosshair before it; `move` is the open hand (AppKit has no public four-way cursor).
