@@ -48,10 +48,8 @@ namespace systems::leal::campello_widgets
             d->removeHandler(this);
             d->removeTickHandler(this);
         }
-        if (registered_node_)
+        if (registered_node_ && registered_node_->releaseHandlers(this))
         {
-            registered_node_->on_key           = nullptr;
-            registered_node_->on_focus_changed = nullptr;
             if (auto* fm = focusManager())
                 fm->unregisterNode(registered_node_.get());
         }
@@ -95,7 +93,7 @@ namespace systems::leal::campello_widgets
             d->removeHandler(this);
             d->removeTickHandler(this);
         }
-        if (registered_node_)
+        if (registered_node_ && registered_node_->boundTo(this))
         {
             if (auto* fm = focusManager())
                 fm->unregisterNode(registered_node_.get());
@@ -137,10 +135,8 @@ namespace systems::leal::campello_widgets
 
         auto* fm = focusManager();
 
-        if (registered_node_)
+        if (registered_node_ && registered_node_->releaseHandlers(this))
         {
-            registered_node_->on_key           = nullptr;
-            registered_node_->on_focus_changed = nullptr;
             if (attached_)
             {
                 if (fm) fm->unregisterNode(registered_node_.get());
@@ -158,6 +154,7 @@ namespace systems::leal::campello_widgets
             registered_node_->on_key = [this](const KeyEvent& event) -> bool {
                 return handleFocusKey(event);
             };
+            registered_node_->bindHandlers(this);
             if (attached_)
             {
                 if (fm)
