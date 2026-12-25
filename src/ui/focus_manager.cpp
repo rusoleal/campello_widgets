@@ -126,6 +126,9 @@ namespace systems::leal::campello_widgets
     void FocusManager::registerNode(FocusNode* node)
     {
         if (!node) return;
+        // Once: a node handed to a widget's replacement is registered by
+        // it before the old widget goes (FocusNode::bindHandlers).
+        if (std::find(focus_order_.begin(), focus_order_.end(), node) != focus_order_.end()) return;
         // Captures whatever held focus right before this scope opened, so
         // unregisterNode() can restore it when the scope later closes --
         // see FocusNode::previouslyFocusedOutside()'s doc comment. Must

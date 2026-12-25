@@ -58,6 +58,35 @@ namespace systems::leal::campello_widgets
         /** @brief Stops calling the listener addListener() returned `id` for. */
         void removeListener(int id);
 
+        /**
+         * @brief Records `binder` (a widget's State or RenderObject) as the
+         * one that set on_key and on_focus_changed.
+         *
+         * An app may hand the same node to a widget's replacement in a
+         * rebuild (to keep a field focused across it), and the replacement
+         * can be built before the old widget goes. Then the old one must
+         * leave the node alone: it lets go through releaseHandlers(), which
+         * clears the handlers only if it still binds them.
+         */
+        void bindHandlers(const void* binder) noexcept { binder_ = binder; }
+
+        /** @brief Whether `binder` set the handlers last (bindHandlers). */
+        bool boundTo(const void* binder) const noexcept { return binder_ == binder; }
+
+        /**
+         * @brief Clears on_key and on_focus_changed if `binder` set them
+         * last. True if it did: the node is still the caller's, to
+         * unregister. False if another widget has taken it over since.
+         */
+        bool releaseHandlers(const void* binder) noexcept
+        {
+            if (binder_ != binder) return false;
+            on_key           = nullptr;
+            on_focus_changed = nullptr;
+            binder_          = nullptr;
+            return true;
+        }
+
         // ------------------------------------------------------------------
         // Focus control
         // ------------------------------------------------------------------
@@ -200,6 +229,7 @@ namespace systems::leal::campello_widgets
         void setFocused(bool focused);
 
         bool focused_ = false;
+        const void* binder_ = nullptr;  ///< bindHandlers()
         std::vector<std::pair<int, std::function<void(bool)>>> listeners_;
         int next_listener_id_ = 1;
         Rect bounds_;

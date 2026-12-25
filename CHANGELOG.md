@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A `TextField` rebuilt on the app's own `FocusNode` keeps its keys** (`FocusNode`, `TextField`, `RenderGestureDetector`, `FocusManager`). An app may hand a field's node (and controller) to its replacement in a rebuild, so the field stays focused while its panel is rebuilt; where the replacement is built before the old field goes (a column whose keyed rows change), the old one's `dispose()` cleared the node's `on_key` and `on_focus_changed`, unregistered it and forgot the focused controller. The field still looked focused and took typed text, but ⌫, Enter, the arrows and ⌘ shortcuts went past it to the app's (in campello_fui, ⌘⌫ deleted the layer). Now a widget records itself on the node (`FocusNode::bindHandlers`) and lets go of it only if it still binds it (`releaseHandlers`, `boundTo`); a field built on an already focused node says it's the focused one; `FocusManager::registerNode` registers a node once.
+- Test: `WidgetTester.ATextFieldRebuiltOnTheSameFocusNodeStillTakesItsKeys`.
+
 ## [0.56.0] - 2026-12-24
 
 ### Added

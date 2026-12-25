@@ -10,6 +10,7 @@
 #include <campello_widgets/ui/text_editing_controller.hpp>
 #include <campello_widgets/widgets/animated_container.hpp>
 #include <campello_widgets/widgets/gesture_detector.hpp>
+#include <campello_widgets/widgets/keyboard_listener.hpp>
 #include <campello_widgets/widgets/text_field.hpp>
 
 #include <chrono>
@@ -175,6 +176,58 @@ TEST(WidgetTester, TypesIntoAFocusedTextField)
     EXPECT_EQ(controller->text(), "hell");
     // A focused field's blinking cursor asks for frames forever; settling
     // ignores that.
+    EXPECT_TRUE(tester.pumpAndSettle());
+}
+
+// An app may keep a field's FocusNode (and controller) across rebuilds, so
+// the field keeps the keyboard while its panel is rebuilt. When a rebuild
+// makes a new TextField on that node (here: under another parent), the old
+// one letting go must leave the node to the new one: before, it cleared the
+// handlers the new one had just set, and the field's keys (⌫, Enter, ⌘V)
+// went past it to the app's shortcuts.
+TEST(WidgetTester, ATextFieldRebuiltOnTheSameFocusNodeStillTakesItsKeys)
+{
+    cwt::WidgetTester tester({300.0f, 200.0f});
+    auto controller = std::make_shared<cw::TextEditingController>("abc");
+    auto node       = std::make_shared<cw::FocusNode>();
+    auto root       = std::make_shared<cw::FocusNode>();
+    int reachedApp  = 0;
+    const auto app = [&](bool padded) {
+        auto field        = std::make_shared<cw::TextField>();
+        field->controller = controller;
+        field->focus_node = node;
+        field->key        = std::make_shared<cw::ValueKey<int>>(1);
+        // In a keyed row of a column that's now another row (as an
+        // inspector's sections changing): the column builds the new row,
+        // and its field, before the old one goes.
+        auto row = keyed(cw::SizedBox::from_width(200.0f, field), padded ? 2 : 1);
+        cw::WidgetRef inner = std::make_shared<cw::Column>(std::vector<cw::WidgetRef>{row});
+        auto keys          = std::make_shared<cw::KeyboardListener>();
+        keys->focus_node   = root;
+        keys->on_key_event = [&reachedApp](const cw::KeyEvent& e) {
+            if (e.kind == cw::KeyEventKind::down) ++reachedApp;
+        };
+        keys->child = cw::Align::create(cw::Alignment::topLeft(), inner);
+        return keys;
+    };
+    tester.pumpWidget(app(false));
+    tester.pumpWidget(app(true));  // a new TextField, the same node
+    tester.pump();
+
+    ASSERT_TRUE(tester.tap(tester.findByKey(cw::ValueKey<int>(1))));
+    tester.pump();
+    EXPECT_EQ(cw::TextEditingController::focused(), controller.get());
+    tester.sendKey(cw::KeyCode::end);
+    tester.sendKey(cw::KeyCode::backspace);
+    tester.pump();
+    EXPECT_EQ(controller->text(), "ab") << "the field took its keys";
+    tester.sendKey(cw::KeyCode::v, cw::KeyModifiers::meta);
+    EXPECT_EQ(reachedApp, 0) << "⌘V is the field's, not the app's";
+
+    // Rebuilt again while focused: it keeps the keyboard.
+    tester.pumpWidget(app(false));
+    tester.pump();
+    EXPECT_TRUE(node->hasFocus()) << "still focused after another rebuild";
     EXPECT_TRUE(tester.pumpAndSettle());
 }
 

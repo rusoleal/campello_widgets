@@ -182,8 +182,10 @@ namespace systems::leal::campello_widgets
             focus_node_->on_key = [this](const KeyEvent& event) -> bool {
                 return handleKey(event);
             };
+            focus_node_->bindHandlers(this);
 
             focused_ = focus_node_->hasFocus();
+            if (focused_) TextEditingController::setFocused(ctrl_.get(), w.obscure_text);
 
             // Register with FocusManager so Tab traversal works
             if (auto* fm = FocusManager::activeManager())
@@ -222,15 +224,14 @@ namespace systems::leal::campello_widgets
             // would otherwise leave focused() pointing at a controller
             // whose widget no longer exists, even if the controller itself
             // outlives it (externally-owned ctrl_).
-            if (TextEditingController::focused() == ctrl_.get())
-                TextEditingController::setFocused(nullptr);
-
-            focus_node_->on_focus_changed = nullptr;
-            focus_node_->on_key           = nullptr;
-
-            if (auto* fm = FocusManager::activeManager())
+            // A node this field's replacement has taken over (an app's own
+            // node, handed to it in a rebuild) is the replacement's now.
+            if (focus_node_->releaseHandlers(this))
             {
-                fm->unregisterNode(focus_node_.get());
+                if (TextEditingController::focused() == ctrl_.get())
+                    TextEditingController::setFocused(nullptr);
+                if (auto* fm = FocusManager::activeManager())
+                    fm->unregisterNode(focus_node_.get());
             }
 
             if (ctrl_ && ctrl_listener_id_ != 0)
@@ -281,13 +282,12 @@ namespace systems::leal::campello_widgets
                     releaseTarget(*tim);
                 }
 
-                // Clear callbacks BEFORE unregistering — same reason as in dispose().
-                focus_node_->on_focus_changed = nullptr;
-                focus_node_->on_key           = nullptr;
-
-                if (auto* fm = FocusManager::activeManager())
+                // Clear callbacks BEFORE unregistering — same reason as in
+                // dispose(), and only if the old node is still this field's.
+                if (focus_node_->releaseHandlers(this))
                 {
-                    fm->unregisterNode(focus_node_.get());
+                    if (auto* fm = FocusManager::activeManager())
+                        fm->unregisterNode(focus_node_.get());
                 }
 
                 focus_node_ = new_fn;
@@ -319,6 +319,7 @@ namespace systems::leal::campello_widgets
                 focus_node_->on_key = [this](const KeyEvent& event) -> bool {
                     return handleKey(event);
                 };
+                focus_node_->bindHandlers(this);
 
                 // Register new focus node with FocusManager for Tab traversal
                 if (auto* fm = FocusManager::activeManager())
