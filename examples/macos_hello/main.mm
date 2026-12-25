@@ -365,7 +365,7 @@ public:
 
         auto nav_tap = std::make_shared<cw::GestureDetector>();
         nav_tap->on_tap = [nav]() {
-            if (nav) nav->push(std::make_shared<cw::PageRoute>(
+            if (nav) nav->push(std::make_shared<cw::MaterialPageRoute<>>(
                 [](cw::BuildContext&) -> cw::WidgetRef {
                     return std::make_shared<SecondScreen>();
                 }));
@@ -421,7 +421,7 @@ int main()
     cw::DebugFlags::showPerformanceOverlay = true;
 
     auto nav = std::make_shared<cw::Navigator>();
-    nav->initial_route = std::make_shared<cw::PageRoute>(
+    nav->initial_route = std::make_shared<cw::MaterialPageRoute<>>(
         [](cw::BuildContext&) -> cw::WidgetRef {
             return std::make_shared<GestureApp>();
         });

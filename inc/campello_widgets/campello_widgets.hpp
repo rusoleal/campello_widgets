@@ -308,6 +308,9 @@
 
 // Navigation
 #include <campello_widgets/widgets/navigator.hpp>
+#include <campello_widgets/widgets/routes.hpp>
+#include <campello_widgets/widgets/pages.hpp>
+#include <campello_widgets/widgets/builder.hpp>
 
 // Utility widgets
 #include <campello_widgets/widgets/button.hpp>

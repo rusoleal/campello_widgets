@@ -366,11 +366,13 @@ Widgets identified as missing after comparing against Flutter's widget catalog.
 
 ### Navigation / Routing
 - [x] `Navigator` — stack-based screen/route manager
-- [x] `Route` / `PageRoute` — represents a single screen/dialog route
+- [x] `Route` / `PageRoute` — represents a single screen/dialog route (now Flutter's typed routes:
+      `RouteBase`, `Route<T>`, `TransitionRoute<T>`, `ModalRoute<T>`, `PopupRoute<T>`, `PageRoute<T>`,
+      `PageRouteBuilder<T>`, `MaterialPageRoute<T>`)
 - [x] `Hero` — shared-element transitions between routes (`NavigatorObserver`, `HeroController`,
       `PostFrameCallbacks`, `RenderHero`)
 - [ ] Flutter parity for routes and menus, in this order (each its own PR):
-  - [ ] `Navigator`: routes typed by their result, `pop(result)`, the route's `popped` future and
+  - [x] `Navigator`: routes typed by their result, `pop(result)`, the route's `popped` future and
         `push` returning a `Future`; Flutter's `TransitionRoute` / `ModalRoute` / `PopupRoute`, each
         owning its animation and transitions; a barrier (`barrierDismissible`, `barrierColor`,
         `barrierLabel`). `PageRoute` keeps working.
@@ -380,6 +382,10 @@ Widgets identified as missing after comparing against Flutter's widget catalog.
         112–280 px wide in 56 px steps); `PopupMenuButton` rebuilt on it (`itemBuilder`,
         `initialValue`, `onCanceled`, `PopupMenuPosition.over` by default). Breaks its API.
   - [ ] `showDialog` on a `DialogRoute`, returning a `Future`. Breaks its API.
+  - [ ] Parity gaps found on the way: `PageTransitionsTheme` (so `MaterialPageRoute` takes the
+        platform's transition); `Curves` (`easeIn`, `easeOut`, `easeInOut` are polynomials, not
+        Flutter's cubics); `TickerMode` for offstage routes; `PopScope` (routes that refuse a pop);
+        `Navigator` pages API and named routes (`onGenerateRoute`).
 
 ### Decoration / Painting
 - [x] `DecoratedBox` + `BoxDecoration` — borders, shadows, border-radius (`BoxShadow`, `BoxBorder`, `DecorationPosition`)

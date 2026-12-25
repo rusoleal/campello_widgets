@@ -37,6 +37,36 @@ namespace systems::leal::campello_widgets
             return t * (2.0 - t);
         }
 
+        /**
+         * @brief Flutter's `Cubic(a, b, c, d)`: the cubic Bézier from (0, 0)
+         * to (1, 1) with control points (a, b) and (c, d), as CSS's
+         * cubic-bezier().
+         */
+        static double cubic(double a, double b, double c, double d, double t) noexcept
+        {
+            if (t <= 0.0) return 0.0;
+            if (t >= 1.0) return 1.0;
+            auto at = [](double p1, double p2, double m) {
+                return 3.0 * p1 * (1.0 - m) * (1.0 - m) * m + 3.0 * p2 * (1.0 - m) * m * m + m * m * m;
+            };
+            // Find the parameter whose x is t (x rises monotonically), as Flutter does.
+            double lo = 0.0, hi = 1.0;
+            for (int i = 0; i < 64; ++i)
+            {
+                const double mid = (lo + hi) / 2.0;
+                const double x   = at(a, c, mid);
+                if (x < t) lo = mid; else hi = mid;
+                if (hi - lo < 1e-9) break;
+            }
+            return at(b, d, (lo + hi) / 2.0);
+        }
+
+        /** @brief Flutter's `Curves.ease`: `Cubic(0.25, 0.1, 0.25, 1.0)`. */
+        static double ease(double t) noexcept
+        {
+            return cubic(0.25, 0.1, 0.25, 1.0, t);
+        }
+
         /** @brief Slow start and end, fast middle. */
         static double easeInOut(double t) noexcept
         {

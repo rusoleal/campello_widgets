@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <campello_widgets/widgets/hero.hpp>
 #include <campello_widgets/widgets/navigator.hpp>
+#include <campello_widgets/widgets/pages.hpp>
 #include <campello_widgets/widgets/center.hpp>
 #include <campello_widgets/widgets/padding.hpp>
 #include <campello_widgets/widgets/row.hpp>
@@ -307,21 +308,16 @@ namespace
         }
     };
 
-    // A non-opaque test route -- lets two routes be built simultaneously, so
-    // elementForRoute() can return distinct, live elements for both at once.
-    // (An opaque top route hides the route beneath it entirely -- see the
-    // "opaque push" test below, which exercises that case deliberately.)
-    class HeroTransparentTestRoute : public cw::Route
+    // A non-opaque test route: the route below it stays shown (and built)
+    // after it has come in, so both are live at once.
+    class HeroTransparentTestRoute : public cw::PageRouteBuilder<>
     {
     public:
         explicit HeroTransparentTestRoute(std::function<cw::WidgetRef(cw::BuildContext&)> builder)
-            : builder_(std::move(builder)) {}
-
-        cw::WidgetRef build(cw::BuildContext& ctx) override { return builder_(ctx); }
-        bool opaque() const override { return false; }
-
-    private:
-        std::function<cw::WidgetRef(cw::BuildContext&)> builder_;
+            : cw::PageRouteBuilder<>([b = std::move(builder)](cw::BuildContext& ctx, auto, auto) { return b(ctx); })
+        {
+            is_opaque = false;
+        }
     };
 
     cw::WidgetRef makeTaggedHero(const std::string& tag, float size)
@@ -338,7 +334,7 @@ TEST(HeroController, DidChangeTopBuildsIsolatedMatchedPairManifestOnPush)
     auto controller = std::make_shared<cw::HeroController>();
     cw::NavigatorState* state = nullptr;
 
-    auto route_a = std::make_shared<cw::PageRoute>([&](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
         auto capture  = std::make_shared<HeroFlightCaptureState>();
         capture->out   = &state;
         capture->child = makeTaggedHero("shared", 10.0f);
@@ -391,7 +387,7 @@ TEST(HeroController, DidChangeTopProducesEmptyManifestWhenNoTagsOverlap)
     auto controller = std::make_shared<cw::HeroController>();
     cw::NavigatorState* state = nullptr;
 
-    auto route_a = std::make_shared<cw::PageRoute>([&](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
         auto capture  = std::make_shared<HeroFlightCaptureState>();
         capture->out   = &state;
         capture->child = makeTaggedHero("a", 10.0f);
@@ -421,7 +417,7 @@ TEST(HeroController, DidChangeTopBuildsFreshReversedManifestOnPop)
     auto controller = std::make_shared<cw::HeroController>();
     cw::NavigatorState* state = nullptr;
 
-    auto route_a = std::make_shared<cw::PageRoute>([&](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
         auto capture  = std::make_shared<HeroFlightCaptureState>();
         capture->out   = &state;
         capture->child = makeTaggedHero("shared", 10.0f);
@@ -463,17 +459,14 @@ TEST(HeroController, DidChangeTopBuildsFreshReversedManifestOnPop)
     root->unmount();
 }
 
-TEST(HeroController, DidChangeTopStaysEmptyWhenPreviousRouteElementIsGone)
+TEST(HeroController, AHeroFliesIntoAnOpaquePageRoute)
 {
-    // An opaque push (the default) covers the previous route entirely --
-    // NavigatorState::build() doesn't build routes below an opaque top at
-    // all, so the previous route's element is gone from the tree by the
-    // time didChangeTop() fires. HeroController must guard against this
-    // (elementForRoute() returning nullptr) rather than crash or misreport.
+    // As Flutter's: the route below stays built while an opaque route comes
+    // in over it, so its heroes are there to fly from.
     auto controller = std::make_shared<cw::HeroController>();
     cw::NavigatorState* state = nullptr;
 
-    auto route_a = std::make_shared<cw::PageRoute>([&](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
         auto capture  = std::make_shared<HeroFlightCaptureState>();
         capture->out   = &state;
         capture->child = makeTaggedHero("shared", 10.0f);
@@ -487,12 +480,46 @@ TEST(HeroController, DidChangeTopStaysEmptyWhenPreviousRouteElementIsGone)
     auto root = mountHeroTestTree(nav);
     ASSERT_NE(state, nullptr);
 
-    auto route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_b = std::make_shared<cw::MaterialPageRoute<>>([](cw::BuildContext&) -> cw::WidgetRef {
         return makeTaggedHero("shared", 30.0f);
     });
-    EXPECT_NO_THROW(state->push(route_b));
-    EXPECT_NO_THROW(cw::PostFrameCallbacks::runPending());
+    state->push(route_b);
+    cw::PostFrameCallbacks::runPending();
 
+    ASSERT_EQ(controller->manifests().size(), 1u);
+    EXPECT_EQ(controller->manifests()[0].tag, "shared");
+
+    root->unmount();
+}
+
+TEST(HeroController, DidChangeTopStaysEmptyWhenARouteIsNotBuilt)
+{
+    // A route the navigator doesn't hold has no element: HeroController must
+    // find nothing to fly rather than crash or misreport.
+    auto controller = std::make_shared<cw::HeroController>();
+    cw::NavigatorState* state = nullptr;
+
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
+        auto capture  = std::make_shared<HeroFlightCaptureState>();
+        capture->out   = &state;
+        capture->child = makeTaggedHero("shared", 10.0f);
+        return capture;
+    });
+
+    auto nav = std::make_shared<cw::Navigator>();
+    nav->initial_route = route_a;
+    nav->observers      = {controller};
+
+    auto root = mountHeroTestTree(nav);
+    ASSERT_NE(state, nullptr);
+
+    auto elsewhere = std::make_shared<cw::MaterialPageRoute<>>([](cw::BuildContext&) -> cw::WidgetRef {
+        return makeTaggedHero("shared", 30.0f);
+    });
+    elsewhere->install();
+    elsewhere->didPush();
+    EXPECT_NO_THROW(controller->didChangeTop(elsewhere.get(), route_a.get()));
+    EXPECT_NO_THROW(cw::PostFrameCallbacks::runPending());
     EXPECT_TRUE(controller->manifests().empty());
 
     root->unmount();
@@ -565,7 +592,7 @@ TEST_F(HeroFlightFixture, PushStartsAFlightThatEndsHidingSourceAndRevealingDesti
     auto controller = std::make_shared<cw::HeroController>();
     cw::NavigatorState* state = nullptr;
 
-    auto route_a = std::make_shared<cw::PageRoute>([&](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
         auto capture  = std::make_shared<HeroFlightCaptureState>();
         capture->out   = &state;
         capture->child = makeTaggedHero("shared", 10.0f);
@@ -647,7 +674,7 @@ TEST_F(HeroFlightFixture, PopStartsAReversedFlight)
     auto controller = std::make_shared<cw::HeroController>();
     cw::NavigatorState* state = nullptr;
 
-    auto route_a = std::make_shared<cw::PageRoute>([&](cw::BuildContext&) -> cw::WidgetRef {
+    auto route_a = std::make_shared<cw::MaterialPageRoute<>>([&](cw::BuildContext&) -> cw::WidgetRef {
         auto capture  = std::make_shared<HeroFlightCaptureState>();
         capture->out   = &state;
         capture->child = makeTaggedHero("shared", 10.0f);

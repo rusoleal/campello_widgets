@@ -8,7 +8,8 @@ namespace systems::leal::campello_widgets
 {
 
     /**
-     * @brief A widget that blocks interaction with widgets behind it.
+     * @brief Flutter's `ModalBarrier`: fills the space it's given and takes
+     * every pointer on it, so nothing behind it can be touched.
      *
      * ModalBarrier is a full-screen barrier that:
      * - Prevents pointer events from reaching widgets below
@@ -34,7 +35,10 @@ namespace systems::leal::campello_widgets
         /** @brief Whether tapping the barrier dismisses the modal. */
         bool dismissible = true;
 
-        /** @brief Callback when barrier is tapped (if dismissible). */
+        /**
+         * @brief Called when a dismissible barrier is tapped; with none, as
+         * Flutter's, the barrier pops its route (Navigator::maybePop).
+         */
         std::function<void()> on_dismiss;
 
         ModalBarrier() = default;

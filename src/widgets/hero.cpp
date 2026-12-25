@@ -25,10 +25,15 @@ namespace systems::leal::campello_widgets
         return result;
     }
 
-    void HeroController::didChangeTop(
-        Route* top_route, std::shared_ptr<AnimationController> animation, Route* previous_top_route)
+    void HeroController::didChangeTop(RouteBase* top_route, RouteBase* previous_top_route)
     {
-        if (!navigator() || !top_route || !previous_top_route || !animation) return;
+        if (!navigator() || !top_route || !previous_top_route) return;
+        // The route that is moving drives the flight: the old top when it
+        // is being popped (reversing), else the new top coming in.
+        auto leaving   = previous_top_route->animation();
+        auto animation = (leaving && leaving->status() == AnimationStatus::reverse)
+                             ? leaving : top_route->animation();
+        if (!animation) return;
 
         PostFrameCallbacks::schedule([this, top_route, previous_top_route, animation]() {
             buildManifestsAndFly(top_route, previous_top_route, animation);
@@ -36,7 +41,7 @@ namespace systems::leal::campello_widgets
     }
 
     void HeroController::buildManifestsAndFly(
-        Route* top_route, Route* previous_top_route, std::shared_ptr<AnimationController> animation)
+        RouteBase* top_route, RouteBase* previous_top_route, std::shared_ptr<AnimationController> animation)
     {
         manifests_.clear();
         if (!navigator()) return;

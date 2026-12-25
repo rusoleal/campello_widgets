@@ -3,11 +3,14 @@
 #include <campello_widgets/widgets/stateful_widget.hpp>
 #include <campello_widgets/widgets/inherited_widget.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
-#include <campello_widgets/ui/tween.hpp>
-#include <campello_widgets/ui/offset.hpp>
+#include <campello_widgets/ui/future.hpp>
 
+#include <any>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
+#include <type_traits>
 #include <vector>
 #include <campello_widgets/diagnostics/debug_assert.hpp>
 
@@ -18,58 +21,160 @@ class BuildContext;
 class NavigatorState;
 
 // ==========================================================================
-// Route  — abstract base for a single screen / dialog
+// RouteSettings
 // ==========================================================================
 
-/**
- * @brief Abstract base class for an entry in the Navigator's route stack.
- *
- * Subclass and override `build()` to define the screen's widget tree.
- * The simplest concrete subclass is `PageRoute`.
- */
-class Route
+/** @brief Flutter's `RouteSettings`: a route's name and arguments. */
+struct RouteSettings
 {
-public:
-    virtual ~Route() = default;
-
-    /** @brief Returns the widget tree for this screen. */
-    virtual WidgetRef build(BuildContext& ctx) = 0;
-
-    /**
-     * @brief If true, routes below this one in the stack are not built.
-     *
-     * Opaque routes cover the entire viewport, so there is no need to build
-     * routes underneath them. Transparent routes (dialogs, bottom sheets)
-     * should return false.
-     */
-    virtual bool opaque() const { return true; }
+    std::string name;
+    std::any    arguments;
 };
 
 // ==========================================================================
-// PageRoute  — full-screen route with a slide-from-right transition
+// RouteBase  — Flutter's Route<dynamic>
 // ==========================================================================
 
 /**
- * @brief A full-screen route built from a builder function.
+ * @brief Any route, whatever its result type: what Flutter writes
+ * `Route<dynamic>`, as the Navigator, NavigatorObserver and Hero see routes.
  *
- * Slides in from the right edge when pushed and slides back out when popped.
- *
- * @code
- * Navigator::of(ctx)->push(std::make_shared<PageRoute>([](BuildContext& ctx) {
- *     return std::make_shared<MyScreen>();
- * }));
- * @endcode
+ * Make routes from Route<T> or, usually, one of its subclasses
+ * (PageRouteBuilder, MaterialPageRoute, PopupRoute, ModalRoute). The
+ * lifecycle hooks are Flutter's, called by the NavigatorState that holds the
+ * route; override them to take part, calling the base version.
  */
-class PageRoute : public Route
+class RouteBase
 {
 public:
-    explicit PageRoute(std::function<WidgetRef(BuildContext&)> builder)
-        : builder_(std::move(builder)) {}
+    explicit RouteBase(RouteSettings settings = {}) : settings_(std::move(settings)) {}
+    virtual ~RouteBase() = default;
 
-    WidgetRef build(BuildContext& ctx) override { return builder_(ctx); }
+    RouteBase(const RouteBase&)            = delete;
+    RouteBase& operator=(const RouteBase&) = delete;
+
+    const RouteSettings& settings() const noexcept { return settings_; }
+
+    /** @brief The navigator the route is in, or nullptr before it is pushed. */
+    NavigatorState* navigator() const noexcept { return navigator_; }
+
+    /** @brief Whether this is the navigator's top route (one being popped is not). */
+    bool isCurrent() const;
+    /** @brief Whether this is the navigator's bottom route. */
+    bool isFirst() const;
+    /** @brief Whether the route is in a navigator and not on its way out. */
+    bool isActive() const;
+
+    /**
+     * @brief Whether the route hides everything below it once it is fully
+     * shown (Flutter's `opaque`): routes below are then not painted (kept
+     * built offstage if they maintainState()).
+     */
+    virtual bool opaque() const { return true; }
+
+    /**
+     * @brief Whether the route stays built while a route above covers it
+     * (Flutter's `ModalRoute.maintainState`), keeping its state.
+     */
+    virtual bool maintainState() const { return true; }
+
+    /**
+     * @brief The animation that shows and hides the route (Flutter's
+     * `TransitionRoute.animation`); nullptr for a route without one.
+     */
+    virtual std::shared_ptr<AnimationController> animation() const { return nullptr; }
+
+    /**
+     * @brief The widget the navigator shows for this route: Flutter's
+     * `OverlayRoute.createOverlayEntries`, for this Navigator's stack of
+     * layers. Built under the Navigator, so Navigator::of() finds it.
+     */
+    virtual WidgetRef buildLayer() = 0;
+
+    // ------------------------------------------------------------------
+    // Lifecycle (Flutter's), called by the NavigatorState
+    // ------------------------------------------------------------------
+
+    /** @brief The route is added to a navigator (before didPush or didAdd). */
+    virtual void install() {}
+    /** @brief The route was pushed: animate in. */
+    virtual void didPush() {}
+    /** @brief The route was added without a transition (the initial route). */
+    virtual void didAdd() {}
+    /**
+     * @brief A pop was asked for, with `result` (empty for none). Returns
+     * whether the route pops; the default completes it with `result`.
+     */
+    virtual bool didPop(const std::any& result) { didComplete(result); return true; }
+    /** @brief The route's result is `result` (empty for none): Route<T> completes popped(). */
+    virtual void didComplete(const std::any& result) { (void)result; }
+    /** @brief The route right above this one was popped. */
+    virtual void didPopNext(RouteBase* next_route) { (void)next_route; }
+    /** @brief The route right above this one is now `next_route` (nullptr for none). */
+    virtual void didChangeNext(RouteBase* next_route) { (void)next_route; }
+    /** @brief The route right below this one is now `previous_route` (nullptr for none). */
+    virtual void didChangePrevious(RouteBase* previous_route) { (void)previous_route; }
+    /** @brief The route left the navigator for good. */
+    virtual void dispose() {}
+
+    /**
+     * @brief Whether a route on its way out has finished leaving (its
+     * animation is over), so the navigator can remove it.
+     */
+    virtual bool isExitFinished() const { return true; }
+
+    /** @brief Flutter's `changedInternalState`: rebuild the route's layer. */
+    void changedInternalState();
 
 private:
-    std::function<WidgetRef(BuildContext&)> builder_;
+    friend class NavigatorState;
+    RouteSettings   settings_;
+    NavigatorState* navigator_ = nullptr;
+};
+
+// ==========================================================================
+// Route<T>
+// ==========================================================================
+
+/**
+ * @brief Flutter's `Route<T>`: a route whose result, when it is popped, is a
+ * T. `T = void` for a route without one.
+ *
+ * NavigatorState::push() returns popped(): a Future of `std::optional<T>`
+ * (Dart's `T?`: empty when popped without a result), or Future<void>.
+ */
+template<typename T = void>
+class Route : public RouteBase
+{
+public:
+    using value_type = T;
+    /// What popped() gives: std::optional<T>, or void for Route<void>.
+    using Result = std::conditional_t<std::is_void_v<T>, void, std::optional<T>>;
+
+    using RouteBase::RouteBase;
+
+    /** @brief Completes when the route is popped, with its result. */
+    Future<Result> popped() const { return popped_.future(); }
+
+    void didComplete(const std::any& result) override
+    {
+        if (popped_.isCompleted()) return;
+        if constexpr (std::is_void_v<T>)
+        {
+            (void)result;
+            popped_.complete();
+        }
+        else
+        {
+            if (!result.has_value()) { popped_.complete(std::nullopt); return; }
+            if (const T* v = std::any_cast<T>(&result)) { popped_.complete(*v); return; }
+            CW_ASSERT_MSG(false, "Route<T> popped with a result that is not a T");
+            popped_.complete(std::nullopt);
+        }
+    }
+
+private:
+    Completer<Result> popped_;
 };
 
 // ==========================================================================
@@ -77,46 +182,29 @@ private:
 // ==========================================================================
 
 /**
- * @brief Listener interface for Navigator push/pop/replace events.
- *
- * Every method is a no-op default (mirrors Flutter's own NavigatorObserver
- * shape) -- register on Navigator::observers to be notified. With zero
- * observers registered, NavigatorState's notification loops are no-ops by
- * construction; every currently-working Navigator is unaffected.
- *
- * Unlike Flutter's real Route/ModalRoute, this codebase's Route does not
- * own its own transition AnimationController -- that lives on
- * NavigatorState's private RouteEntry instead. So, where Flutter's
- * NavigatorObserver callbacks reach a route's animation through the route
- * object itself, these pass the relevant AnimationController explicitly
- * alongside the route pointer(s).
+ * @brief Flutter's `NavigatorObserver`: register on Navigator::observers to
+ * hear routes come and go. Every method is a no-op by default. A route's
+ * animation, as in Flutter, is the route's own (RouteBase::animation()).
  */
 class NavigatorObserver
 {
 public:
     virtual ~NavigatorObserver() = default;
 
-    /** @brief Fires after `route` has been pushed onto the stack. */
-    virtual void didPush(Route* route, std::shared_ptr<AnimationController> animation, Route* previous_route) {}
+    /** @brief `route` was pushed on `previous_route`. */
+    virtual void didPush(RouteBase* route, RouteBase* previous_route) { (void)route; (void)previous_route; }
 
     /**
-     * @brief Fires immediately when a pop is requested -- before the exit
-     * animation completes, matching Flutter's real timing (a Hero flight
-     * needs to start in parallel with the exit transition, not after it).
+     * @brief `route` was popped, uncovering `previous_route`: at once, as its
+     * exit transition starts (a Hero flight runs alongside it).
      */
-    virtual void didPop(Route* route, Route* previous_route) {}
+    virtual void didPop(RouteBase* route, RouteBase* previous_route) { (void)route; (void)previous_route; }
 
-    /** @brief Fires after `old_route` has been replaced by `new_route`. */
-    virtual void didReplace(Route* new_route, std::shared_ptr<AnimationController> new_animation, Route* old_route) {}
+    /** @brief `old_route` was replaced by `new_route`. */
+    virtual void didReplace(RouteBase* new_route, RouteBase* old_route) { (void)new_route; (void)old_route; }
 
-    /**
-     * @brief Fires whenever the top route changes -- the one hook a future
-     * HeroController actually needs (matches Flutter's real
-     * NavigatorObserver.didChangeTop()). `animation` is whichever route's
-     * own AnimationController is actively driving this transition (the
-     * pushed route's, on push; the popped route's, on pop).
-     */
-    virtual void didChangeTop(Route* top_route, std::shared_ptr<AnimationController> animation, Route* previous_top_route) {}
+    /** @brief The top route changed to `top_route` from `previous_top_route`. */
+    virtual void didChangeTop(RouteBase* top_route, RouteBase* previous_top_route) { (void)top_route; (void)previous_top_route; }
 
     /** @brief The NavigatorState this observer is currently registered with, or nullptr. */
     NavigatorState* navigator() const noexcept { return navigator_; }
@@ -130,12 +218,7 @@ private:
 // NavigatorScope  — InheritedWidget that exposes NavigatorState*
 // ==========================================================================
 
-/**
- * @brief InheritedWidget placed at the root of the Navigator's subtree.
- *
- * Allows any descendant to reach the nearest NavigatorState via
- * `Navigator::of(context)`.
- */
+/** @brief Lets descendants find their NavigatorState (`Navigator::of`). */
 class NavigatorScope : public InheritedWidget
 {
 public:
@@ -152,54 +235,64 @@ public:
 // ==========================================================================
 
 /**
- * @brief A widget that manages a stack of routes (screens).
- *
- * Place a Navigator near the root of your widget tree (typically inside
- * your top-level StatefulWidget) and supply an `initial_route`. Push new
- * routes with `Navigator::of(ctx)->push(...)` from any descendant context.
+ * @brief Flutter's `Navigator`: a stack of routes.
  *
  * @code
  * auto nav = std::make_shared<Navigator>();
- * nav->initial_route = std::make_shared<PageRoute>([](BuildContext& ctx) {
+ * nav->initial_route = std::make_shared<MaterialPageRoute<>>([](BuildContext&) {
  *     return std::make_shared<HomeScreen>();
  * });
+ * // ... later, from below it:
+ * Navigator::push(ctx, std::make_shared<MaterialPageRoute<int>>(builder))
+ *     .then([](std::optional<int> picked) { ... });
+ * Navigator::pop(ctx, 42);
  * @endcode
  */
 class Navigator : public StatefulWidget
 {
 public:
-    /** @brief The first route shown when the Navigator is inserted into the tree. */
-    std::shared_ptr<Route> initial_route;
+    /** @brief The first route, shown without a transition. */
+    std::shared_ptr<RouteBase> initial_route;
 
     /** @brief Notified of push/pop/replace events -- see NavigatorObserver. */
     std::vector<std::shared_ptr<NavigatorObserver>> observers;
 
     std::unique_ptr<StateBase> createState() const override;
 
-    /**
-     * @brief Returns the nearest NavigatorState ancestor.
-     *
-     * The calling element registers as a dependent of the NavigatorScope;
-     * it will be rebuilt whenever the Navigator rebuilds (e.g. after a push/pop).
-     *
-     * Returns nullptr if no Navigator is present in the tree.
-     */
+    /** @brief The nearest NavigatorState above `ctx`, or nullptr. */
     static NavigatorState* of(BuildContext& ctx);
+
+    /** @brief Flutter's `Navigator.push(context, route)`. */
+    template<typename R>
+    static auto push(BuildContext& ctx, std::shared_ptr<R> route);
+
+    /** @brief Flutter's `Navigator.pop(context)`: pops without a result. */
+    static void pop(BuildContext& ctx);
+
+    /** @brief Flutter's `Navigator.pop(context, result)`. */
+    template<typename V>
+    static void pop(BuildContext& ctx, V result);
+
+    /** @brief Flutter's `Navigator.maybePop(context)`. */
+    static Future<bool> maybePop(BuildContext& ctx);
+
+    /** @brief Flutter's `Navigator.canPop(context)`; false with no navigator. */
+    static bool canPop(BuildContext& ctx);
+
+    /** @brief Flutter's `Navigator.popUntil(context, predicate)`. */
+    static void popUntil(BuildContext& ctx, std::function<bool(RouteBase&)> predicate);
 };
 
 // ==========================================================================
 // NavigatorState
 // ==========================================================================
 
-/**
- * @brief Mutable state for Navigator.
- *
- * Obtain via `Navigator::of(context)`. All methods trigger a rebuild of the
- * Navigator's subtree, which initiates slide-in / slide-out transitions.
- */
+/** @brief The Navigator's state: Flutter's `NavigatorState`. */
 class NavigatorState : public State<Navigator>
 {
 public:
+    ~NavigatorState() override { *alive_ = false; }
+
     void initState() override;
     void dispose()   override;
 
@@ -208,54 +301,136 @@ public:
     // ------------------------------------------------------------------
 
     /**
-     * @brief Push `route` onto the stack.
-     *
-     * The new route slides in from the right (300 ms, ease-in-out).
+     * @brief Pushes `route` (any Route<T>) and returns its popped() future:
+     * std::optional<T> (empty if popped without a result), or void.
      */
-    void push(std::shared_ptr<Route> route);
+    template<typename R>
+    auto push(std::shared_ptr<R> route)
+    {
+        static_assert(std::is_base_of_v<RouteBase, R>, "push() takes a route");
+        CW_ASSERT_MSG(route, "push() with no route");
+        auto result = route->popped();
+        pushRoute(route);
+        return result;
+    }
+
+    /** @brief Pops the top route without a result. A no-op on the last route. */
+    void pop() { popRoute(std::any{}); }
 
     /**
-     * @brief Pop the top route from the stack.
-     *
-     * The current top route slides out to the right. No-op if only one
-     * route remains (popping the last route would leave the stack empty).
+     * @brief Pops the top route with `result`, which must be the route's T
+     * (a `std::string` route takes `std::string("x")`, not `"x"`).
      */
-    void pop();
+    template<typename V>
+    void pop(V result) { popRoute(std::any(std::move(result))); }
 
     /**
-     * @brief Replace the top route with `route` (no pop animation).
-     *
-     * Equivalent to an immediate pop followed by a push.
+     * @brief Flutter's `maybePop`: pops if there is a route to pop to, and
+     * says (in a future) whether it did.
      */
-    void pushReplacement(std::shared_ptr<Route> route);
+    Future<bool> maybePop();
 
-    /** @brief True if more than one route is in the stack. */
-    bool canPop() const { return stack_.size() > 1; }
+    /** @brief Pops until `predicate` holds for the top route. */
+    void popUntil(std::function<bool(RouteBase&)> predicate);
 
     /**
-     * @brief Returns the top-level built Element for `route`, or nullptr if
-     * `route` is not currently built (not on the stack, or below an opaque
-     * route). Walks from this state's own StatefulElement through
-     * NavigatorScope down to the Stack, then matches build()'s per-layer
-     * ObjectKey(route) against each direct child.
+     * @brief Pushes `route` in place of the top route, which completes
+     * with no result and leaves once `route` has come in.
      */
-    Element* elementForRoute(Route* route) const;
+    template<typename R>
+    auto pushReplacement(std::shared_ptr<R> route)
+    {
+        static_assert(std::is_base_of_v<RouteBase, R>, "pushReplacement() takes a route");
+        auto result = route->popped();
+        replaceTop(route, std::any{});
+        return result;
+    }
+
+    /** @brief pushReplacement() that completes the old route with `old_result`. */
+    template<typename R, typename V>
+    auto pushReplacement(std::shared_ptr<R> route, V old_result)
+    {
+        static_assert(std::is_base_of_v<RouteBase, R>, "pushReplacement() takes a route");
+        auto result = route->popped();
+        replaceTop(route, std::any(std::move(old_result)));
+        return result;
+    }
+
+    /** @brief Whether there is a route to pop to (more than one active route). */
+    bool canPop() const;
+
+    /** @brief The top route (not one being popped), or nullptr. */
+    RouteBase* currentRoute() const;
+
+    /** @brief Whether `route` is the top route. */
+    bool isCurrent(const RouteBase* route) const { return route && currentRoute() == route; }
+    /** @brief Whether `route` is the bottom active route. */
+    bool isFirst(const RouteBase* route) const;
+    /** @brief Whether `route` is in this navigator and not on its way out. */
+    bool isActive(const RouteBase* route) const;
+
+    /**
+     * @brief The top-level built Element of `route`'s layer, or nullptr if
+     * the route isn't built (not in the stack, or covered and not
+     * maintaining its state).
+     */
+    Element* elementForRoute(RouteBase* route) const;
 
     WidgetRef build(BuildContext& ctx) override;
 
+    /** @brief Rebuilds the navigator's layers (RouteBase::changedInternalState). */
+    void routesChanged() { setState([]{}); }
+
 private:
+    enum class Lifecycle { present, popping, replaced };
+
     struct RouteEntry
     {
-        std::shared_ptr<Route>               route;
-        std::shared_ptr<AnimationController> animation; ///< null for the initial route
-        uint64_t                             listener_id = 0;
-        bool                                 popping     = false;
+        std::shared_ptr<RouteBase> route;
+        Lifecycle                  lifecycle = Lifecycle::present;
+        uint64_t                   status_listener = 0;
+        RouteBase*                 replaced_by = nullptr; ///< leaves once this one is in
     };
 
     std::vector<RouteEntry> stack_;
+    /// Cleared on dispose, so a pending cleanup knows the navigator is gone.
+    std::shared_ptr<bool>   alive_ = std::make_shared<bool>(true);
+    bool                    cleanup_scheduled_ = false;
 
-    /// Create a 300 ms animation controller wired to setState (for pushed routes).
-    RouteEntry makeEntry(std::shared_ptr<Route> route, bool snap_to_end = false);
+    /// After a route's animation changes status: drop the routes that have
+    /// left and rebuild, as a microtask -- never inside the controller's own
+    /// status callback, which removing its route would destroy.
+    void scheduleCleanup();
+    void pushRoute(std::shared_ptr<RouteBase> route);
+    void popRoute(const std::any& result);
+    void replaceTop(std::shared_ptr<RouteBase> route, const std::any& old_result);
+    void listenTo(RouteEntry& entry);
+    void forget(RouteEntry& entry);
+    /// Removes the routes that have finished leaving; true if any went.
+    bool removeFinished();
+    /// Tells each active route which active routes are next to it.
+    void updateNeighbours();
+    int  currentIndex() const;
 };
+
+// --------------------------------------------------------------------------
+// Navigator static helpers
+// --------------------------------------------------------------------------
+
+template<typename R>
+auto Navigator::push(BuildContext& ctx, std::shared_ptr<R> route)
+{
+    NavigatorState* nav = of(ctx);
+    CW_ASSERT_MSG(nav, "Navigator::push with no Navigator above this context");
+    return nav->push(std::move(route));
+}
+
+template<typename V>
+void Navigator::pop(BuildContext& ctx, V result)
+{
+    NavigatorState* nav = of(ctx);
+    CW_ASSERT_MSG(nav, "Navigator::pop with no Navigator above this context");
+    if (nav) nav->pop(std::move(result));
+}
 
 } // namespace systems::leal::campello_widgets
