@@ -10,6 +10,7 @@
 #include <campello_widgets/ui/platform_windowing.hpp>
 #include <campello_widgets/ui/pointer_dispatcher.hpp>
 #include <campello_widgets/ui/post_frame_callbacks.hpp>
+#include <campello_widgets/ui/microtask.hpp>
 #include <campello_widgets/ui/render_box.hpp>
 #include <campello_widgets/ui/render_object.hpp>
 #include <campello_widgets/ui/renderer.hpp>
@@ -145,6 +146,7 @@ namespace systems::leal::campello_widgets::testing
         view_->pointerDispatcher().tick(now);
         ticker_->tick(now);
         runTasks();
+        Microtasks::drain();
         Element::buildScope();
         syncRoot();
         layoutAndPaint();
@@ -169,7 +171,8 @@ namespace systems::leal::campello_widgets::testing
     {
         // Not frame requests: a focused text field asks for frames forever
         // (its cursor blinks), which would never settle.
-        return ticker_->hasListeners() || !windowing_->tasks.empty() || Element::hasDirtyElements() ||
+        return ticker_->hasListeners() || !windowing_->tasks.empty() || Microtasks::hasPending() ||
+               Element::hasDirtyElements() ||
                (root_box_ && root_box_->needsLayout());
     }
 

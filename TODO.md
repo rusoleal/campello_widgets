@@ -342,6 +342,7 @@ Widgets identified as missing after comparing against Flutter's widget catalog.
 - [x] `ValueListenableBuilder` — rebuilds when a `ValueNotifier<T>` changes
 - [x] `FutureBuilder` — builds UI based on the result of a `std::shared_future<T>`
 - [x] `StreamBuilder` — builds UI based on a `Stream<T>` / `StreamController<T>`
+- [x] `Future<T>` / `Completer<T>` / `scheduleMicrotask` — Dart's: results that come later, callbacks as microtasks (drained after each pointer and key event and at each frame)
 
 ### Input / Forms
 - [x] `TextField` + `TextEditingController` — text input widget
@@ -368,6 +369,17 @@ Widgets identified as missing after comparing against Flutter's widget catalog.
 - [x] `Route` / `PageRoute` — represents a single screen/dialog route
 - [x] `Hero` — shared-element transitions between routes (`NavigatorObserver`, `HeroController`,
       `PostFrameCallbacks`, `RenderHero`)
+- [ ] Flutter parity for routes and menus, in this order (each its own PR):
+  - [ ] `Navigator`: routes typed by their result, `pop(result)`, the route's `popped` future and
+        `push` returning a `Future`; Flutter's `TransitionRoute` / `ModalRoute` / `PopupRoute`, each
+        owning its animation and transitions; a barrier (`barrierDismissible`, `barrierColor`,
+        `barrierLabel`). `PageRoute` keeps working.
+  - [ ] Menus: `RelativeRect`; `PopupMenuEntry`, `PopupMenuItem<T>`, `CheckedPopupMenuItem`,
+        `PopupMenuDivider`; `showMenu` on a popup route with Flutter's layout (top at
+        `position.top`, left or right edge by the side with more room, 8 px inside the screen;
+        112–280 px wide in 56 px steps); `PopupMenuButton` rebuilt on it (`itemBuilder`,
+        `initialValue`, `onCanceled`, `PopupMenuPosition.over` by default). Breaks its API.
+  - [ ] `showDialog` on a `DialogRoute`, returning a `Future`. Breaks its API.
 
 ### Decoration / Painting
 - [x] `DecoratedBox` + `BoxDecoration` — borders, shadows, border-radius (`BoxShadow`, `BoxBorder`, `DecorationPosition`)
