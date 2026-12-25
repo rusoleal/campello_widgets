@@ -122,6 +122,10 @@ namespace systems::leal::campello_widgets
      * callback for is reported on stderr once the last handle to it goes
      * away, as Dart reports an uncaught async error.
      *
+     * On a web build that can't catch exceptions (Emscripten's default:
+     * no -fwasm-exceptions or -sDISABLE_EXCEPTION_CATCHING=0), any throw
+     * aborts, so futures there only ever complete with values.
+     *
      * UI thread only.
      */
     template<typename T>

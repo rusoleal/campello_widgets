@@ -16,6 +16,15 @@ using cw::Completer;
 using cw::Future;
 using cw::Microtasks;
 
+// Emscripten's default build can't catch exceptions: a throw aborts. The
+// error paths need one, so their tests only run where exceptions are caught.
+#if defined(__EMSCRIPTEN__) && !defined(__USING_EMSCRIPTEN_EXCEPTIONS__) && \
+    !defined(__USING_WASM_EXCEPTIONS__) && !defined(__WASM_EXCEPTIONS__)
+#define NEEDS_EXCEPTIONS() GTEST_SKIP() << "this build can't catch exceptions"
+#else
+#define NEEDS_EXCEPTIONS() (void)0
+#endif
+
 namespace
 {
     std::exception_ptr failure(const char* what)
@@ -105,6 +114,7 @@ TEST_F(FutureTest, ThenChainsValuesAndWaitsForAReturnedFuture)
 
 TEST_F(FutureTest, AnErrorSkipsThenAndReachesCatchError)
 {
+    NEEDS_EXCEPTIONS();
     Completer<int> c;
     bool        then_ran = false;
     std::string caught;
@@ -122,6 +132,7 @@ TEST_F(FutureTest, AnErrorSkipsThenAndReachesCatchError)
 
 TEST_F(FutureTest, AnExceptionACallbackThrowsBecomesTheNextFuturesError)
 {
+    NEEDS_EXCEPTIONS();
     std::string caught;
     Future<int>::value(1)
         .then([](int) -> int { throw std::runtime_error("thrown in then"); })
@@ -133,6 +144,7 @@ TEST_F(FutureTest, AnExceptionACallbackThrowsBecomesTheNextFuturesError)
 
 TEST_F(FutureTest, CatchErrorPassesAValueThroughAndCanRethrow)
 {
+    NEEDS_EXCEPTIONS();
     int value = 0;
     Future<int>::value(4)
         .catchError([](std::exception_ptr) { return -1; })
@@ -150,6 +162,7 @@ TEST_F(FutureTest, CatchErrorPassesAValueThroughAndCanRethrow)
 
 TEST_F(FutureTest, ThenWithOnErrorTakesEitherOutcome)
 {
+    NEEDS_EXCEPTIONS();
     std::string seen;
     auto describe = [&](Future<int> f) {
         f.then([](int v) { return "value " + std::to_string(v); },
@@ -165,6 +178,7 @@ TEST_F(FutureTest, ThenWithOnErrorTakesEitherOutcome)
 
 TEST_F(FutureTest, WhenCompleteRunsOnEitherOutcomeAndKeepsIt)
 {
+    NEEDS_EXCEPTIONS();
     int  runs  = 0;
     int  value = 0;
     bool error = false;
@@ -215,6 +229,7 @@ TEST_F(FutureTest, FutureVoidCompletesWithNothing)
 
 TEST_F(FutureTest, CompletingTwiceThrowsAsDartsStateError)
 {
+    NEEDS_EXCEPTIONS();
     Completer<int> c;
     EXPECT_FALSE(c.isCompleted());
     c.complete(1);
@@ -252,6 +267,7 @@ TEST_F(FutureTest, MicrotasksAMicrotaskSchedulesRunInTheSameDrain)
 
 TEST_F(FutureTest, AMicrotaskThatThrowsDoesNotStopTheOthers)
 {
+    NEEDS_EXCEPTIONS();
     bool ran = false;
     ::testing::internal::CaptureStderr();
     cw::scheduleMicrotask([] { throw std::runtime_error("boom"); });
@@ -274,6 +290,7 @@ TEST_F(FutureTest, FutureMicrotaskCompletesWithWhatItsComputationReturns)
 
 TEST_F(FutureTest, AnErrorNothingListenedForIsReported)
 {
+    NEEDS_EXCEPTIONS();
     ::testing::internal::CaptureStderr();
     {
         Completer<int> c;
