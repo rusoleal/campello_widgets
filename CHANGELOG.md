@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-25
+
 ### Changed (breaking)
 - **Routes are Flutter's, typed by their result** (`navigator.hpp`, `routes.hpp`, `pages.hpp`). `RouteBase` is any route (Flutter's `Route<dynamic>`); `Route<T>` is one whose result is a T; then `TransitionRoute<T>`, `ModalRoute<T>`, `PopupRoute<T>`, `PageRoute<T>` (abstract, as Flutter's), `PageRouteBuilder<T>` and `MaterialPageRoute<T>`. `T = void` for a route without a result. To migrate:
   - `std::make_shared<PageRoute>(builder)` is `std::make_shared<MaterialPageRoute<>>(builder)`: the same slide in from the end side. (Flutter's `MaterialPageRoute` takes the platform's transition from the theme; this library has no `PageTransitionsTheme` yet.)
