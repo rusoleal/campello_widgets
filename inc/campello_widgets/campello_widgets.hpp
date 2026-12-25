@@ -4,6 +4,8 @@
 
 // Key system
 #include <campello_widgets/ui/key.hpp>
+#include <campello_widgets/ui/microtask.hpp>
+#include <campello_widgets/ui/future.hpp>
 
 // Core
 #include <campello_widgets/widgets/widget.hpp>

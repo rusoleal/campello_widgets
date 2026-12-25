@@ -1,5 +1,6 @@
 #include <campello_widgets/ui/pointer_dispatcher.hpp>
 #include <campello_widgets/ui/focus_manager.hpp>
+#include <campello_widgets/ui/microtask.hpp>
 #include <utility>
 #include <unordered_set>
 #include <campello_widgets/ui/view.hpp>
@@ -198,6 +199,9 @@ namespace systems::leal::campello_widgets
     void PointerDispatcher::handlePointerEvent(const PointerEvent& event)
     {
         ThreadChecker::instance().assertOnBoundThread("PointerDispatcher::handlePointerEvent");
+        // Microtasks (Future callbacks) run once the whole event is handled:
+        // declared before the build deferral, so it ends after it.
+        Microtasks::DrainScope drain_microtasks;
         // Rebuilds a handler asks for run after the whole event (a WidgetTester
         // would otherwise rebuild in the middle of it); declared first, so it
         // ends last.

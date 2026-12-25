@@ -10,6 +10,7 @@
 #include <campello_widgets/ui/view.hpp>
 #include <campello_widgets/ui/paint_context.hpp>
 #include <campello_widgets/ui/post_frame_callbacks.hpp>
+#include <campello_widgets/ui/microtask.hpp>
 #include <campello_widgets/widgets/element.hpp>
 #include <campello_widgets/ui/debug_flags.hpp>
 #include <campello_widgets/ui/box_constraints.hpp>
@@ -295,6 +296,10 @@ namespace systems::leal::campello_widgets
 
         if (auto* ts = TickerScheduler::active())
             ts->tick(now_ms);
+
+        // Microtasks scheduled since the last event (scheduleMicrotask()
+        // asks for this frame) run before the build.
+        Microtasks::drain();
 
         pollCaptureEnvironment();
 

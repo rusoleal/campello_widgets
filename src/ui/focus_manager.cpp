@@ -1,3 +1,4 @@
+#include <campello_widgets/ui/microtask.hpp>
 #include <algorithm>
 #include <campello_widgets/ui/view.hpp>
 #include <cmath>
@@ -208,6 +209,8 @@ namespace systems::leal::campello_widgets
     void FocusManager::handleKeyEvent(const KeyEvent& event)
     {
         ThreadChecker::instance().assertOnBoundThread("FocusManager::handleKeyEvent");
+        // Microtasks (Future callbacks) run once the whole key event is handled.
+        Microtasks::DrainScope drain_microtasks;
 
         // Keep HardwareKeyboard::current() live for every branch below
         // (including early returns) -- see its doc comment. Platform
