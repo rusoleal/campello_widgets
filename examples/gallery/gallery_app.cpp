@@ -1096,50 +1096,6 @@ static const std::vector<HeroDemoItem>& heroDemoItems()
     return items;
 }
 
-// PageRoute::build(ctx) runs with the Navigator's own context, BEFORE the
-// returned content is wrapped in NavigatorScope and mounted as a true
-// descendant -- so Navigator::of(ctx) called directly inside a route
-// builder always returns nullptr. Route content must instead be a widget
-// whose OWN build() (run once mounted under NavigatorScope) resolves it.
-class HeroRouteContent : public cw::StatelessWidget
-{
-public:
-    std::function<cw::WidgetRef(cw::BuildContext&, cw::NavigatorState*)> content_builder;
-
-    cw::WidgetRef build(cw::BuildContext& ctx) const override
-    {
-        return content_builder(ctx, cw::Navigator::of(ctx));
-    }
-};
-
-static cw::WidgetRef wrapHeroRoute(
-    std::function<cw::WidgetRef(cw::BuildContext&, cw::NavigatorState*)> content_builder)
-{
-    auto w = std::make_shared<HeroRouteContent>();
-    w->content_builder = std::move(content_builder);
-    return w;
-}
-
-// NavigatorState::build() only builds routes below the topmost *opaque*
-// entry (see its own "Find the bottom-most visible route" step) -- a plain
-// (opaque-by-default) PageRoute would mean the grid route's Hero never
-// stays built once the detail route is on top, so HeroController could
-// never find a from_element and no flight would ever run. Both routes must
-// stay built simultaneously for the duration of the transition -- mirrors
-// test_hero.cpp's own HeroTransparentTestRoute.
-class HeroPageRoute : public cw::Route
-{
-public:
-    explicit HeroPageRoute(std::function<cw::WidgetRef(cw::BuildContext&)> builder)
-        : builder_(std::move(builder)) {}
-
-    cw::WidgetRef build(cw::BuildContext& ctx) override { return builder_(ctx); }
-    bool opaque() const override { return false; }
-
-private:
-    std::function<cw::WidgetRef(cw::BuildContext&)> builder_;
-};
-
 static cw::WidgetRef buildHeroDetailRoute(cw::BuildContext& ctx, cw::NavigatorState* nav, const HeroDemoItem& item)
 {
     const auto& colors = cw::Theme::of(ctx)->tokens().colors;
@@ -1200,10 +1156,9 @@ static cw::WidgetRef buildHeroGridRoute(cw::BuildContext& ctx, cw::NavigatorStat
         auto g = std::make_shared<cw::GestureDetector>();
         g->on_tap = [nav, item] {
             if (!nav) return;
-            nav->push(std::make_shared<HeroPageRoute>([item](cw::BuildContext&) -> cw::WidgetRef {
-                return wrapHeroRoute([item](cw::BuildContext& ctx2, cw::NavigatorState* nav2) {
-                    return buildHeroDetailRoute(ctx2, nav2, item);
-                });
+            // A route builds under its navigator, so it finds it itself.
+            nav->push(std::make_shared<cw::MaterialPageRoute<>>([item](cw::BuildContext& ctx2) -> cw::WidgetRef {
+                return buildHeroDetailRoute(ctx2, cw::Navigator::of(ctx2), item);
             }));
         };
         g->child = tile;
@@ -1243,10 +1198,8 @@ public:
         // first instance ever got wired.
         static std::shared_ptr<cw::Navigator> nav = [] {
             auto n = std::make_shared<cw::Navigator>();
-            n->initial_route = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-                return wrapHeroRoute([](cw::BuildContext& ctx, cw::NavigatorState* navState) {
-                    return buildHeroGridRoute(ctx, navState);
-                });
+            n->initial_route = std::make_shared<cw::MaterialPageRoute<>>([](cw::BuildContext& ctx) -> cw::WidgetRef {
+                return buildHeroGridRoute(ctx, cw::Navigator::of(ctx));
             });
             n->observers = { std::make_shared<cw::HeroController>() };
             return n;

@@ -1,353 +1,566 @@
 #include <gtest/gtest.h>
+#include <campello_widgets/campello_widgets.hpp>
+#include <campello_widgets/testing/widget_tester.hpp>
 #include <campello_widgets/widgets/navigator.hpp>
-#include <campello_widgets/widgets/sized_box.hpp>
-#include <campello_widgets/widgets/stateless_widget.hpp>
-#include <campello_widgets/widgets/element.hpp>
-#include <campello_widgets/ui/animation_controller.hpp>
+#include <campello_widgets/widgets/pages.hpp>
+#include <campello_widgets/widgets/routes.hpp>
+
+#include <chrono>
+#include <optional>
+#include <string>
 
 namespace cw = systems::leal::campello_widgets;
-
-// ---------------------------------------------------------------------------
-// Hero widget, Stage 3 -- NavigatorObserver.
-//
-// No prior test file exercised Navigator's push()/pop()/pushReplacement() at
-// all, so the zero-observer cases here are real, first-time regression
-// coverage of that pre-existing behavior, not just a formality.
-// ---------------------------------------------------------------------------
+using cw::testing::WidgetTester;
+using namespace std::chrono_literals;
 
 namespace
 {
-    // A NavigatorObserver stand-in recording every call it receives, for
-    // asserting exact args/ordering/count.
+    // Records every NavigatorObserver call, in order.
     struct RecordingObserver : public cw::NavigatorObserver
     {
         struct Call
         {
-            std::string kind; // "didPush" | "didPop" | "didReplace" | "didChangeTop"
-            cw::Route* route         = nullptr;
-            cw::Route* other_route   = nullptr; // previous/old route, or new_top for didPop
-            std::shared_ptr<cw::AnimationController> animation;
+            std::string    kind; // "didPush" | "didPop" | "didReplace" | "didChangeTop"
+            cw::RouteBase* route       = nullptr;
+            cw::RouteBase* other_route = nullptr; // previous / old route
+            cw::AnimationStatus status = cw::AnimationStatus::dismissed; // of `route`'s animation
         };
         std::vector<Call> calls;
 
-        void didPush(cw::Route* route, std::shared_ptr<cw::AnimationController> animation, cw::Route* previous_route) override
+        static cw::AnimationStatus statusOf(cw::RouteBase* r)
         {
-            calls.push_back({"didPush", route, previous_route, animation});
+            auto a = r ? r->animation() : nullptr;
+            return a ? a->status() : cw::AnimationStatus::dismissed;
         }
-        void didPop(cw::Route* route, cw::Route* previous_route) override
+
+        void didPush(cw::RouteBase* route, cw::RouteBase* previous) override
         {
-            calls.push_back({"didPop", route, previous_route, nullptr});
+            calls.push_back({"didPush", route, previous, statusOf(route)});
         }
-        void didReplace(cw::Route* new_route, std::shared_ptr<cw::AnimationController> new_animation, cw::Route* old_route) override
+        void didPop(cw::RouteBase* route, cw::RouteBase* previous) override
         {
-            calls.push_back({"didReplace", new_route, old_route, new_animation});
+            calls.push_back({"didPop", route, previous, statusOf(route)});
         }
-        void didChangeTop(cw::Route* top_route, std::shared_ptr<cw::AnimationController> animation, cw::Route* previous_top_route) override
+        void didReplace(cw::RouteBase* new_route, cw::RouteBase* old_route) override
         {
-            calls.push_back({"didChangeTop", top_route, previous_top_route, animation});
+            calls.push_back({"didReplace", new_route, old_route, statusOf(new_route)});
+        }
+        void didChangeTop(cw::RouteBase* top, cw::RouteBase* previous) override
+        {
+            calls.push_back({"didChangeTop", top, previous, statusOf(top)});
         }
     };
 
-    // A widget whose OWN build() -- not the Route's -- captures
-    // Navigator::of(ctx). This matters: PageRoute::build(ctx) is called
-    // directly inside NavigatorState::build(), with `ctx` being the
-    // Navigator's own StatefulElement context -- at that point NavigatorScope
-    // (which Navigator::of() looks up) hasn't been constructed or mounted
-    // yet (it wraps the route's *returned* content, afterward), so
-    // Navigator::of() called with that ctx always returns nullptr. This
-    // widget is instead returned *as* the route's content, so its own
-    // build() only runs once it mounts as a proper descendant of
-    // NavigatorScope's own element -- confirmed by running the tests with
-    // the naive "capture from inside the PageRoute lambda" approach first,
-    // which failed every case with state == nullptr before this fix.
-    class CaptureNavigatorState : public cw::StatelessWidget
+    cw::WidgetRef box(int key, float w, float h)
     {
-    public:
-        cw::NavigatorState** out = nullptr;
-
-        cw::WidgetRef build(cw::BuildContext& ctx) const override
-        {
-            if (out) *out = cw::Navigator::of(ctx);
-            return std::make_shared<cw::SizedBox>(10.0f, 10.0f);
-        }
-    };
-
-    // Mounts `root_widget` as a real Element tree -- same idiom
-    // test_hero.cpp's mountHeroTestTree()/test_tabs_and_animated_switcher.cpp's
-    // mountAndLayout() already establish (createElement() + mount(nullptr)).
-    // Deliberately distinctly-named to avoid a Unity Build redefinition
-    // collision with those.
-    std::shared_ptr<cw::Element> mountNavigatorTestTree(cw::WidgetRef root_widget)
-    {
-        auto element = root_widget->createElement();
-        element->mount(nullptr);
-        return element;
+        auto b = std::make_shared<cw::SizedBox>(w, h);
+        b->key = std::make_shared<cw::ValueKey<int>>(key);
+        return b;
     }
 
-    // Builds a Navigator with a trivial initial route, mounts it, and
-    // captures the live NavigatorState* via Navigator::of() from inside the
-    // initial route's own build() callback -- the only way to reach a real
-    // NavigatorState* from test code, since StatefulElement doesn't expose
-    // its State object publicly.
-    struct NavigatorFixture
+    cw::WidgetRef tappable(int key, float w, float h, std::function<void()> on_tap)
     {
-        std::shared_ptr<cw::Route> route_a;
-        std::shared_ptr<cw::Route> route_b;
-        std::shared_ptr<cw::Route> route_c;
-        cw::NavigatorState* state = nullptr;
-        std::shared_ptr<cw::Navigator> nav;
-        std::shared_ptr<cw::Element> root;
+        auto g    = std::make_shared<cw::GestureDetector>();
+        g->on_tap = std::move(on_tap);
+        g->child  = box(key, w, h);
+        return g;
+    }
 
-        NavigatorFixture()
+    template<typename T = void>
+    std::shared_ptr<cw::MaterialPageRoute<T>> page(std::function<cw::WidgetRef(cw::BuildContext&)> b)
+    {
+        return std::make_shared<cw::MaterialPageRoute<T>>(std::move(b));
+    }
+
+    // A popup: shown over the route below, which stays visible.
+    class TestPopup : public cw::PopupRoute<int>
+    {
+    public:
+        std::function<cw::WidgetRef(cw::BuildContext&)> content;
+        bool                     dismissible = true;
+        std::optional<cw::Color> color       = cw::Color::fromRGBA(0.0f, 0.0f, 0.0f, 0.5f);
+
+        explicit TestPopup(std::function<cw::WidgetRef(cw::BuildContext&)> c) : content(std::move(c)) {}
+
+        std::chrono::milliseconds transitionDuration() const override { return 200ms; }
+        bool                      barrierDismissible() const override { return dismissible; }
+        std::optional<cw::Color>  barrierColor() const override { return color; }
+        std::string               barrierLabel() const override { return "Dismiss"; }
+
+        cw::WidgetRef buildPage(cw::BuildContext& ctx, std::shared_ptr<cw::AnimationController>,
+                                std::shared_ptr<cw::AnimationController>) override
         {
-            route_a = std::make_shared<cw::PageRoute>([this](cw::BuildContext&) -> cw::WidgetRef {
-                auto w = std::make_shared<CaptureNavigatorState>();
-                w->out = &state;
-                return w;
-            });
-            nav = std::make_shared<cw::Navigator>();
-            nav->initial_route = route_a;
-            root = mountNavigatorTestTree(nav);
+            return content(ctx);
         }
+    };
+
+    // A navigator whose home route (key 1, filling the window) records the
+    // NavigatorState from inside its own builder: a route builds under its
+    // navigator, as in Flutter.
+    struct Nav
+    {
+        WidgetTester                             tester{{400.0f, 300.0f}};
+        cw::NavigatorState*                      state = nullptr;
+        std::shared_ptr<cw::MaterialPageRoute<>> home;
+        std::shared_ptr<cw::Navigator>           nav = std::make_shared<cw::Navigator>();
+        int                                      home_taps = 0;
+
+        explicit Nav(std::vector<std::shared_ptr<cw::NavigatorObserver>> observers = {})
+        {
+            home = page([this](cw::BuildContext& ctx) {
+                state = cw::Navigator::of(ctx);
+                return tappable(1, 400.0f, 300.0f, [this] { ++home_taps; });
+            });
+            nav->initial_route = home;
+            nav->observers     = std::move(observers);
+            tester.pumpWidget(nav);
+        }
+
+        bool shown(int key) const
+        {
+            const auto* e = tester.findByKey(cw::ValueKey<int>(key));
+            return e && tester.rectOf(e).has_value();
+        }
+        bool built(int key) const { return tester.findByKey(cw::ValueKey<int>(key)) != nullptr; }
     };
 } // namespace
 
 // ---------------------------------------------------------------------------
-// 1. didPush / didChangeTop on push()
+// NavigatorObserver
 // ---------------------------------------------------------------------------
 
-TEST(NavigatorObserver, PushFiresDidPushAndDidChangeTopWithCorrectRoutesAndAnimation)
+TEST(NavigatorObserver, TheInitialRouteIsReportedAsPushedOnNothing)
 {
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-
     auto observer = std::make_shared<RecordingObserver>();
-    f.nav->observers = {observer};
-
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    f.state->push(f.route_b);
+    Nav  n({observer});
 
     ASSERT_EQ(observer->calls.size(), 2u);
     EXPECT_EQ(observer->calls[0].kind, "didPush");
-    EXPECT_EQ(observer->calls[0].route, f.route_b.get());
-    EXPECT_EQ(observer->calls[0].other_route, f.route_a.get());
-    ASSERT_NE(observer->calls[0].animation, nullptr);
-
+    EXPECT_EQ(observer->calls[0].route, n.home.get());
+    EXPECT_EQ(observer->calls[0].other_route, nullptr);
     EXPECT_EQ(observer->calls[1].kind, "didChangeTop");
-    EXPECT_EQ(observer->calls[1].route, f.route_b.get());
-    EXPECT_EQ(observer->calls[1].other_route, f.route_a.get());
-    EXPECT_EQ(observer->calls[1].animation, observer->calls[0].animation);
 }
 
-// ---------------------------------------------------------------------------
-// 2. didPop / didChangeTop on pop() -- fires before the exit animation
-// completes.
-// ---------------------------------------------------------------------------
-
-TEST(NavigatorObserver, PopFiresDidPopAndDidChangeTopImmediatelyBeforeAnimationDismissed)
+TEST(NavigatorObserver, PushFiresDidPushThenDidChangeTop)
 {
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    f.state->push(f.route_b); // no observer yet -- isolate the pop() assertion
-
     auto observer = std::make_shared<RecordingObserver>();
-    f.nav->observers = {observer};
+    Nav  n({observer});
+    observer->calls.clear();
 
-    f.state->pop();
+    auto b = page([](cw::BuildContext&) { return box(2, 20.0f, 20.0f); });
+    n.state->push(b);
+
+    ASSERT_EQ(observer->calls.size(), 2u);
+    EXPECT_EQ(observer->calls[0].kind, "didPush");
+    EXPECT_EQ(observer->calls[0].route, b.get());
+    EXPECT_EQ(observer->calls[0].other_route, n.home.get());
+    EXPECT_EQ(observer->calls[0].status, cw::AnimationStatus::forward) << "the route's own animation, coming in";
+    EXPECT_EQ(observer->calls[1].kind, "didChangeTop");
+    EXPECT_EQ(observer->calls[1].route, b.get());
+    EXPECT_EQ(observer->calls[1].other_route, n.home.get());
+}
+
+TEST(NavigatorObserver, PopFiresDidPopAndDidChangeTopAsTheExitTransitionStarts)
+{
+    auto observer = std::make_shared<RecordingObserver>();
+    Nav  n({observer});
+    auto b = page([](cw::BuildContext&) { return box(2, 20.0f, 20.0f); });
+    n.state->push(b);
+    n.tester.pumpAndSettle();
+    observer->calls.clear();
+
+    n.state->pop();
 
     ASSERT_EQ(observer->calls.size(), 2u);
     EXPECT_EQ(observer->calls[0].kind, "didPop");
-    EXPECT_EQ(observer->calls[0].route, f.route_b.get());       // the route being popped
-    EXPECT_EQ(observer->calls[0].other_route, f.route_a.get()); // the route that will become top
-
+    EXPECT_EQ(observer->calls[0].route, b.get());
+    EXPECT_EQ(observer->calls[0].other_route, n.home.get());
+    EXPECT_EQ(observer->calls[0].status, cw::AnimationStatus::reverse) << "notified while it reverses, not after";
     EXPECT_EQ(observer->calls[1].kind, "didChangeTop");
-    EXPECT_EQ(observer->calls[1].route, f.route_a.get());
-    EXPECT_EQ(observer->calls[1].other_route, f.route_b.get());
-    ASSERT_NE(observer->calls[1].animation, nullptr);
-
-    // The whole point of this test: notification must fire while the exit
-    // animation is still in flight (reversing from 1.0), not after it has
-    // settled. reverse() was already called synchronously inside pop(), and
-    // no ticker tick has run yet, so status() must not be dismissed here.
-    EXPECT_NE(observer->calls[1].animation->status(), cw::AnimationStatus::dismissed);
+    EXPECT_EQ(observer->calls[1].route, n.home.get());
+    EXPECT_EQ(observer->calls[1].other_route, b.get());
 }
-
-// ---------------------------------------------------------------------------
-// 3. didReplace / didChangeTop on pushReplacement()
-// ---------------------------------------------------------------------------
 
 TEST(NavigatorObserver, PushReplacementFiresDidReplaceAndDidChangeTop)
 {
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-
     auto observer = std::make_shared<RecordingObserver>();
-    f.nav->observers = {observer};
+    Nav  n({observer});
+    observer->calls.clear();
 
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    f.state->pushReplacement(f.route_b);
+    auto b = page([](cw::BuildContext&) { return box(2, 20.0f, 20.0f); });
+    n.state->pushReplacement(b);
 
     ASSERT_EQ(observer->calls.size(), 2u);
     EXPECT_EQ(observer->calls[0].kind, "didReplace");
-    EXPECT_EQ(observer->calls[0].route, f.route_b.get());
-    EXPECT_EQ(observer->calls[0].other_route, f.route_a.get());
-    ASSERT_NE(observer->calls[0].animation, nullptr);
-
+    EXPECT_EQ(observer->calls[0].route, b.get());
+    EXPECT_EQ(observer->calls[0].other_route, n.home.get());
     EXPECT_EQ(observer->calls[1].kind, "didChangeTop");
-    EXPECT_EQ(observer->calls[1].route, f.route_b.get());
-    EXPECT_EQ(observer->calls[1].other_route, f.route_a.get());
 }
 
-// ---------------------------------------------------------------------------
-// 4. Zero observers registered -- real regression coverage of
-// push()/pop()/pushReplacement()'s pre-existing behavior, since no prior
-// test exercised these methods at all.
-// ---------------------------------------------------------------------------
-
-TEST(Navigator, PushWithNoObserversStillPushesAndAnimates)
+TEST(NavigatorObserver, EveryObserverIsNotified)
 {
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-    EXPECT_FALSE(f.state->canPop());
-
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    EXPECT_NO_THROW(f.state->push(f.route_b));
-    EXPECT_TRUE(f.state->canPop());
+    auto one = std::make_shared<RecordingObserver>();
+    auto two = std::make_shared<RecordingObserver>();
+    Nav  n({one, two});
+    n.state->push(page([](cw::BuildContext&) { return box(2, 20.0f, 20.0f); }));
+    EXPECT_EQ(one->calls.size(), 4u);
+    EXPECT_EQ(two->calls.size(), 4u);
 }
-
-TEST(Navigator, PopWithNoObserversStillReversesAndCanPopUpdatesAfterPrune)
-{
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    f.state->push(f.route_b);
-    ASSERT_TRUE(f.state->canPop());
-
-    EXPECT_NO_THROW(f.state->pop());
-    // The popped entry is only pruned on the next build() once its animation
-    // reaches dismissed -- canPop() still reports true immediately after
-    // pop() returns, matching pre-Stage-3 behavior exactly (pop() itself
-    // never mutated stack_.size() synchronously, even before this stage).
-    EXPECT_TRUE(f.state->canPop());
-}
-
-TEST(Navigator, PushReplacementWithNoObserversStillReplaces)
-{
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    EXPECT_NO_THROW(f.state->pushReplacement(f.route_b));
-    // pushReplacement never grows the stack beyond 1 -- still can't pop.
-    EXPECT_FALSE(f.state->canPop());
-}
-
-// ---------------------------------------------------------------------------
-// 5. Multiple observers -- all notified, not just the first.
-// ---------------------------------------------------------------------------
-
-TEST(NavigatorObserver, MultipleObserversAllNotifiedForTheSameEvent)
-{
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
-
-    auto observer1 = std::make_shared<RecordingObserver>();
-    auto observer2 = std::make_shared<RecordingObserver>();
-    f.nav->observers = {observer1, observer2};
-
-    f.route_b = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
-    });
-    f.state->push(f.route_b);
-
-    EXPECT_EQ(observer1->calls.size(), 2u);
-    EXPECT_EQ(observer2->calls.size(), 2u);
-    EXPECT_EQ(observer1->calls[0].route, observer2->calls[0].route);
-}
-
-// ---------------------------------------------------------------------------
-// 6. NavigatorObserver::navigator() -- set on mount, cleared on dispose.
-// (Hero widget, Stage 4.)
-// ---------------------------------------------------------------------------
 
 TEST(NavigatorObserver, NavigatorAccessorSetOnMountAndClearedOnDispose)
 {
     auto observer = std::make_shared<RecordingObserver>();
     EXPECT_EQ(observer->navigator(), nullptr);
-
-    auto route_a = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(10.0f, 10.0f);
-    });
-    auto nav = std::make_shared<cw::Navigator>();
-    nav->initial_route = route_a;
-    nav->observers     = {observer};
-
-    auto root = mountNavigatorTestTree(nav);
+    Nav n({observer});
     ASSERT_NE(observer->navigator(), nullptr);
 
-    root->unmount();
+    n.tester.pumpWidget(std::make_shared<cw::SizedBox>(1.0f, 1.0f));
     EXPECT_EQ(observer->navigator(), nullptr);
 }
 
 // ---------------------------------------------------------------------------
-// 7. NavigatorState::elementForRoute() (Hero widget, Stage 4.)
-//
-// Uses a non-opaque route (mirrors a dialog/bottom-sheet) so two routes are
-// built simultaneously -- an opaque top route would cover the bottom route
-// entirely and NavigatorState::build() wouldn't build it at all, which would
-// make it impossible to observe two *distinct* live elements at once.
+// Results
 // ---------------------------------------------------------------------------
 
-namespace
+TEST(Navigator, PushReturnsTheValuePopGives)
 {
-    class TransparentTestRoute : public cw::Route
-    {
-    public:
-        explicit TransparentTestRoute(std::function<cw::WidgetRef(cw::BuildContext&)> builder)
-            : builder_(std::move(builder)) {}
+    Nav n;
+    std::optional<int> result;
+    bool               done = false;
+    n.state->push(page<int>([](cw::BuildContext&) { return box(2, 50.0f, 50.0f); }))
+        .then([&](std::optional<int> v) { result = v; done = true; });
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(n.state->canPop());
 
-        cw::WidgetRef build(cw::BuildContext& ctx) override { return builder_(ctx); }
-        bool opaque() const override { return false; }
+    n.state->pop(7);
+    EXPECT_FALSE(n.state->canPop()) << "the popped route no longer counts, as in Flutter";
+    n.tester.pump();
+    EXPECT_TRUE(done) << "popped() completes at the pop, not once the route has left";
+    EXPECT_EQ(result, std::optional<int>(7));
 
-    private:
-        std::function<cw::WidgetRef(cw::BuildContext&)> builder_;
-    };
-} // namespace
+    EXPECT_TRUE(n.built(2)) << "still leaving";
+    n.tester.pumpAndSettle();
+    EXPECT_FALSE(n.built(2));
+}
 
-TEST(NavigatorState, ElementForRouteReturnsDistinctElementsPerRouteAndNullForUnregistered)
+TEST(Navigator, PoppingWithoutAResultGivesNothing)
 {
-    NavigatorFixture f;
-    ASSERT_NE(f.state, nullptr);
+    Nav n;
+    std::optional<std::string> result = "unset";
+    n.state->push(page<std::string>([](cw::BuildContext&) { return box(2, 50.0f, 50.0f); }))
+        .then([&](std::optional<std::string> v) { result = v; });
+    n.tester.pumpAndSettle();
+    n.state->pop();
+    n.tester.pumpAndSettle();
+    EXPECT_EQ(result, std::nullopt);
+}
 
-    auto route_b = std::make_shared<TransparentTestRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(20.0f, 20.0f);
+TEST(Navigator, AVoidRouteCompletesWithNothing)
+{
+    Nav  n;
+    bool done = false;
+    n.state->push(page([](cw::BuildContext&) { return box(2, 50.0f, 50.0f); })).then([&] { done = true; });
+    n.tester.pumpAndSettle();
+    n.state->pop();
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(done);
+}
+
+TEST(Navigator, ARouteCanPopItselfWithAResultFromItsOwnContext)
+{
+    Nav n;
+    std::optional<std::string> picked;
+    n.state->push(page<std::string>([](cw::BuildContext& ctx) {
+        auto* ctx_ptr = &ctx;
+        return tappable(2, 400.0f, 300.0f, [ctx_ptr] { cw::Navigator::pop(*ctx_ptr, std::string("picked")); });
+    })).then([&](std::optional<std::string> v) { picked = v; });
+    n.tester.pumpAndSettle();
+
+    n.tester.tap({200.0f, 150.0f});
+    n.tester.pumpAndSettle();
+    EXPECT_EQ(picked, std::optional<std::string>("picked"));
+    EXPECT_EQ(n.home_taps, 0);
+}
+
+TEST(Navigator, CompletedWaitsForTheExitTransition)
+{
+    Nav  n;
+    auto b      = page<int>([](cw::BuildContext&) { return box(2, 50.0f, 50.0f); });
+    bool popped = false, completed = false;
+    n.state->push(b);
+    b->completed().then([&](std::optional<int>) { completed = true; });
+    n.tester.pumpAndSettle();
+
+    n.state->pop(1);
+    b->popped().then([&](std::optional<int>) { popped = true; });
+    n.tester.pump(16ms);
+    EXPECT_TRUE(popped);
+    EXPECT_FALSE(completed);
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(completed);
+}
+
+TEST(Navigator, PushReplacementCompletesTheOldRouteWhichLeavesOnceTheNewOneIsIn)
+{
+    Nav  n;
+    auto b = page<int>([](cw::BuildContext&) { return box(2, 400.0f, 300.0f); });
+    std::optional<int> b_result;
+    n.state->push(b).then([&](std::optional<int> v) { b_result = v; });
+    n.tester.pumpAndSettle();
+
+    n.state->pushReplacement(page([](cw::BuildContext&) { return box(3, 400.0f, 300.0f); }), 5);
+    EXPECT_FALSE(b->isActive());
+    n.tester.pump(16ms);
+    EXPECT_EQ(b_result, std::optional<int>(5));
+    EXPECT_TRUE(n.shown(2)) << "the old route stays below the new one while it comes in";
+
+    n.tester.pumpAndSettle();
+    EXPECT_FALSE(n.built(2));
+    EXPECT_TRUE(n.shown(3));
+    EXPECT_TRUE(n.state->canPop()) << "home is still below";
+}
+
+TEST(Navigator, TheLastRouteDoesNotPop)
+{
+    Nav n;
+    EXPECT_FALSE(n.state->canPop());
+    n.state->pop();
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(n.shown(1));
+    EXPECT_TRUE(n.home->isCurrent());
+
+    bool first = true, second = false;
+    n.state->maybePop().then([&](bool v) { first = v; });
+    n.state->push(page([](cw::BuildContext&) { return box(2, 50.0f, 50.0f); }));
+    n.state->maybePop().then([&](bool v) { second = v; });
+    n.tester.pumpAndSettle();
+    EXPECT_FALSE(first);
+    EXPECT_TRUE(second);
+}
+
+TEST(Navigator, PopUntilStopsAtTheRouteThePredicateAccepts)
+{
+    Nav n;
+    n.state->push(page([](cw::BuildContext&) { return box(2, 50.0f, 50.0f); }));
+    n.state->push(page([](cw::BuildContext&) { return box(3, 50.0f, 50.0f); }));
+    n.tester.pumpAndSettle();
+
+    n.state->popUntil([](cw::RouteBase& r) { return r.isFirst(); });
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(n.home->isCurrent());
+    EXPECT_FALSE(n.built(2));
+    EXPECT_FALSE(n.built(3));
+}
+
+// ---------------------------------------------------------------------------
+// Building
+// ---------------------------------------------------------------------------
+
+TEST(Navigator, ARouteIsBuiltUnderItsNavigatorAndItsRoute)
+{
+    Nav n;
+    ASSERT_NE(n.state, nullptr) << "Navigator::of works inside a route's builder";
+
+    cw::ModalRoute<int>* found     = nullptr;
+    cw::ModalRouteBase*  found_any = nullptr;
+    auto b = page<int>([&](cw::BuildContext& ctx) {
+        found     = cw::ModalRoute<int>::of(ctx);
+        found_any = cw::ModalRouteBase::of(ctx);
+        return box(2, 50.0f, 50.0f);
     });
-    f.state->push(route_b);
+    n.state->push(b);
+    n.tester.pump();
+    EXPECT_EQ(found, b.get());
+    EXPECT_EQ(found_any, static_cast<cw::ModalRouteBase*>(b.get()));
+}
 
-    cw::Element* elem_a = f.state->elementForRoute(f.route_a.get());
-    cw::Element* elem_b = f.state->elementForRoute(route_b.get());
-    ASSERT_NE(elem_a, nullptr);
-    ASSERT_NE(elem_b, nullptr);
-    EXPECT_NE(elem_a, elem_b);
+TEST(Navigator, TheRouteBelowStaysUntilAnOpaqueRouteIsInThenKeepsItsStateOffstage)
+{
+    Nav n;
+    const cw::Element* home_before = n.tester.findByKey(cw::ValueKey<int>(1));
+    n.state->push(page([](cw::BuildContext&) { return box(2, 400.0f, 300.0f); }));
+    n.tester.pump(16ms);
+    EXPECT_TRUE(n.shown(1)) << "still shown while the new route comes in";
 
-    auto route_unregistered = std::make_shared<cw::PageRoute>([](cw::BuildContext&) -> cw::WidgetRef {
-        return std::make_shared<cw::SizedBox>(5.0f, 5.0f);
+    n.tester.pumpAndSettle();
+    EXPECT_FALSE(n.shown(1)) << "covered: not painted";
+    EXPECT_EQ(n.tester.findByKey(cw::ValueKey<int>(1)), home_before) << "but kept: the same element";
+
+    n.state->pop();
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(n.shown(1));
+    EXPECT_EQ(n.tester.findByKey(cw::ValueKey<int>(1)), home_before);
+}
+
+TEST(Navigator, ARouteThatDoesNotMaintainStateIsDroppedWhenCovered)
+{
+    WidgetTester tester({400.0f, 300.0f});
+    cw::NavigatorState* state = nullptr;
+    auto home = std::make_shared<cw::PageRouteBuilder<>>([&](cw::BuildContext& ctx, auto, auto) {
+        state = cw::Navigator::of(ctx);
+        return box(1, 400.0f, 300.0f);
     });
-    EXPECT_EQ(f.state->elementForRoute(route_unregistered.get()), nullptr);
-    EXPECT_EQ(f.state->elementForRoute(nullptr), nullptr);
+    home->maintain_state = false;
+    auto nav = std::make_shared<cw::Navigator>();
+    nav->initial_route = home;
+    tester.pumpWidget(nav);
+    ASSERT_NE(state, nullptr);
+
+    state->push(page([](cw::BuildContext&) { return box(2, 400.0f, 300.0f); }));
+    tester.pumpAndSettle();
+    EXPECT_EQ(tester.findByKey(cw::ValueKey<int>(1)), nullptr);
+}
+
+TEST(Navigator, ThePageIsBuiltOnceNotOnEveryFrameOfItsTransition)
+{
+    Nav  n;
+    int  builds = 0;
+    auto b = page<int>([&](cw::BuildContext&) { ++builds; return box(2, 50.0f, 50.0f); });
+    n.state->push(b);
+    n.tester.pumpAndSettle();
+    EXPECT_EQ(builds, 1);
+
+    // ModalRoute::setState builds it again.
+    b->setState([] {});
+    n.tester.pump();
+    EXPECT_EQ(builds, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Popup routes and the barrier
+// ---------------------------------------------------------------------------
+
+TEST(PopupRoute, TheRouteBelowStaysShown)
+{
+    Nav  n;
+    auto popup = std::make_shared<TestPopup>([](cw::BuildContext&) {
+        return std::make_shared<cw::Center>(box(2, 50.0f, 50.0f));
+    });
+    n.state->push(popup);
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(n.shown(1));
+    EXPECT_TRUE(n.shown(2));
+}
+
+TEST(PopupRoute, TappingADismissibleBarrierPopsItWithNothing)
+{
+    Nav  n;
+    auto popup = std::make_shared<TestPopup>([](cw::BuildContext&) {
+        return std::make_shared<cw::Center>(box(2, 50.0f, 50.0f));
+    });
+    std::optional<int> result = 99;
+    bool               done   = false;
+    n.state->push(popup).then([&](std::optional<int> v) { result = v; done = true; });
+    n.tester.pumpAndSettle();
+
+    n.tester.tap({10.0f, 10.0f});  // outside the popup's content
+    n.tester.pumpAndSettle();
+    EXPECT_TRUE(done);
+    EXPECT_EQ(result, std::nullopt);
+    EXPECT_EQ(n.home_taps, 0) << "the barrier took the tap";
+    EXPECT_FALSE(n.built(2));
+}
+
+TEST(PopupRoute, ANonDismissibleBarrierTakesTheTapAndStays)
+{
+    Nav  n;
+    auto popup = std::make_shared<TestPopup>([](cw::BuildContext&) {
+        return std::make_shared<cw::Center>(box(2, 50.0f, 50.0f));
+    });
+    popup->dismissible = false;
+    popup->color       = std::nullopt;  // clear, and still in the way
+    n.state->push(popup);
+    n.tester.pumpAndSettle();
+
+    n.tester.tap({10.0f, 10.0f});
+    n.tester.pumpAndSettle();
+    EXPECT_EQ(n.home_taps, 0);
+    EXPECT_TRUE(popup->isCurrent());
+}
+
+TEST(PopupRoute, ARouteOnItsWayOutTakesNoTaps)
+{
+    Nav  n;
+    int  taps  = 0;
+    auto popup = std::make_shared<TestPopup>([&](cw::BuildContext&) {
+        return tappable(2, 400.0f, 300.0f, [&] { ++taps; });
+    });
+    n.state->push(popup);
+    n.tester.pumpAndSettle();
+    n.tester.tap({200.0f, 150.0f});
+    EXPECT_EQ(taps, 1);
+
+    n.state->pop();
+    n.tester.pump(16ms);
+    n.tester.tap({200.0f, 150.0f});
+    EXPECT_EQ(taps, 1);
+    EXPECT_EQ(n.home_taps, 1) << "the route below takes it";
+}
+
+// ---------------------------------------------------------------------------
+// elementForRoute (Hero)
+// ---------------------------------------------------------------------------
+
+TEST(NavigatorState, ElementForRouteFindsEachBuiltRoute)
+{
+    Nav  n;
+    auto popup = std::make_shared<TestPopup>([](cw::BuildContext&) { return box(2, 20.0f, 20.0f); });
+    n.state->push(popup);
+    n.tester.pumpAndSettle();
+
+    cw::Element* a = n.state->elementForRoute(n.home.get());
+    cw::Element* b = n.state->elementForRoute(popup.get());
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    EXPECT_NE(a, b);
+
+    auto elsewhere = page([](cw::BuildContext&) { return box(5, 5.0f, 5.0f); });
+    EXPECT_EQ(n.state->elementForRoute(elsewhere.get()), nullptr);
+    EXPECT_EQ(n.state->elementForRoute(nullptr), nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// AnimationController (what routes need of it) and Curves::ease
+// ---------------------------------------------------------------------------
+
+TEST(AnimationControllerStatus, StatusListenersHearEachChangeAfterTheValueListeners)
+{
+    WidgetTester tester({10.0f, 10.0f});
+    auto c = std::make_shared<cw::AnimationController>(100.0);
+    std::vector<std::string> heard;
+    c->addListener([&] {
+        if (c->status() == cw::AnimationStatus::completed) heard.push_back("value at completed");
+    });
+    c->addStatusListener([&](cw::AnimationStatus s) {
+        heard.push_back(s == cw::AnimationStatus::forward     ? "forward"
+                        : s == cw::AnimationStatus::completed ? "completed"
+                                                              : "other");
+    });
+    c->forward();
+    tester.pumpAndSettle();
+    EXPECT_EQ(heard, (std::vector<std::string>{"forward", "value at completed", "completed"}));
+}
+
+TEST(AnimationControllerStatus, ReverseRunsTakeTheReverseDuration)
+{
+    WidgetTester tester({10.0f, 10.0f});
+    auto c = std::make_shared<cw::AnimationController>(100.0);
+    c->setReverseDuration(400.0);
+    c->setValue(1.0);
+    EXPECT_EQ(c->status(), cw::AnimationStatus::completed);
+
+    c->reverse();
+    tester.pump();  // baseline tick
+    tester.pump(200ms);
+    EXPECT_NEAR(c->value(), 0.5, 0.01);
+    tester.pump(200ms);
+    EXPECT_EQ(c->status(), cw::AnimationStatus::dismissed);
+}
+
+TEST(Curves, EaseIsFlutters)
+{
+    EXPECT_DOUBLE_EQ(cw::Curves::ease(0.0), 0.0);
+    EXPECT_DOUBLE_EQ(cw::Curves::ease(1.0), 1.0);
+    // cubic-bezier(0.25, 0.1, 0.25, 1.0) at 0.5.
+    EXPECT_NEAR(cw::Curves::ease(0.5), 0.8024, 1e-3);
 }

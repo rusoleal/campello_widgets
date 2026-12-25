@@ -50,9 +50,10 @@ namespace systems::leal::campello_widgets
         if (from >= 0.0)
             value_ = std::clamp(from, lower_, upper_);
 
-        status_      = AnimationStatus::forward;
+        went_forward_ = true;
         last_tick_ms_ = 0; // reset so next tick establishes baseline
         startTicker();
+        setStatus(AnimationStatus::forward);
         notifyListeners();
     }
 
@@ -62,9 +63,10 @@ namespace systems::leal::campello_widgets
         if (from >= 0.0)
             value_ = std::clamp(from, lower_, upper_);
 
-        status_      = AnimationStatus::reverse;
+        went_forward_ = false;
         last_tick_ms_ = 0;
         startTicker();
+        setStatus(AnimationStatus::reverse);
         notifyListeners();
     }
 
@@ -73,8 +75,8 @@ namespace systems::leal::campello_widgets
         ThreadChecker::instance().assertOnBoundThread("AnimationController::stop");
         if (isAnimating())
         {
-            status_ = (value_ >= upper_) ? AnimationStatus::completed
-                                         : AnimationStatus::dismissed;
+            setStatus((value_ >= upper_) ? AnimationStatus::completed
+                                         : AnimationStatus::dismissed);
         }
         stopTicker();
     }
@@ -82,9 +84,55 @@ namespace systems::leal::campello_widgets
     void AnimationController::reset()
     {
         stopTicker();
-        value_  = lower_;
-        status_ = AnimationStatus::dismissed;
+        value_ = lower_;
+        setStatus(AnimationStatus::dismissed);
         notifyListeners();
+    }
+
+    void AnimationController::setValue(double v)
+    {
+        ThreadChecker::instance().assertOnBoundThread("AnimationController::setValue");
+        stopTicker();
+        value_ = std::clamp(v, lower_, upper_);
+        if (value_ <= lower_)      setStatus(AnimationStatus::dismissed);
+        else if (value_ >= upper_) setStatus(AnimationStatus::completed);
+        else setStatus(went_forward_ ? AnimationStatus::forward : AnimationStatus::reverse);
+        notifyListeners();
+    }
+
+    uint64_t AnimationController::addStatusListener(std::function<void(AnimationStatus)> fn)
+    {
+        const uint64_t id = next_listener_id_++;
+        status_listeners_.emplace_back(id, std::move(fn));
+        return id;
+    }
+
+    void AnimationController::removeStatusListener(uint64_t id)
+    {
+        status_listeners_.erase(
+            std::remove_if(status_listeners_.begin(), status_listeners_.end(),
+                           [id](const auto& p) { return p.first == id; }),
+            status_listeners_.end());
+    }
+
+    void AnimationController::setStatus(AnimationStatus status)
+    {
+        if (status_ == status) return;
+        status_ = status;
+        fireStatusListeners();
+    }
+
+    void AnimationController::fireStatusListeners()
+    {
+        const AnimationStatus status = status_;
+        // As notifyListeners(): a snapshot, re-checked against the live list.
+        auto snapshot = status_listeners_;
+        for (auto& [id, fn] : snapshot)
+        {
+            const bool still_registered = std::any_of(status_listeners_.begin(), status_listeners_.end(),
+                [id](const auto& p) { return p.first == id; });
+            if (still_registered) fn(status);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -118,10 +166,12 @@ namespace systems::leal::campello_widgets
             return; // first tick: establish baseline, don't advance yet
         }
 
+        const AnimationStatus status_before_tick = status_;
         const double dt    = static_cast<double>(now_ms - last_tick_ms_);
         last_tick_ms_       = now_ms;
         const double range  = upper_ - lower_;
-        const double step   = (duration_ms_ > 0.0) ? (dt / duration_ms_ * range) : range;
+        const double run_ms = (status_ == AnimationStatus::reverse) ? reverseDuration() : duration_ms_;
+        const double step   = (run_ms > 0.0) ? (dt / run_ms * range) : range;
 
         if (status_ == AnimationStatus::forward)
         {
@@ -144,7 +194,11 @@ namespace systems::leal::campello_widgets
             }
         }
 
+        // As Flutter's: the status is already set, value listeners run first,
+        // then status listeners.
+        const AnimationStatus before = status_before_tick;
         notifyListeners();
+        if (status_ != before) fireStatusListeners();
     }
 
     void AnimationController::startTicker()

@@ -92,8 +92,13 @@ namespace systems::leal::campello_widgets
             std::shared_ptr<ValueNotifier<Rect>> notifier;
         };
 
-        void didChangeTop(Route* top_route, std::shared_ptr<AnimationController> animation,
-                           Route* previous_top_route) override;
+        /**
+         * @brief Flies the heroes the two routes share, along the animation
+         * of whichever is moving: the new top's coming in on a push, the old
+         * top's going out on a pop (as Flutter's HeroController reads it off
+         * the route).
+         */
+        void didChangeTop(RouteBase* top_route, RouteBase* previous_top_route) override;
 
         /** @brief Manifests captured by the most recent didChangeTop() call. */
         const std::vector<FlightManifest>& manifests() const noexcept { return manifests_; }
@@ -108,7 +113,7 @@ namespace systems::leal::campello_widgets
          * scheduled from didChangeTop(), once the destination route has
          * actually been built, laid out, and painted.
          */
-        void buildManifestsAndFly(Route* top_route, Route* previous_top_route,
+        void buildManifestsAndFly(RouteBase* top_route, RouteBase* previous_top_route,
                                    std::shared_ptr<AnimationController> animation);
 
         /** @brief Captures both endpoints' rects and starts a flight for each manifest entry. */

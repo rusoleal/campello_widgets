@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 #include <optional>
 #include <campello_widgets/diagnostics/diagnostic_property.hpp>
 #include <campello_widgets/diagnostics/debug_assert.hpp>
@@ -74,11 +76,14 @@ namespace systems::leal::campello_widgets
             return s;
         }
 
-        /// Creates a box that expands to fill all available space in both dimensions.
+        /// Creates a box that expands to fill all available space in both
+        /// dimensions: Flutter's `SizedBox.expand`, infinite in both, which
+        /// the incoming constraints clamp to their maximum (with or without
+        /// a child).
         static std::shared_ptr<SizedBox> expand(WidgetRef c = nullptr) {
             auto s = std::make_shared<SizedBox>();
-            s->width = std::nullopt;
-            s->height = std::nullopt;
+            s->width  = std::numeric_limits<float>::infinity();
+            s->height = std::numeric_limits<float>::infinity();
             s->child = std::move(c);
             return s;
         }

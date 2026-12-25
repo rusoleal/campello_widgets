@@ -63,6 +63,24 @@ namespace systems::leal::campello_widgets
          */
         double normalizedValue() const noexcept;
 
+        /**
+         * @brief Flutter's `value =`: jumps to `v` (clamped), stopping any
+         * animation. The status becomes dismissed at `lower`, completed at
+         * `upper`, and otherwise keeps the direction it last went.
+         */
+        void setValue(double v);
+
+        /** @brief The duration forward runs take, in milliseconds. */
+        double duration() const noexcept { return duration_ms_; }
+        void   setDuration(double duration_ms) noexcept { duration_ms_ = duration_ms; }
+
+        /**
+         * @brief Flutter's `reverseDuration`: what reverse runs take, in
+         * milliseconds; negative (the default) means duration().
+         */
+        double reverseDuration() const noexcept { return reverse_duration_ms_ < 0.0 ? duration_ms_ : reverse_duration_ms_; }
+        void   setReverseDuration(double duration_ms) noexcept { reverse_duration_ms_ = duration_ms; }
+
         // ------------------------------------------------------------------
         // Control
         // ------------------------------------------------------------------
@@ -100,17 +118,31 @@ namespace systems::leal::campello_widgets
         /** @brief Cancels the listener with the given ID. */
         void removeListener(uint64_t id);
 
+        /**
+         * @brief Flutter's `addStatusListener`: `fn` runs whenever status()
+         * changes (forward, reverse, completed, dismissed).
+         * @return An ID for removeStatusListener().
+         */
+        uint64_t addStatusListener(std::function<void(AnimationStatus)> fn);
+
+        /** @brief Cancels the status listener with the given ID. */
+        void removeStatusListener(uint64_t id);
+
     private:
         void onTick(uint64_t now_ms);
         void startTicker();
         void stopTicker();
         void notifyListeners();
+        void setStatus(AnimationStatus status);
+        void fireStatusListeners();
 
         double          duration_ms_;
         double          lower_;
         double          upper_;
         double          value_;
         AnimationStatus status_      = AnimationStatus::dismissed;
+        double          reverse_duration_ms_ = -1.0;
+        bool            went_forward_        = true; ///< the direction of the last run
 
         // Ticker state
         uint64_t ticker_id_   = 0;     ///< 0 = not subscribed
@@ -120,6 +152,8 @@ namespace systems::leal::campello_widgets
         uint64_t next_listener_id_ = 1;
         std::vector<std::pair<uint64_t, std::function<void()>>> listeners_;
         bool notifying_ = false;
+
+        std::vector<std::pair<uint64_t, std::function<void(AnimationStatus)>>> status_listeners_;
     };
 
 } // namespace systems::leal::campello_widgets

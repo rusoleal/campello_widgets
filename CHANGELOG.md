@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+- **Routes are Flutter's, typed by their result** (`navigator.hpp`, `routes.hpp`, `pages.hpp`). `RouteBase` is any route (Flutter's `Route<dynamic>`); `Route<T>` is one whose result is a T; then `TransitionRoute<T>`, `ModalRoute<T>`, `PopupRoute<T>`, `PageRoute<T>` (abstract, as Flutter's), `PageRouteBuilder<T>` and `MaterialPageRoute<T>`. `T = void` for a route without a result. To migrate:
+  - `std::make_shared<PageRoute>(builder)` is `std::make_shared<MaterialPageRoute<>>(builder)`: the same slide in from the end side. (Flutter's `MaterialPageRoute` takes the platform's transition from the theme; this library has no `PageTransitionsTheme` yet.)
+  - A custom route that overrode `build(ctx)` and `opaque()` is a `PageRouteBuilder<>` (set `is_opaque`) or a `ModalRoute<T>` subclass (`buildPage`, `buildTransitions`, `barrierDismissible`, `barrierColor`, `barrierLabel`, `transitionDuration`).
+  - `NavigatorObserver`'s methods take `RouteBase*` and no animation, as Flutter's: a route's animation is its own, `RouteBase::animation()`. `didChangeTop(top, previous_top)`, `didReplace(new_route, old_route)`. The initial route is reported as pushed on nothing.
+- **`push` returns a `Future`** of the route's result, `std::optional<T>` (empty when popped without one) or `void`; `pop(result)` gives it. Also `maybePop` (a `Future<bool>`; the first route doesn't pop), `popUntil`, `pushReplacement(route, old_result)`, `canPop`, `isCurrent`/`isFirst`/`isActive`, and Flutter's statics: `Navigator::push(ctx, route)`, `Navigator::pop(ctx[, result])`, `maybePop`, `canPop`, `popUntil`. A route's `popped()` completes at the pop; a transition route's `completed()` once it has left.
+- **A route builds under its navigator and itself**: `Navigator::of(ctx)` works in a route's builder (it returned nullptr there), and `ModalRoute<T>::of(ctx)` (or `ModalRouteBase::of`) finds the route. The page is built once, in a `Builder`, and again only when what it depends on changes or `ModalRoute::setState` asks; only `buildTransitions` runs on every frame of a transition.
+- **The routes below stay**, as Flutter's overlay keeps them: a route covers those below only once it is opaque and fully in, so the route below is still shown while a page comes in over it (a `Hero` now flies into an opaque page; it needed a transparent route before). Covered routes stay built offstage if they `maintainState()`, keeping their state; they were rebuilt from scratch before. `pushReplacement` keeps the old route below the new one until it is in (it went at once, without a transition).
+- **A modal route has a barrier** (Flutter's): it takes every pointer, fades in its `barrierColor` along `barrierCurve` (`Curves::ease`), and pops the route on a tap when `barrierDismissible`. A route on its way out takes no pointers.
+- **`ModalBarrier` is Flutter's**: it fills the space it's given (it was a `Positioned::fill`, so it only worked straight in a `Stack`) and always takes the pointer; a clear, non-dismissible barrier let taps through to what was below. A dismissible one with no `on_dismiss` pops its route (`Navigator::maybePop`).
+- **`SizedBox::expand` fills its constraints**, as Flutter's (infinite both ways): with no child under loose constraints it was zero-sized.
+
+### Added
+- **`AnimationController`**: `addStatusListener`/`removeStatusListener` (status listeners run after the value listeners, as Flutter's), `setReverseDuration` (Flutter's `reverseDuration`), `setValue` (Flutter's `value =`), `duration`/`setDuration`.
+- **`Builder`** (`widgets/builder.hpp`), Flutter's.
+- **`Curves::ease`** (Flutter's `Cubic(0.25, 0.1, 0.25, 1.0)`) and `Curves::cubic(a, b, c, d, t)`.
+- Tests: `Navigator.*`, `NavigatorObserver.*`, `PopupRoute.*`, `NavigatorState.*`, `AnimationControllerStatus.*`, `Curves.EaseIsFlutters`, `ModalBarrier.*`, `SizedBox.*`; `HeroController.AHeroFliesIntoAnOpaquePageRoute`.
+
 ## [0.58.0] - 2026-12-25
 
 ### Added

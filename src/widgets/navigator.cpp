@@ -1,17 +1,29 @@
 #include <campello_widgets/widgets/navigator.hpp>
-#include <campello_widgets/widgets/directionality.hpp>
+#include <campello_widgets/widgets/offstage.hpp>
 #include <campello_widgets/widgets/stack.hpp>
-#include <campello_widgets/widgets/slide_transition.hpp>
 #include <campello_widgets/widgets/stateful_element.hpp>
 #include <campello_widgets/widgets/inherited_element.hpp>
+#include <campello_widgets/ui/microtask.hpp>
 #include <campello_widgets/ui/stack_fit.hpp>
 #include <campello_widgets/ui/key.hpp>
-#include <campello_widgets/ui/curves.hpp>
 
 #include <algorithm>
 
 namespace systems::leal::campello_widgets
 {
+
+// --------------------------------------------------------------------------
+// RouteBase
+// --------------------------------------------------------------------------
+
+bool RouteBase::isCurrent() const { return navigator_ && navigator_->isCurrent(this); }
+bool RouteBase::isFirst() const   { return navigator_ && navigator_->isFirst(this); }
+bool RouteBase::isActive() const  { return navigator_ && navigator_->isActive(this); }
+
+void RouteBase::changedInternalState()
+{
+    if (navigator_) navigator_->routesChanged();
+}
 
 // --------------------------------------------------------------------------
 // Navigator
@@ -28,25 +40,30 @@ NavigatorState* Navigator::of(BuildContext& ctx)
     return scope ? scope->state : nullptr;
 }
 
-// --------------------------------------------------------------------------
-// NavigatorState — helpers
-// --------------------------------------------------------------------------
-
-NavigatorState::RouteEntry NavigatorState::makeEntry(
-    std::shared_ptr<Route> route, bool snap_to_end)
+void Navigator::pop(BuildContext& ctx)
 {
-    auto ctrl = std::make_shared<AnimationController>(300.0);
+    NavigatorState* nav = of(ctx);
+    CW_ASSERT_MSG(nav, "Navigator::pop with no Navigator above this context");
+    if (nav) nav->pop();
+}
 
-    // Wire animation ticks to setState so the slide repaints each frame.
-    const uint64_t id = ctrl->addListener([this]() { setState([]{}); });
+Future<bool> Navigator::maybePop(BuildContext& ctx)
+{
+    NavigatorState* nav = of(ctx);
+    return nav ? nav->maybePop() : Future<bool>::value(false);
+}
 
-    if (snap_to_end)
-    {
-        // Initial route: skip the transition (jump to fully visible).
-        ctrl->forward(1.0);
-    }
+bool Navigator::canPop(BuildContext& ctx)
+{
+    NavigatorState* nav = of(ctx);
+    return nav && nav->canPop();
+}
 
-    return RouteEntry{std::move(route), std::move(ctrl), id, false};
+void Navigator::popUntil(BuildContext& ctx, std::function<bool(RouteBase&)> predicate)
+{
+    NavigatorState* nav = of(ctx);
+    CW_ASSERT_MSG(nav, "Navigator::popUntil with no Navigator above this context");
+    if (nav) nav->popUntil(std::move(predicate));
 }
 
 // --------------------------------------------------------------------------
@@ -55,104 +72,263 @@ NavigatorState::RouteEntry NavigatorState::makeEntry(
 
 void NavigatorState::initState()
 {
-    if (auto r = widget().initial_route)
-        stack_.push_back(makeEntry(std::move(r), /*snap_to_end=*/true));
-
     for (auto& obs : widget().observers)
     {
         if (obs) obs->navigator_ = this;
+    }
+
+    if (auto r = widget().initial_route)
+    {
+        r->navigator_ = this;
+        r->install();
+        stack_.push_back(RouteEntry{r});
+        listenTo(stack_.back());
+        r->didAdd();
+        updateNeighbours();
+        // As Flutter's: the initial route is reported as pushed on nothing.
+        for (auto& obs : widget().observers)
+        {
+            if (!obs) continue;
+            obs->didPush(r.get(), nullptr);
+            obs->didChangeTop(r.get(), nullptr);
+        }
     }
 }
 
 void NavigatorState::dispose()
 {
+    *alive_ = false;
     for (auto& obs : widget().observers)
     {
         if (obs) obs->navigator_ = nullptr;
     }
 
-    // Remove all animation listeners to avoid dangling callbacks.
-    for (auto& entry : stack_)
-    {
-        if (entry.animation && entry.listener_id)
-            entry.animation->removeListener(entry.listener_id);
-    }
+    auto entries = std::move(stack_);
     stack_.clear();
+    for (auto& entry : entries)
+    {
+        forget(entry);
+        entry.route->dispose();
+        entry.route->navigator_ = nullptr;
+    }
+}
+
+void NavigatorState::listenTo(RouteEntry& entry)
+{
+    auto anim = entry.route->animation();
+    if (!anim) return;
+    entry.status_listener = anim->addStatusListener([this](AnimationStatus) { scheduleCleanup(); });
+}
+
+void NavigatorState::forget(RouteEntry& entry)
+{
+    if (!entry.status_listener) return;
+    if (auto anim = entry.route->animation()) anim->removeStatusListener(entry.status_listener);
+    entry.status_listener = 0;
+}
+
+void NavigatorState::scheduleCleanup()
+{
+    if (cleanup_scheduled_) return;
+    cleanup_scheduled_ = true;
+    scheduleMicrotask([this, alive = alive_]() {
+        if (!*alive) return;
+        cleanup_scheduled_ = false;
+        removeFinished();
+        // A route that finished coming in now covers the ones below it.
+        setState([]{});
+    });
+}
+
+bool NavigatorState::removeFinished()
+{
+    std::vector<RouteEntry> gone;
+    for (auto it = stack_.begin(); it != stack_.end();)
+    {
+        bool finished = false;
+        if (it->lifecycle == Lifecycle::popping)
+        {
+            finished = it->route->isExitFinished();
+        }
+        else if (it->lifecycle == Lifecycle::replaced)
+        {
+            // Leaves once the route that replaced it is fully in (or gone).
+            const auto in = std::find_if(stack_.begin(), stack_.end(),
+                [&](const RouteEntry& e) { return e.route.get() == it->replaced_by; });
+            if (in == stack_.end()) finished = true;
+            else
+            {
+                auto anim = in->route->animation();
+                finished = !anim || anim->status() == AnimationStatus::completed ||
+                           in->lifecycle != Lifecycle::present;
+            }
+        }
+        if (finished)
+        {
+            gone.push_back(std::move(*it));
+            it = stack_.erase(it);
+        }
+        else ++it;
+    }
+    if (gone.empty()) return false;
+    for (auto& entry : gone)
+    {
+        forget(entry);
+        entry.route->dispose();
+        entry.route->navigator_ = nullptr;
+    }
+    updateNeighbours();
+    return true;
+}
+
+void NavigatorState::updateNeighbours()
+{
+    // As Flutter's: a route on its way out still counts as next to its
+    // neighbours until it is gone, so the one below can animate back with it.
+    for (std::size_t i = 0; i < stack_.size(); ++i)
+    {
+        RouteBase* next = i + 1 < stack_.size() ? stack_[i + 1].route.get() : nullptr;
+        RouteBase* prev = i > 0 ? stack_[i - 1].route.get() : nullptr;
+        stack_[i].route->didChangeNext(next);
+        stack_[i].route->didChangePrevious(prev);
+    }
+}
+
+// --------------------------------------------------------------------------
+// NavigatorState — queries
+// --------------------------------------------------------------------------
+
+int NavigatorState::currentIndex() const
+{
+    for (int i = static_cast<int>(stack_.size()) - 1; i >= 0; --i)
+    {
+        if (stack_[i].lifecycle == Lifecycle::present) return i;
+    }
+    return -1;
+}
+
+RouteBase* NavigatorState::currentRoute() const
+{
+    const int i = currentIndex();
+    return i >= 0 ? stack_[i].route.get() : nullptr;
+}
+
+bool NavigatorState::canPop() const
+{
+    return std::count_if(stack_.begin(), stack_.end(),
+               [](const RouteEntry& e) { return e.lifecycle == Lifecycle::present; }) > 1;
+}
+
+bool NavigatorState::isFirst(const RouteBase* route) const
+{
+    for (const auto& e : stack_)
+    {
+        if (e.lifecycle == Lifecycle::present) return e.route.get() == route;
+    }
+    return false;
+}
+
+bool NavigatorState::isActive(const RouteBase* route) const
+{
+    return std::any_of(stack_.begin(), stack_.end(), [&](const RouteEntry& e) {
+        return e.route.get() == route && e.lifecycle == Lifecycle::present;
+    });
 }
 
 // --------------------------------------------------------------------------
 // NavigatorState — navigation controls
 // --------------------------------------------------------------------------
 
-void NavigatorState::push(std::shared_ptr<Route> route)
+void NavigatorState::pushRoute(std::shared_ptr<RouteBase> route)
 {
-    Route* previous_top = stack_.empty() ? nullptr : stack_.back().route.get();
+    CW_ASSERT_MSG(!route->navigator_, "a route can be in one navigator, once");
+    RouteBase* previous_top = currentRoute();
 
-    auto entry = makeEntry(std::move(route));
-    entry.animation->forward(0.0); // animate from off-screen right to visible
-    Route* new_top = entry.route.get();
-    auto   anim    = entry.animation;
-    stack_.push_back(std::move(entry));
+    route->navigator_ = this;
+    route->install();
+    stack_.push_back(RouteEntry{route});
+    listenTo(stack_.back());
+    route->didPush();
+    updateNeighbours();
     setState([]{});
 
     for (auto& obs : widget().observers)
     {
         if (!obs) continue;
-        obs->didPush(new_top, anim, previous_top);
-        obs->didChangeTop(new_top, anim, previous_top);
+        obs->didPush(route.get(), previous_top);
+        obs->didChangeTop(route.get(), previous_top);
     }
 }
 
-void NavigatorState::pop()
+void NavigatorState::popRoute(const std::any& result)
 {
-    if (stack_.size() <= 1) return;
+    if (!canPop()) return;
+    const int i = currentIndex();
+    RouteBase* popped = stack_[i].route.get();
+    if (!popped->didPop(result)) return;  // the route kept itself
 
-    auto&  top    = stack_.back();
-    top.popping   = true;
-    Route* popped = top.route.get();
-    auto   anim   = top.animation;
-    top.animation->reverse(); // slide back to the right
+    stack_[i].lifecycle = Lifecycle::popping;
+    RouteBase* new_top = currentRoute();
+    if (new_top) new_top->didPopNext(popped);
+    setState([]{});
 
-    // Fire immediately, before the exit animation completes -- see
-    // NavigatorObserver::didPop()'s doc for why. The popped entry is still
-    // in stack_ (removed only once its animation finishes, in build()'s
-    // prune step), so the entry right below it is the route that will
-    // become visible once the pop completes.
-    Route* new_top = stack_[stack_.size() - 2].route.get();
-
+    // At once, as the exit transition starts (see NavigatorObserver::didPop).
     for (auto& obs : widget().observers)
     {
         if (!obs) continue;
         obs->didPop(popped, new_top);
-        obs->didChangeTop(new_top, anim, popped);
+        obs->didChangeTop(new_top, popped);
+    }
+    // A route without an exit transition leaves now.
+    if (popped->isExitFinished()) scheduleCleanup();
+}
+
+Future<bool> NavigatorState::maybePop()
+{
+    // As Flutter's: the first route doesn't pop (the app, not the navigator,
+    // decides what leaving it means).
+    if (!canPop()) return Future<bool>::value(false);
+    pop();
+    return Future<bool>::value(true);
+}
+
+void NavigatorState::popUntil(std::function<bool(RouteBase&)> predicate)
+{
+    while (RouteBase* top = currentRoute())
+    {
+        if (!predicate || predicate(*top) || !canPop()) break;
+        pop();
     }
 }
 
-void NavigatorState::pushReplacement(std::shared_ptr<Route> route)
+void NavigatorState::replaceTop(std::shared_ptr<RouteBase> route, const std::any& old_result)
 {
-    Route* old_top = stack_.empty() ? nullptr : stack_.back().route.get();
+    CW_ASSERT_MSG(!route->navigator_, "a route can be in one navigator, once");
+    const int i = currentIndex();
+    RouteBase* old_top = i >= 0 ? stack_[i].route.get() : nullptr;
 
-    // Remove the current top immediately (no exit animation).
-    if (!stack_.empty())
+    route->navigator_ = this;
+    route->install();
+    stack_.push_back(RouteEntry{route});
+    listenTo(stack_.back());
+    route->didPush();
+
+    if (old_top)
     {
-        auto& top = stack_.back();
-        if (top.animation && top.listener_id)
-            top.animation->removeListener(top.listener_id);
-        stack_.pop_back();
+        // As Flutter's: the old route completes now and leaves once the new
+        // one is in, so it stays visible below it while it comes in.
+        old_top->didComplete(old_result);
+        stack_[i].lifecycle   = Lifecycle::replaced;
+        stack_[i].replaced_by = route.get();
     }
-
-    auto entry = makeEntry(std::move(route));
-    entry.animation->forward(0.0);
-    Route* new_top = entry.route.get();
-    auto   anim    = entry.animation;
-    stack_.push_back(std::move(entry));
+    updateNeighbours();
     setState([]{});
 
     for (auto& obs : widget().observers)
     {
         if (!obs) continue;
-        obs->didReplace(new_top, anim, old_top);
-        obs->didChangeTop(new_top, anim, old_top);
+        obs->didReplace(route.get(), old_top);
+        obs->didChangeTop(route.get(), old_top);
     }
 }
 
@@ -160,7 +336,7 @@ void NavigatorState::pushReplacement(std::shared_ptr<Route> route)
 // NavigatorState — element lookup
 // --------------------------------------------------------------------------
 
-Element* NavigatorState::elementForRoute(Route* route) const
+Element* NavigatorState::elementForRoute(RouteBase* route) const
 {
     if (!route) return nullptr;
     Element* scope_elem = element() ? element()->firstChildElement() : nullptr; // NavigatorScope
@@ -184,53 +360,32 @@ Element* NavigatorState::elementForRoute(Route* route) const
 
 WidgetRef NavigatorState::build(BuildContext& ctx)
 {
-    // Prune entries whose pop animation has fully reversed.
-    stack_.erase(
-        std::remove_if(stack_.begin(), stack_.end(),
-            [](const RouteEntry& e) {
-                return e.popping &&
-                       e.animation &&
-                       e.animation->status() == AnimationStatus::dismissed;
-            }),
-        stack_.end());
-
-    // Find the bottom-most visible route: the topmost opaque entry below the
-    // current top determines how far down we need to build.
-    int bottom = 0;
+    (void)ctx;
+    // From the top down: once a route that is opaque has fully come in, the
+    // routes below it are covered -- kept built offstage if they maintain
+    // their state, dropped if not (as Flutter's overlay does).
+    std::vector<WidgetRef> layers;
+    layers.reserve(stack_.size());
+    bool covered = false;
     for (int i = static_cast<int>(stack_.size()) - 1; i >= 0; --i)
     {
-        if (stack_[i].route->opaque()) { bottom = i; break; }
+        RouteBase& route = *stack_[i].route;
+        if (covered && !route.maintainState()) continue;
+
+        // Always an Offstage, shown or not, so covering a route keeps its
+        // element (and its state).
+        auto layer   = std::make_shared<Offstage>(covered, route.buildLayer());
+        layer->key   = std::make_shared<ObjectKey>(&route);
+        layers.push_back(std::move(layer));
+
+        auto anim = route.animation();
+        const bool fully_in = !anim || anim->status() == AnimationStatus::completed;
+        if (route.opaque() && fully_in) covered = true;
     }
+    std::reverse(layers.begin(), layers.end());
 
-    // Build the visible layer stack from bottom to top.
-    // Pages come in from the end side: the right, or the left under right-to-left.
-    const float from_x = Directionality::of(ctx) == TextDirection::rtl ? -1.0f : 1.0f;
-
-    std::vector<WidgetRef> layers;
-    layers.reserve(static_cast<std::size_t>(static_cast<int>(stack_.size()) - bottom));
-
-    for (int i = bottom; i < static_cast<int>(stack_.size()); ++i)
-    {
-        auto&     entry   = stack_[i];
-        WidgetRef content = entry.route->build(ctx);
-
-        // Wrap each entry in a SlideTransition (end → center on push,
-        // center → end on pop).  The ObjectKey stabilises the element
-        // across rebuilds so the render object is reused during animation.
-        auto slide        = std::make_shared<SlideTransition>();
-        slide->key        = std::make_shared<ObjectKey>(entry.route.get());
-        slide->controller = entry.animation;
-        slide->offset     = {{from_x, 0.0f}, {0.0f, 0.0f}};
-        slide->curve      = Curves::easeInOut;
-        slide->child      = std::move(content);
-
-        layers.push_back(std::move(slide));
-    }
-
-    // Stack layers so the top route is drawn last (on top).
     auto stack_widget = Stack::create(StackFit::expand, std::move(layers));
 
-    // Expose NavigatorState* to descendants via NavigatorScope.
     auto scope   = std::make_shared<NavigatorScope>();
     scope->state = this;
     scope->child = std::move(stack_widget);
