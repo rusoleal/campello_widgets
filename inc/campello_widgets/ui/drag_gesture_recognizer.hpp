@@ -59,18 +59,23 @@ namespace systems::leal::campello_widgets
         virtual void fireStart(const DragStartDetails&)   = 0;
         virtual void fireUpdate(const DragUpdateDetails&) = 0;
         virtual void fireEnd(const DragEndDetails&)       = 0;
+        virtual void fireCancel()                         = 0;
 
         RenderGestureDetector& owner_;
 
     private:
         bool exceedsSlopThreshold() const noexcept;
         void beginDrag();
+        /// Fires the cancel callback once for a down that never became a
+        /// drag (Flutter's DragGestureRecognizer: onCancel).
+        void cancelDown();
 
         std::optional<GestureArenaEntry> arena_entry_;
         bool   has_down_ = false;
         bool   dragging_ = false;
         bool   won_      = false;
         bool   rejected_ = false;
+        bool   open_     = false;  ///< Down fired; neither started nor cancelled yet.
         Offset down_pos_;
         Offset last_pos_;
         Offset down_local_pos_;
@@ -94,6 +99,7 @@ namespace systems::leal::campello_widgets
         void  fireStart(const DragStartDetails& details) override;
         void  fireUpdate(const DragUpdateDetails& details) override;
         void  fireEnd(const DragEndDetails& details) override;
+        void  fireCancel() override;
     };
 
     /** @brief Drag locked to the x axis -- only horizontal movement counts toward slop. */
@@ -110,6 +116,7 @@ namespace systems::leal::campello_widgets
         void  fireStart(const DragStartDetails& details) override;
         void  fireUpdate(const DragUpdateDetails& details) override;
         void  fireEnd(const DragEndDetails& details) override;
+        void  fireCancel() override;
     };
 
     /** @brief Drag locked to the y axis -- only vertical movement counts toward slop. */
@@ -126,6 +133,7 @@ namespace systems::leal::campello_widgets
         void  fireStart(const DragStartDetails& details) override;
         void  fireUpdate(const DragUpdateDetails& details) override;
         void  fireEnd(const DragEndDetails& details) override;
+        void  fireCancel() override;
     };
 
 } // namespace systems::leal::campello_widgets

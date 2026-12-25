@@ -35,16 +35,19 @@ namespace systems::leal::campello_widgets
         ro->on_pan_start   = on_pan_start;
         ro->on_pan_update  = on_pan_update;
         ro->on_pan_end     = on_pan_end;
+        ro->on_pan_cancel  = on_pan_cancel;
 
         ro->on_horizontal_drag_down   = on_horizontal_drag_down;
         ro->on_horizontal_drag_start  = on_horizontal_drag_start;
         ro->on_horizontal_drag_update = on_horizontal_drag_update;
         ro->on_horizontal_drag_end    = on_horizontal_drag_end;
+        ro->on_horizontal_drag_cancel = on_horizontal_drag_cancel;
 
         ro->on_vertical_drag_down   = on_vertical_drag_down;
         ro->on_vertical_drag_start  = on_vertical_drag_start;
         ro->on_vertical_drag_update = on_vertical_drag_update;
         ro->on_vertical_drag_end    = on_vertical_drag_end;
+        ro->on_vertical_drag_cancel = on_vertical_drag_cancel;
 
         ro->drag_start_behavior = drag_start_behavior;
 
@@ -99,16 +102,19 @@ namespace systems::leal::campello_widgets
         ro.on_pan_start    = on_pan_start;
         ro.on_pan_update   = on_pan_update;
         ro.on_pan_end      = on_pan_end;
+        ro.on_pan_cancel   = on_pan_cancel;
 
         ro.on_horizontal_drag_down   = on_horizontal_drag_down;
         ro.on_horizontal_drag_start  = on_horizontal_drag_start;
         ro.on_horizontal_drag_update = on_horizontal_drag_update;
         ro.on_horizontal_drag_end    = on_horizontal_drag_end;
+        ro.on_horizontal_drag_cancel = on_horizontal_drag_cancel;
 
         ro.on_vertical_drag_down   = on_vertical_drag_down;
         ro.on_vertical_drag_start  = on_vertical_drag_start;
         ro.on_vertical_drag_update = on_vertical_drag_update;
         ro.on_vertical_drag_end    = on_vertical_drag_end;
+        ro.on_vertical_drag_cancel = on_vertical_drag_cancel;
 
         ro.drag_start_behavior = drag_start_behavior;
 

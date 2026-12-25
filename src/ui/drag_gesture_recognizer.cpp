@@ -44,12 +44,21 @@ namespace systems::leal::campello_widgets
         if (auto* d = PointerDispatcher::activeDispatcher())
             arena_entry_.emplace(d->arena().add(down.pointer_id, this));
 
+        open_ = true;
         fireDown(DragDownDetails{down.position, down.local_position});
+    }
+
+    void DragGestureRecognizer::cancelDown()
+    {
+        if (!open_) return;
+        open_ = false;
+        fireCancel();
     }
 
     void DragGestureRecognizer::beginDrag()
     {
         dragging_ = true;
+        open_     = false;
         owner_.setPressed(false);
 
         const bool use_down = owner_.drag_start_behavior == DragStartBehavior::down;
@@ -107,11 +116,29 @@ namespace systems::leal::campello_widgets
                                       vy_.getVelocity(event.timestamp_ms)};
                 fireEnd(DragEndDetails{velocity, primaryVelocityOf(velocity)});
             }
+            else
+            {
+                // Let go before the slop: no drag (Flutter: onCancel, even
+                // when the tap wins).
+                cancelDown();
+            }
             has_down_ = false;
             dragging_ = false;
             arena_entry_.reset();
             break;
         case PointerEventKind::cancel:
+            // As Flutter: a drag that started ends (with the velocity it
+            // had); one that hadn't is cancelled.
+            if (dragging_)
+            {
+                const Offset velocity{vx_.getVelocity(event.timestamp_ms),
+                                      vy_.getVelocity(event.timestamp_ms)};
+                fireEnd(DragEndDetails{velocity, primaryVelocityOf(velocity)});
+            }
+            else
+            {
+                cancelDown();
+            }
             has_down_ = false;
             dragging_ = false;
             arena_entry_.reset();
@@ -132,6 +159,9 @@ namespace systems::leal::campello_widgets
     {
         rejected_ = true;
         owner_.setPressed(false);
+        // Another gesture won the pointer: a down that's no drag (Flutter:
+        // onCancel after onDown).
+        cancelDown();
     }
 
     // ---------------------------------------------------------------------
@@ -167,6 +197,11 @@ namespace systems::leal::campello_widgets
     void PanGestureRecognizer::fireEnd(const DragEndDetails& details)
     {
         if (owner_.on_pan_end) owner_.on_pan_end(details);
+    }
+
+    void PanGestureRecognizer::fireCancel()
+    {
+        if (owner_.on_pan_cancel) owner_.on_pan_cancel();
     }
 
     // ---------------------------------------------------------------------
@@ -205,6 +240,11 @@ namespace systems::leal::campello_widgets
         if (owner_.on_horizontal_drag_end) owner_.on_horizontal_drag_end(details);
     }
 
+    void HorizontalDragGestureRecognizer::fireCancel()
+    {
+        if (owner_.on_horizontal_drag_cancel) owner_.on_horizontal_drag_cancel();
+    }
+
     // ---------------------------------------------------------------------
     // VerticalDragGestureRecognizer
     // ---------------------------------------------------------------------
@@ -239,6 +279,11 @@ namespace systems::leal::campello_widgets
     void VerticalDragGestureRecognizer::fireEnd(const DragEndDetails& details)
     {
         if (owner_.on_vertical_drag_end) owner_.on_vertical_drag_end(details);
+    }
+
+    void VerticalDragGestureRecognizer::fireCancel()
+    {
+        if (owner_.on_vertical_drag_cancel) owner_.on_vertical_drag_cancel();
     }
 
 } // namespace systems::leal::campello_widgets

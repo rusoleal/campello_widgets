@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`on_pan_cancel`, `on_horizontal_drag_cancel`, `on_vertical_drag_cancel`** (`GestureDetector`), Flutter's `onPanCancel` and the like: the pointer that fired the `_down` callback didn't become a drag (let go before the slop, as a tap does too, cancelled, or another gesture won the arena). Fired once, never after the drag started.
+
+### Fixed
+- **A pointer cancelled mid-drag ends the drag** (`DragGestureRecognizer`: pan, horizontal and vertical), as Flutter's does: `on_pan_end` (and the like) fires with the velocity the drag had. It fired nothing before, so a widget waiting for the end of a drag (a scroll, a handle, a box being drawn) never heard it.
+- Tests: `GestureDetectorFixture.APointerCancelledMidPanEndsThePan`, `.APointerCancelledBeforeTheSlopCancelsThePan`, `.ATapCancelsThePan`; `HorizontalDragFixture` and `VerticalDragFixture`: `.ACancelledPointerEndsADragThatStartedAndCancelsOneThatDidnt`.
+
 ## [0.56.1] - 2026-12-25
 
 ### Fixed

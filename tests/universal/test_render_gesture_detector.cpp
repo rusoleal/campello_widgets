@@ -32,6 +32,7 @@ namespace
         int  pan_down_count   = 0;
         int  pan_update_count = 0;
         int  pan_end_count    = 0;
+        int  pan_cancel_count = 0;
         cw::Offset last_pan_end_velocity;
 
         int  tap_down_count    = 0;
@@ -69,6 +70,7 @@ namespace
             det.on_pan_down   = [this](cw::DragDownDetails) { ++pan_down_count; };
             det.on_pan_update = [this](cw::DragUpdateDetails) { ++pan_update_count; };
             det.on_pan_end    = [this](cw::DragEndDetails d) { ++pan_end_count; last_pan_end_velocity = d.velocity; };
+            det.on_pan_cancel = [this] { ++pan_cancel_count; };
 
             det.on_tap_down   = [this](cw::TapDownDetails) { ++tap_down_count; };
             det.on_tap_up     = [this](cw::TapUpDetails) { ++tap_up_count; };
@@ -228,6 +230,55 @@ TEST_F(GestureDetectorFixture, PanFiresUpdateAndEndInsteadOfTap)
     EXPECT_EQ(tap_count, 0);
     EXPECT_EQ(tap_up_count, 0);
     EXPECT_EQ(tap_cancel_count, 1); // still just the one cancel, not fired again on up
+}
+
+// Flutter's DragGestureRecognizer: a pointer cancelled once the drag has
+// started ends it (onEnd), not cancels it.
+TEST_F(GestureDetectorFixture, APointerCancelledMidPanEndsThePan)
+{
+    cw::PointerEvent e;
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 50.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind     = cw::PointerEventKind::move;
+    e.position = {50.0f, 100.0f};  // past the slop: the pan starts
+    dispatcher->handlePointerEvent(e);
+    ASSERT_GE(pan_update_count, 1);
+
+    e.kind = cw::PointerEventKind::cancel;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(pan_end_count, 1);
+    EXPECT_EQ(pan_cancel_count, 0);
+    EXPECT_EQ(tap_count, 0);
+}
+
+// ...and one cancelled before it started cancels it (onCancel), once.
+TEST_F(GestureDetectorFixture, APointerCancelledBeforeTheSlopCancelsThePan)
+{
+    cw::PointerEvent e;
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 50.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind = cw::PointerEventKind::cancel;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(pan_down_count, 1);
+    EXPECT_EQ(pan_cancel_count, 1);
+    EXPECT_EQ(pan_end_count, 0);
+}
+
+// A tap wins the pointer: the pan that went down is cancelled (Flutter
+// fires onPanCancel then too), once, and never ends.
+TEST_F(GestureDetectorFixture, ATapCancelsThePan)
+{
+    cw::PointerEvent e;
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 50.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind = cw::PointerEventKind::up;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(tap_up_count, 1);
+    EXPECT_EQ(pan_cancel_count, 1);
+    EXPECT_EQ(pan_end_count, 0);
 }
 
 TEST_F(GestureDetectorFixture, DoubleTapFiresOnSecondQuickTap)
@@ -494,6 +545,8 @@ namespace
         cw::RenderGestureDetector det;
         std::shared_ptr<cw::PointerDispatcher> dispatcher;
         int horizontal_update_count = 0;
+        int horizontal_end_count    = 0;
+        int horizontal_cancel_count = 0;
 
         void SetUp() override
         {
@@ -505,6 +558,8 @@ namespace
             det.attach();
 
             det.on_horizontal_drag_update = [this](cw::DragUpdateDetails) { ++horizontal_update_count; };
+            det.on_horizontal_drag_end    = [this](cw::DragEndDetails) { ++horizontal_end_count; };
+            det.on_horizontal_drag_cancel = [this] { ++horizontal_cancel_count; };
         }
 
         void TearDown() override
@@ -520,6 +575,8 @@ namespace
         cw::RenderGestureDetector det;
         std::shared_ptr<cw::PointerDispatcher> dispatcher;
         int vertical_update_count = 0;
+        int vertical_end_count    = 0;
+        int vertical_cancel_count = 0;
 
         void SetUp() override
         {
@@ -531,6 +588,8 @@ namespace
             det.attach();
 
             det.on_vertical_drag_update = [this](cw::DragUpdateDetails) { ++vertical_update_count; };
+            det.on_vertical_drag_end    = [this](cw::DragEndDetails) { ++vertical_end_count; };
+            det.on_vertical_drag_cancel = [this] { ++vertical_cancel_count; };
         }
 
         void TearDown() override
@@ -1148,4 +1207,53 @@ TEST_F(GestureDetectorFixture, SeveralFingersDownDontBreakTheScaleRecognizer)
         dispatcher->handlePointerEvent(up);
     }
     EXPECT_EQ(pan_end_count, 0);
+}
+
+TEST_F(HorizontalDragFixture, ACancelledPointerEndsADragThatStartedAndCancelsOneThatDidnt)
+{
+    cw::PointerEvent e;
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 50.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind     = cw::PointerEventKind::move;
+    e.position = {50.0f, 100.0f};  // vertical: no horizontal drag
+    dispatcher->handlePointerEvent(e);
+    e.kind = cw::PointerEventKind::up;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(horizontal_cancel_count, 1);
+    EXPECT_EQ(horizontal_end_count, 0);
+
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 50.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind     = cw::PointerEventKind::move;
+    e.position = {110.0f, 50.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind = cw::PointerEventKind::cancel;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(horizontal_end_count, 1);
+    EXPECT_EQ(horizontal_cancel_count, 1) << "still the first one's";
+}
+
+TEST_F(VerticalDragFixture, ACancelledPointerEndsADragThatStartedAndCancelsOneThatDidnt)
+{
+    cw::PointerEvent e;
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 20.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind = cw::PointerEventKind::cancel;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(vertical_cancel_count, 1);
+    EXPECT_EQ(vertical_end_count, 0);
+
+    e.kind     = cw::PointerEventKind::down;
+    e.position = {50.0f, 20.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind     = cw::PointerEventKind::move;
+    e.position = {50.0f, 90.0f};
+    dispatcher->handlePointerEvent(e);
+    e.kind = cw::PointerEventKind::cancel;
+    dispatcher->handlePointerEvent(e);
+    EXPECT_EQ(vertical_end_count, 1);
+    EXPECT_EQ(vertical_cancel_count, 1);
 }
