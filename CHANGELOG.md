@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-25
+
 ### Added
 - **`on_pan_cancel`, `on_horizontal_drag_cancel`, `on_vertical_drag_cancel`** (`GestureDetector`), Flutter's `onPanCancel` and the like: the pointer that fired the `_down` callback didn't become a drag (let go before the slop, as a tap does too, cancelled, or another gesture won the arena). Fired once, never after the drag started.
 
