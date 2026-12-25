@@ -92,16 +92,23 @@ namespace systems::leal::campello_widgets
         std::function<void(DragStartDetails)>  on_pan_start;
         std::function<void(DragUpdateDetails)> on_pan_update;
         std::function<void(DragEndDetails)>    on_pan_end;
+        /// The pointer that fired on_pan_down didn't become a pan: let go
+        /// before the slop, cancelled, or another gesture won. Flutter's
+        /// onPanCancel; a pan that started ends with on_pan_end instead,
+        /// a cancelled pointer too.
+        std::function<void()>                  on_pan_cancel;
 
         std::function<void(DragDownDetails)>   on_horizontal_drag_down;
         std::function<void(DragStartDetails)>  on_horizontal_drag_start;
         std::function<void(DragUpdateDetails)> on_horizontal_drag_update;
         std::function<void(DragEndDetails)>    on_horizontal_drag_end;
+        std::function<void()>                  on_horizontal_drag_cancel;  ///< As on_pan_cancel.
 
         std::function<void(DragDownDetails)>   on_vertical_drag_down;
         std::function<void(DragStartDetails)>  on_vertical_drag_start;
         std::function<void(DragUpdateDetails)> on_vertical_drag_update;
         std::function<void(DragEndDetails)>    on_vertical_drag_end;
+        std::function<void()>                  on_vertical_drag_cancel;  ///< As on_pan_cancel.
 
         DragStartBehavior              drag_start_behavior = DragStartBehavior::down;
 
