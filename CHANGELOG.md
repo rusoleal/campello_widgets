@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.59.1] - 2026-12-26
+
 ### Fixed
 - **A cached picture under another opacity records afresh** (`OffsetLayer`). The canvas bakes the opacity around content into its commands as it records, and a repaint boundary or scroll replayed its picture whenever its offset and clip were unchanged, so content recorded under an `Opacity` of 0 stayed unseen once the opacity was back to 1 (found in Pure Draw: a list row hidden while dragged stayed hidden after the drop). The opacity is now kept with the picture, and a different one records again.
 
