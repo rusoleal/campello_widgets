@@ -462,3 +462,38 @@ TEST(OffsetLayer, ACutCompositingLayerRecordsAfreshWhenItMoves)
     cw::PaintContext again(200.0f, 200.0f);
     EXPECT_TRUE(layer.maybeReplay(again, cw::Offset{20.0f, 0.0f}, size, /*dirty=*/false));
 }
+
+// The canvas bakes the opacity around the content into each command as it
+// records, so a picture recorded under an Opacity of 0 must not be replayed
+// once the opacity is back to 1: the content would stay unseen. Found in
+// Pure Draw: a list row hidden while dragged stayed hidden after the drop.
+TEST(OffsetLayer, AnotherOpacityAroundItRecordsAfresh)
+{
+    cw::OffsetLayer layer;
+    int invocations = 0;
+    const cw::Offset at{5.0f, 5.0f};
+    const cw::Size   size{60.0f, 50.0f};
+
+    cw::PaintContext hidden(200.0f, 200.0f);
+    hidden.canvas().save();
+    hidden.canvas().setOpacity(0.0f);
+    layer.record(hidden, at, [&] { paintPlainRect(hidden, invocations); });
+    hidden.canvas().restore();
+
+    cw::PaintContext shown(200.0f, 200.0f);
+    EXPECT_FALSE(layer.maybeReplay(shown, at, size, /*dirty=*/false))
+        << "a picture recorded under opacity 0 must not replay under opacity 1";
+    layer.record(shown, at, [&] { paintPlainRect(shown, invocations); });
+    EXPECT_EQ(invocations, 2);
+
+    bool drawn_opaque = false;
+    for (const auto& c : shown.commands())
+        if (const auto* r = std::get_if<cw::DrawRectCmd>(&c))
+            drawn_opaque = drawn_opaque || r->paint.color.a == 1.0f;
+    EXPECT_TRUE(drawn_opaque);
+
+    cw::PaintContext again(200.0f, 200.0f);
+    EXPECT_TRUE(layer.maybeReplay(again, at, size, /*dirty=*/false))
+        << "under the same opacity it still replays";
+    EXPECT_EQ(invocations, 2);
+}

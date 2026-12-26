@@ -103,6 +103,17 @@ namespace systems::leal::campello_widgets
 
         Canvas& canvas = context.canvas();
 
+        // The canvas multiplies the opacity around it into each command as
+        // it records (Canvas::setOpacity()), so the picture holds the
+        // opacity it was recorded under. Under another one, such as an
+        // Opacity going back from 0 to 1, the content records afresh:
+        // a replay would keep the old opacity.
+        if (canvas.currentOpacity() != recorded_opacity_)
+        {
+            noteDirty(offset, "opacity");
+            return false;
+        }
+
         const bool same_clip = canvas.currentClip() == recorded_clip_;
         if (offset == recorded_offset_ && same_clip)
         {
@@ -208,6 +219,7 @@ namespace systems::leal::campello_widgets
         picture_.record(context, paintContent);
         recorded_offset_ = offset;
         recorded_clip_   = context.canvas().currentClip();
+        recorded_opacity_ = context.canvas().currentOpacity();
         has_recorded_     = true;
     }
 

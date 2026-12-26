@@ -38,6 +38,10 @@ namespace systems::leal::campello_widgets
      * clip rect again from the rect asked for (`PushClipRectCmd::asked`); a
      * picture with a compositing layer that was cut records afresh.
      *
+     * The opacity around the content is baked into its commands as they
+     * are recorded (`Canvas::setOpacity()`), so under another opacity the
+     * content records afresh, wherever it is.
+     *
      * A picture containing a backdrop filter is never replayed at all —
      * not even an identity replay at an unchanged offset — see
      * `PictureLayer::hasBackdropFilter()`'s doc comment for why: its
@@ -118,6 +122,7 @@ namespace systems::leal::campello_widgets
         PictureLayer picture_;
         Offset       recorded_offset_{};
         Rect         recorded_clip_{};   ///< the clip around it as it was recorded
+        float        recorded_opacity_ = 1.0f;   ///< the opacity around it as it was recorded
         bool         has_recorded_ = false;
 
         static inline std::atomic<uint64_t> next_incarnation_id_{1};
