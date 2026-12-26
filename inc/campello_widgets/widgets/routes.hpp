@@ -131,6 +131,17 @@ public:
     virtual std::function<double(double)> barrierCurve() const { return Curves::ease; }
 
     /**
+     * @brief Whether the route takes the keyboard focus while it is up: its
+     * page is a focus scope that takes focus when the route comes in (a
+     * field inside with autofocus takes it from there), gives it back when
+     * the route has gone, and pops the route on Escape when
+     * barrierDismissible() (Flutter's DismissIntent). Popup routes (menus,
+     * dialogs) do; Flutter's every ModalRoute does, which page routes here
+     * don't yet.
+     */
+    virtual bool scopesFocus() const { return false; }
+
+    /**
      * @brief The route's content (Flutter's `buildPage`). Built once, under
      * the Navigator and the route (ModalRoute<T>::of finds it), and again
      * only when what it depends on changes or setState() is called; not on
@@ -234,6 +245,7 @@ public:
 
     bool opaque() const override { return false; }
     bool maintainState() const override { return true; }
+    bool scopesFocus() const override { return true; }
 };
 
 } // namespace systems::leal::campello_widgets

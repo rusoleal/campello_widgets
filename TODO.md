@@ -383,15 +383,17 @@ Widgets identified as missing after comparing against Flutter's widget catalog.
         `initialValue`, `onCanceled`, `PopupMenuPosition.over` by default). Breaks its API.
         With them `CustomSingleChildLayout`, `PopupMenuTheme`, `Navigator::of(ctx, root_navigator)`
         and a root Navigator in every `Window`.
-  - [ ] `showDialog` on a `DialogRoute`, returning a `Future`. Breaks its API.
+  - [x] `showDialog` on a `DialogRoute`, returning a `Future`. Breaks its API. With it
+        `RawDialogRoute`, `Dialog`'s inset padding, and popup routes taking the focus (Escape
+        dismisses a dialog or a menu).
   - [ ] Parity gaps found on the way: `PageTransitionsTheme` (so `MaterialPageRoute` takes the
         platform's transition); `Curves` (`easeIn`, `easeOut`, `easeInOut` are polynomials, not
         Flutter's cubics); `TickerMode` for offstage routes; `PopScope` (routes that refuse a pop);
         `Navigator` pages API and named routes (`onGenerateRoute`); a `WidgetsApp` (MediaQuery,
         Overlay and root Navigator in one widget: an app's own root adds each today); a menu
         taller than the screen scrolls in Flutter (here it is clamped: the viewport can't be
-        measured for `IntrinsicWidth`); a route's `FocusScope` (focus moves into a pushed route;
-        Escape pops a menu, arrow keys move between its items); a general
+        measured for `IntrinsicWidth`); a `FocusScope` for page routes too (popup routes have
+        one: Escape dismisses them); arrow keys moving between a menu's items; a general
         `RenderBox::localToGlobal` (a button reads its on-screen rect from its last paint);
         `Flex` gives non-flex children the rest of the main axis, where Flutter's gives them
         unbounded room.

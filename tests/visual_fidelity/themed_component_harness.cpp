@@ -867,7 +867,19 @@ static bool renderDialogCase(const cw::DesignSystem& ds, const Case& c, const st
     // wrapForViewport()'s identical comment. Real capture cases (this one
     // included) previously skipped it; RealCapture.swift now draws the
     // matching border around the real presented alert's own frame.
-    dialogWidget = wrapWithRedBorder(std::move(dialogWidget));
+    // A Dialog centres itself in its inset padding: the border goes around
+    // its content (the surface's own frame), with the 40 px inset the old
+    // showDialog() gave it.
+    bool selfCentred = false;
+    if (auto d = std::dynamic_pointer_cast<const Dialog>(dialogWidget)) {
+        auto framed = std::make_shared<Dialog>(*d);
+        framed->child         = wrapWithRedBorder(d->child);
+        framed->inset_padding = EdgeInsets::all(40.0f);
+        dialogWidget = framed;
+        selfCentred  = true;
+    } else {
+        dialogWidget = wrapWithRedBorder(std::move(dialogWidget));
+    }
 
     WidgetRef background;
     auto tex = loadBackgroundTexture();
@@ -878,21 +890,22 @@ static bool renderDialogCase(const cw::DesignSystem& ds, const Case& c, const st
         background = std::make_shared<SizedBox>(kLogicalWidth, kLogicalHeight, bgImage);
     }
 
-    // Mirrors showDialog()'s own construction (barrier + centered dialog in
+    // Mirrors a dialog route's construction (barrier + centered dialog in
     // a Stack) as a second initial_entries item, rather than calling
-    // showDialog() itself after mounting: showDialog()'s Overlay::insert()
-    // only marks the element dirty for a *later* rebuild, which relies on
+    // showDialog() itself after mounting: pushing a route only marks the
+    // navigator dirty for a *later* rebuild, which relies on
     // some active Renderer noticing and requesting a repaint — machinery
     // that doesn't exist yet this early (captureRenderBoxToPng() hasn't
     // constructed its per-case Renderer at this point). Present from the
     // very first build sidesteps that timing question entirely, matching
     // how every other (non-dialog) case here already works.
-    auto dialogPadding = std::make_shared<Padding>();
-    dialogPadding->padding = EdgeInsets::all(40.0f);
-    dialogPadding->child   = dialogWidget;
-
-    auto centeredDialog = std::make_shared<Center>();
-    centeredDialog->child = dialogPadding;
+    WidgetRef centeredDialog = dialogWidget;
+    if (!selfCentred) {
+        auto dialogPadding = std::make_shared<Padding>();
+        dialogPadding->padding = EdgeInsets::all(40.0f);
+        dialogPadding->child   = dialogWidget;
+        centeredDialog = Center::create(dialogPadding);
+    }
 
     // A real UIAlertController centers within the presenting view's safe
     // area, not the literal screen edges — export_references.sh's real

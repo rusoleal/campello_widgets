@@ -6,6 +6,9 @@
 #include <campello_widgets/widgets/modal_barrier.hpp>
 #include <campello_widgets/widgets/slide_transition.hpp>
 #include <campello_widgets/widgets/stack.hpp>
+#include <campello_widgets/widgets/focus.hpp>
+#include <campello_widgets/ui/focus_node.hpp>
+#include <campello_widgets/ui/key_event.hpp>
 #include <campello_widgets/ui/stack_fit.hpp>
 
 namespace systems::leal::campello_widgets
@@ -88,6 +91,28 @@ namespace detail
             });
 
             WidgetRef page = route->buildTransitions(ctx, animation_, secondary_, page_);
+            if (route->scopesFocus())
+            {
+                // The same node on every build, so the scope keeps its focus.
+                if (!focus_node_)
+                {
+                    focus_node_ = std::make_shared<FocusNode>();
+                    focus_node_->setScope(true);
+                    focus_node_->on_key = [route](const KeyEvent& event) {
+                        if (event.kind != KeyEventKind::down || event.key_code != KeyCode::escape) return false;
+                        RouteBase& r = route->route();
+                        if (!route->barrierDismissible() || !r.isCurrent() || !r.navigator()) return false;
+                        r.navigator()->maybePop();
+                        return true;
+                    };
+                }
+                auto scope        = std::make_shared<Focus>();
+                scope->focus_node = focus_node_;
+                scope->scope      = true;
+                scope->auto_focus = true;
+                scope->child      = std::move(page);
+                page              = std::move(scope);
+            }
 
             // A route on its way out takes no more pointers (Flutter's).
             std::vector<WidgetRef> layers = {
@@ -137,6 +162,7 @@ namespace detail
         }
 
         WidgetRef                            page_;
+        std::shared_ptr<FocusNode>           focus_node_;
         int                                  version_ = 0;
         std::shared_ptr<AnimationController> animation_;
         std::shared_ptr<AnimationController> secondary_;
