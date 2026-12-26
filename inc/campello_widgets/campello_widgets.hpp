@@ -96,6 +96,9 @@
 #include <campello_widgets/widgets/video_player.hpp>
 #include <campello_widgets/widgets/raw_custom_paint.hpp>
 #include <campello_widgets/ui/render_custom_paint.hpp>
+#include <campello_widgets/ui/render_custom_single_child_layout_box.hpp>
+#include <campello_widgets/ui/single_child_layout_delegate.hpp>
+#include <campello_widgets/ui/relative_rect.hpp>
 
 // Phase 6 infrastructure
 #include <campello_widgets/widgets/single_child_render_object_widget.hpp>
@@ -345,7 +348,9 @@
 #include <campello_widgets/widgets/primary_action_button.hpp>
 #include <campello_widgets/widgets/floating_action_button.hpp>
 #include <campello_widgets/widgets/snack_bar.hpp>
+#include <campello_widgets/widgets/popup_menu.hpp>
 #include <campello_widgets/widgets/popup_menu_button.hpp>
+#include <campello_widgets/widgets/custom_single_child_layout.hpp>
 #include <campello_widgets/widgets/dropdown_button.hpp>
 #include <campello_widgets/widgets/tab_bar.hpp>
 #include <campello_widgets/ui/render_page_view.hpp>

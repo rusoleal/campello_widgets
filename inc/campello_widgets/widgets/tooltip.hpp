@@ -51,7 +51,7 @@ namespace systems::leal::campello_widgets
 
         /**
          * @brief When set, the tooltip bubble renders as a frosted/liquid-
-         * glass panel — see `PopupMenuButton::backdrop_filter`'s doc for
+         * glass panel — see `PopupMenuThemeData::backdrop_filter`'s doc for
          * the same mechanism.
          */
         std::optional<ImageFilter> backdrop_filter;

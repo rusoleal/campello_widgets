@@ -507,3 +507,52 @@ TEST(Window, KindIsTheOneRequested)
     EXPECT_EQ(controller->kind(), cw::WindowKind::dialog);
     EXPECT_EQ(controller->platformWindow()->kind(), cw::WindowKind::regular);
 }
+
+namespace
+{
+    // Records the Navigator its context finds.
+    class WinTestNavigatorProbe : public cw::StatelessWidget
+    {
+    public:
+        mutable cw::NavigatorState* navigator = nullptr;
+        mutable int                 builds    = 0;
+        cw::WidgetRef build(cw::BuildContext& context) const override
+        {
+            navigator = cw::Navigator::of(context);
+            ++builds;
+            return std::make_shared<cw::SizedBox>(30.0f, 20.0f);
+        }
+    };
+}
+
+TEST(Window, TheHostedChildIsOnARootNavigatorAndFollowsTheWindowWidget)
+{
+    // As Flutter's WidgetsApp: the window's child is its root Navigator's
+    // first route, so showMenu() and other routes work from inside it.
+    WinTestPlatform platform;
+    cw::View main_view;
+    auto controller = cw::WindowController::create({.size = {300.0f, 200.0f}});
+
+    bool show = true;
+    auto probe = std::make_shared<WinTestNavigatorProbe>();
+    auto host = std::make_shared<WinTestHost>();
+    host->controller = controller; host->hosted = probe; host->show_window = &show;
+    auto root = winTestMount(main_view, host);
+    ASSERT_NE(probe->navigator, nullptr);
+    EXPECT_EQ(probe->navigator->parentNavigator(), nullptr);
+    EXPECT_FALSE(probe->navigator->canPop());
+
+    // A new child for the window: its first route shows it.
+    auto next = std::make_shared<WinTestNavigatorProbe>();
+    auto host2 = std::make_shared<WinTestHost>();
+    host2->controller = controller; host2->hosted = next; host2->show_window = &show;
+    {
+        cw::View::Scope scope(&main_view);
+        root->update(std::make_shared<cw::MediaQuery>(cw::MediaQueryData{}, host2));
+        cw::Element::buildScope();
+    }
+    EXPECT_GE(next->builds, 1);
+    EXPECT_EQ(next->navigator, probe->navigator) << "the same root Navigator";
+
+    root->unmount();
+}

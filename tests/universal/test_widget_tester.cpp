@@ -233,24 +233,30 @@ TEST(WidgetTester, ATextFieldRebuiltOnTheSameFocusNodeStillTakesItsKeys)
 
 TEST(WidgetTester, TappingAPopupMenuItemClosesTheMenu)
 {
-    // Choosing an item closes the menu at once (a WidgetTester rebuilds
-    // synchronously), destroying the recognizers the tap's arena still
-    // holds: the arena must not call them afterwards.
+    // Choosing an item pops the menu's route: the item's tap must not be
+    // called on recognizers the closing menu destroys.
     std::string chosen;
-    auto menu = std::make_shared<cw::PopupMenuButton>();
+    auto menu = std::make_shared<cw::PopupMenuButton<std::string>>();
     menu->child = cw::SizedBox::create(80.0f, 30.0f, std::make_shared<cw::Text>("Menu"));
-    for (const char* name : {"One", "Two"})
-        menu->items.push_back(cw::PopupMenuItem{name, {}, true, false, [&chosen, name] { chosen = name; }});
-    auto entry = std::make_shared<cw::OverlayEntry>();
-    entry->child = cw::Align::create(cw::Alignment::topLeft(), menu);
+    menu->item_builder = [](cw::BuildContext&) {
+        std::vector<cw::PopupMenuEntryRef<std::string>> items;
+        for (const char* name : {"One", "Two"})
+            items.push_back(std::make_shared<cw::PopupMenuItem<std::string>>(name, std::make_shared<cw::Text>(name)));
+        return items;
+    };
+    menu->on_selected = [&chosen](const std::string& v) { chosen = v; };
+    auto home = std::make_shared<cw::PageRouteBuilder<>>(
+        [menu](cw::BuildContext&, auto, auto) -> cw::WidgetRef { return cw::Align::create(cw::Alignment::topLeft(), menu); });
+    auto navigator = std::make_shared<cw::Navigator>();
+    navigator->initial_route = home;
     cwt::WidgetTester tester({400.0f, 300.0f});
-    tester.pumpWidget(std::make_shared<cw::Overlay>(std::vector<std::shared_ptr<cw::OverlayEntry>>{entry}));
+    tester.pumpWidget(navigator);
 
     ASSERT_TRUE(tester.tap(tester.findText("Menu")));
-    tester.pump();
+    tester.pumpAndSettle();
     ASSERT_NE(tester.findText("Two"), nullptr);
     ASSERT_TRUE(tester.tap(tester.findText("Two")));
-    tester.pump();
+    tester.pumpAndSettle();
     EXPECT_EQ(chosen, "Two");
     EXPECT_EQ(tester.findText("Two"), nullptr);
 }

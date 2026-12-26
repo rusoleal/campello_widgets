@@ -219,6 +219,7 @@ namespace systems::leal::campello_widgets
         RenderBox*                        root_ = nullptr;
         std::shared_ptr<OverlayEntry>     overlay_entry_;  ///< hosts `child` in the window's Overlay
         WidgetRef                         overlay_;
+        WidgetRef                         navigator_;      ///< the window's root Navigator, in the overlay
     };
 
 } // namespace systems::leal::campello_widgets

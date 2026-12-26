@@ -151,7 +151,7 @@ namespace systems::leal::campello_widgets
 
             WidgetRef bubble;
             if (w.backdrop_filter.has_value()) {
-                // See PopupMenuButton::open()'s identical composition for
+                // See the popup menu panel's identical composition (popup_menu.cpp) for
                 // why the shadow needs its own DecoratedBox wrapping the
                 // BackdropFilter rather than a flat fill.
                 auto bf    = std::make_shared<BackdropFilter>();

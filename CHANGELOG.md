@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+- **Menus are Flutter's** (`popup_menu.hpp`; `popup_menu_button.hpp` includes it). A menu is a route: `showMenu<T>(ctx, position, items, options)` pushes it on the Navigator above `ctx` and returns a `Future<std::optional<T>>` of the chosen value, empty when the menu is dismissed. It is laid out as Flutter's: its top at `position.top` (or the initial value's item over the middle of `position`), its left edge at `position.left` when there is more room to the right and its right edge at `position.right` otherwise, 8 px inside the screen, 112 to 280 px wide in 56 px steps; the panel grows from its top end corner and the items fade in one after another (300 ms). To migrate:
+  - `PopupMenuButton` is `PopupMenuButton<T>`: `item_builder` returns the entries, `on_selected(const T&)` gets the chosen one's value, and there are `initial_value`, `on_opened`, `on_canceled`, `tooltip` ("Show menu"; empty for none), `icon`, `offset`, `enabled`, `position` (`PopupMenuPosition::over`, as Flutter's, or `under`) and `constraints`. `popup_color` is `color`; `menu_min_width` is `constraints`.
+  - `PopupMenuItem` (a struct) is `PopupMenuItem<T>`, a widget: `value`, `child`, `on_tap`, `enabled`, `padding`, `text_style`, `mouse_cursor`. A tap pops the menu with its value, then runs `on_tap`. `is_divider` is `PopupMenuDivider<T>`. Also `CheckedPopupMenuItem<T>` (`checked`).
+  - **A menu needs a Navigator above it**, as in Flutter (it asserts otherwise). A `Window` now has a root Navigator (as Flutter's `WidgetsApp`), with the window's child its first route. An app that builds its own root Overlay puts a Navigator in it, as the gallery does: `Navigator` with `initial_route` a `PageRouteBuilder<>` returning the app. This includes the toolbar's overflow menu and every design system's `buildPopupMenuButton()`.
+- **`Flex` stretching to an unbounded cross axis** lays its children out loosely and takes the widest (Flutter asserts there), as a stretched column's intrinsic width: `IntrinsicWidth` around a stretched `Column` now gets the widest child's width instead of an infinite one.
+
+### Added
+- `RelativeRect` (Flutter's): `fromLTRB`, `fromRect`, `fromSize`, `toRect`, `toSize`, `shift`, `inflate`, `deflate`.
+- `CustomSingleChildLayout` and `SingleChildLayoutDelegate` (`getSize`, `getConstraintsForChild`, `getPositionForChild`, `shouldRelayout`), with `RenderCustomSingleChildLayoutBox`.
+- `PopupMenuTheme` / `PopupMenuThemeData`: `color`, `elevation`, `border_radius`, `menu_padding`, `text_style`, `position`, `icon_color`, `icon_size`, and `backdrop_filter` (a frosted panel). The themes at `showMenu()`'s context are carried to the menu, which is built under the Navigator (Flutter's `InheritedTheme.capture`). Unset, a menu takes Material 3's look from the tokens: surface container, elevation level 2, a 4 px corner, 14 px on-surface labels, a hover highlight.
+- `Navigator::of(ctx, root_navigator)`, `NavigatorState::parentNavigator()` and `paintedRect()` (where the navigator is on screen, which positions relative to it are relative to).
+- Tests: `test_popup_menu.cpp` (results, layout, entries, `PopupMenuButton`, themes, `Navigator::of`), a `Window` test for its root Navigator.
+
 ## [0.59.0] - 2026-12-25
 
 ### Changed (breaking)

@@ -1300,8 +1300,8 @@ static bool renderAndroidCase(const cw::DesignSystem& ds, const Case& c, const s
     // of its trigger with nothing else on screen looks identical to just
     // stacking [trigger, menu] in a Column — DropdownMenu's default
     // position is exactly that, no runtime anchor lookup needed. Building
-    // the menu panel by hand here (mirroring PopupMenuButtonState::open()'s
-    // private construction, which isn't reusable outside a live tap).
+    // the menu panel by hand here (after the menu showMenu() builds, in
+    // src/widgets/popup_menu.cpp, which only a live route can show).
     if (c.builder == "popupMenuButton" && c.state == "open") {
         const auto& colors = ds.tokens().colors;
         constexpr float kItemRowHeight    = 48.0f;
@@ -1314,10 +1314,8 @@ static bool renderAndroidCase(const cw::DesignSystem& ds, const Case& c, const s
             padded->child   = std::make_shared<Text>(
                 label, TextStyle{}.withFontSize(14.0f).withColor(colors.on_surface));
 
-            // 48dp row height + width_factor=1.0 shrink-wrap — see the
-            // identical fix (and its full rationale) just applied to
-            // PopupMenuButtonState::open()'s own item construction in
-            // src/widgets/popup_menu_button.cpp.
+            // 48dp row height + width_factor=1.0 shrink-wrap, as
+            // detail::buildPopupMenuItem() in src/widgets/popup_menu.cpp.
             auto align = std::make_shared<Align>();
             align->alignment    = Alignment::centerLeft();
             align->width_factor = 1.0f;
@@ -1332,10 +1330,8 @@ static bool renderAndroidCase(const cw::DesignSystem& ds, const Case& c, const s
         }
         auto itemsCol = std::make_shared<Column>();
         itemsCol->main_axis_size       = MainAxisSize::min;
-        // start, not stretch — see the identical fix (and its full
-        // rationale) just applied to
-        // PopupMenuButtonState::open()'s own item Column in
-        // src/widgets/popup_menu_button.cpp.
+        // start, not stretch: a static stand-in for the real menu's
+        // IntrinsicWidth(56 px steps) around a stretched column.
         itemsCol->cross_axis_alignment = CrossAxisAlignment::start;
         itemsCol->children             = std::move(item_widgets);
 

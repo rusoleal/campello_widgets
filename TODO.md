@@ -376,16 +376,25 @@ Widgets identified as missing after comparing against Flutter's widget catalog.
         `push` returning a `Future`; Flutter's `TransitionRoute` / `ModalRoute` / `PopupRoute`, each
         owning its animation and transitions; a barrier (`barrierDismissible`, `barrierColor`,
         `barrierLabel`). `PageRoute` keeps working.
-  - [ ] Menus: `RelativeRect`; `PopupMenuEntry`, `PopupMenuItem<T>`, `CheckedPopupMenuItem`,
+  - [x] Menus: `RelativeRect`; `PopupMenuEntry`, `PopupMenuItem<T>`, `CheckedPopupMenuItem`,
         `PopupMenuDivider`; `showMenu` on a popup route with Flutter's layout (top at
         `position.top`, left or right edge by the side with more room, 8 px inside the screen;
         112–280 px wide in 56 px steps); `PopupMenuButton` rebuilt on it (`itemBuilder`,
         `initialValue`, `onCanceled`, `PopupMenuPosition.over` by default). Breaks its API.
+        With them `CustomSingleChildLayout`, `PopupMenuTheme`, `Navigator::of(ctx, root_navigator)`
+        and a root Navigator in every `Window`.
   - [ ] `showDialog` on a `DialogRoute`, returning a `Future`. Breaks its API.
   - [ ] Parity gaps found on the way: `PageTransitionsTheme` (so `MaterialPageRoute` takes the
         platform's transition); `Curves` (`easeIn`, `easeOut`, `easeInOut` are polynomials, not
         Flutter's cubics); `TickerMode` for offstage routes; `PopScope` (routes that refuse a pop);
-        `Navigator` pages API and named routes (`onGenerateRoute`).
+        `Navigator` pages API and named routes (`onGenerateRoute`); a `WidgetsApp` (MediaQuery,
+        Overlay and root Navigator in one widget: an app's own root adds each today); a menu
+        taller than the screen scrolls in Flutter (here it is clamped: the viewport can't be
+        measured for `IntrinsicWidth`); a route's `FocusScope` (focus moves into a pushed route;
+        Escape pops a menu, arrow keys move between its items); a general
+        `RenderBox::localToGlobal` (a button reads its on-screen rect from its last paint);
+        `Flex` gives non-flex children the rest of the main axis, where Flutter's gives them
+        unbounded room.
 
 ### Decoration / Painting
 - [x] `DecoratedBox` + `BoxDecoration` — borders, shadows, border-radius (`BoxShadow`, `BoxBorder`, `DecorationPosition`)

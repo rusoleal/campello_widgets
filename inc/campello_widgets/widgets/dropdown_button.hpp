@@ -123,7 +123,7 @@ namespace systems::leal::campello_widgets
 
         /**
          * @brief When set, the dropdown menu renders as a frosted/liquid-
-         * glass panel — see `PopupMenuButton::backdrop_filter`'s doc for the
+         * glass panel — see `PopupMenuThemeData::backdrop_filter`'s doc for the
          * same mechanism.
          */
         std::optional<ImageFilter>       backdrop_filter;
@@ -294,7 +294,7 @@ namespace systems::leal::campello_widgets
 
                 WidgetRef menu_box;
                 if (w.backdrop_filter.has_value()) {
-                    // See PopupMenuButton::open()'s identical composition
+                    // See the popup menu panel's identical composition (popup_menu.cpp)
                     // for why the shadow needs its own DecoratedBox wrapping
                     // the BackdropFilter rather than a flat fill.
                     auto bf    = std::make_shared<BackdropFilter>();

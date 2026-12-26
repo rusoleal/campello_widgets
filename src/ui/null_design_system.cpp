@@ -570,26 +570,23 @@ namespace systems::leal::campello_widgets
     WidgetRef NullDesignSystem::buildPopupMenuButton(const PopupMenuConfig& cfg) const
     {
         const auto& c = tokens_.colors;
-        std::vector<PopupMenuItem> items;
-        for (const auto& item : cfg.items) {
-            PopupMenuItem pmi;
-            pmi.label   = item.label;
-            pmi.enabled = true;
-            pmi.on_tap  = item.on_selected;
-            if (!item.label.empty()) {
-                TextStyle ts;
-                ts.font_size = 14.0f;
-                ts.color = c.on_surface;
-                pmi.child = std::make_shared<Text>(item.label, ts);
-            }
-            items.push_back(std::move(pmi));
-        }
 
-        auto pmb = std::make_shared<PopupMenuButton>();
-        pmb->items         = std::move(items);
-        pmb->on_selected   = cfg.on_selected;
-        pmb->child         = cfg.child;
-        pmb->popup_color   = c.surface;
+        TextStyle label_style;
+        label_style.font_size = 14.0f;
+        label_style.color     = c.on_surface;
+        auto pmb = std::make_shared<PopupMenuButton<size_t>>();
+        pmb->item_builder = [items = cfg.items, label_style](BuildContext&) {
+            std::vector<PopupMenuEntryRef<size_t>> entries;
+            for (size_t i = 0; i < items.size(); ++i)
+                entries.push_back(std::make_shared<PopupMenuItem<size_t>>(i, std::make_shared<Text>(items[i].label, label_style)));
+            return entries;
+        };
+        pmb->on_selected = [items = cfg.items, on_selected = cfg.on_selected](const size_t& i) {
+            if (i < items.size() && items[i].on_selected) items[i].on_selected();
+            if (on_selected) on_selected(i);
+        };
+        pmb->child = cfg.child;
+        pmb->color = c.surface;
         pmb->border_radius = tokens_.shape.radius_md;
         pmb->elevation     = 0.0f;
         return pmb;
