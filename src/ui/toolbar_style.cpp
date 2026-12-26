@@ -310,15 +310,7 @@ namespace systems::leal::campello_widgets
                 const auto& w = widget();
                 const auto& s = w.style;
                 bool selected = false;
-                std::vector<PopupMenuItem> items;
-                for (const auto& it : w.hidden) {
-                    selected = selected || it.selected;
-                    PopupMenuItem entry;
-                    entry.label   = !it.label.empty() ? it.label : it.tooltip;
-                    entry.enabled = it.enabled && static_cast<bool>(it.on_pressed);
-                    entry.on_tap  = it.on_pressed;
-                    items.push_back(std::move(entry));
-                }
+                for (const auto& it : w.hidden) selected = selected || it.selected;
                 const Color fg = selected ? s.selected_foreground : s.foreground;
                 TextStyle glyph = s.label_style;
                 glyph.font_size = s.icon_size;
@@ -337,9 +329,22 @@ namespace systems::leal::campello_widgets
                 auto pill        = std::make_shared<DecoratedBox>();
                 pill->decoration = fill;
                 pill->child      = layer;
-                auto menu   = std::make_shared<PopupMenuButton>();
-                menu->items = std::move(items);
-                menu->child = std::make_shared<SizedBox>(s.item_extent, s.item_extent, std::make_shared<Center>(pill));
+                auto menu          = std::make_shared<PopupMenuButton<size_t>>();
+                menu->item_builder = [hidden = w.hidden](BuildContext&) {
+                    std::vector<PopupMenuEntryRef<size_t>> entries;
+                    for (size_t i = 0; i < hidden.size(); ++i) {
+                        const auto& it = hidden[i];
+                        entries.push_back(std::make_shared<PopupMenuItem<size_t>>(
+                            i, std::make_shared<Text>(!it.label.empty() ? it.label : it.tooltip),
+                            it.enabled && static_cast<bool>(it.on_pressed)));
+                    }
+                    return entries;
+                };
+                menu->on_selected = [hidden = w.hidden](const size_t& i) {
+                    if (i < hidden.size() && hidden[i].on_pressed) hidden[i].on_pressed();
+                };
+                menu->tooltip = "";   // the toolbar's own "more" tooltip is around it
+                menu->child   = std::make_shared<SizedBox>(s.item_extent, s.item_extent, std::make_shared<Center>(pill));
 
                 // Pressed while a pointer is down on it (the menu takes the tap).
                 auto press              = std::make_shared<Listener>();

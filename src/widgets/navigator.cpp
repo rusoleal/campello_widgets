@@ -7,10 +7,52 @@
 #include <campello_widgets/ui/stack_fit.hpp>
 #include <campello_widgets/ui/key.hpp>
 
+#include <campello_widgets/widgets/single_child_render_object_widget.hpp>
+#include <campello_widgets/ui/render_box.hpp>
+
 #include <algorithm>
 
 namespace systems::leal::campello_widgets
 {
+
+namespace
+{
+    /// Takes its constraints' size and records where it was painted on screen.
+    class RenderNavigatorBounds : public RenderBox
+    {
+    public:
+        std::shared_ptr<std::optional<Rect>> out;
+
+        void performLayout() override
+        {
+            if (child_) { layoutChild(*child_, constraints_); size_ = child_->size(); }
+            else size_ = constraints_.constrain({constraints_.max_width, constraints_.max_height});
+        }
+
+        void performPaint(PaintContext& context, const Offset& offset) override
+        {
+            if (out) *out = computeGlobalRect(context, offset);
+            paintChild(context, offset);
+        }
+    };
+
+    class NavigatorBounds : public SingleChildRenderObjectWidget
+    {
+    public:
+        std::shared_ptr<std::optional<Rect>> out;
+
+        std::shared_ptr<RenderObject> createRenderObject() const override
+        {
+            auto r = std::make_shared<RenderNavigatorBounds>();
+            r->out = out;
+            return r;
+        }
+        void updateRenderObject(RenderObject& ro) const override
+        {
+            static_cast<RenderNavigatorBounds&>(ro).out = out;
+        }
+    };
+}
 
 // --------------------------------------------------------------------------
 // RouteBase
@@ -34,10 +76,13 @@ std::unique_ptr<StateBase> Navigator::createState() const
     return std::make_unique<NavigatorState>();
 }
 
-NavigatorState* Navigator::of(BuildContext& ctx)
+NavigatorState* Navigator::of(BuildContext& ctx, bool root_navigator)
 {
     const auto* scope = ctx.dependOnInheritedWidgetOfExactType<NavigatorScope>();
-    return scope ? scope->state : nullptr;
+    NavigatorState* nav = scope ? scope->state : nullptr;
+    if (root_navigator)
+        while (nav && nav->parentNavigator()) nav = nav->parentNavigator();
+    return nav;
 }
 
 void Navigator::pop(BuildContext& ctx)
@@ -339,8 +384,9 @@ void NavigatorState::replaceTop(std::shared_ptr<RouteBase> route, const std::any
 Element* NavigatorState::elementForRoute(RouteBase* route) const
 {
     if (!route) return nullptr;
-    Element* scope_elem = element() ? element()->firstChildElement() : nullptr; // NavigatorScope
-    Element* stack_elem = scope_elem ? scope_elem->firstChildElement() : nullptr; // the Stack
+    Element* scope_elem  = element() ? element()->firstChildElement() : nullptr;   // NavigatorScope
+    Element* bounds_elem = scope_elem ? scope_elem->firstChildElement() : nullptr; // NavigatorBounds
+    Element* stack_elem  = bounds_elem ? bounds_elem->firstChildElement() : nullptr; // the Stack
     if (!stack_elem) return nullptr;
 
     ObjectKey target(route);
@@ -360,7 +406,8 @@ Element* NavigatorState::elementForRoute(RouteBase* route) const
 
 WidgetRef NavigatorState::build(BuildContext& ctx)
 {
-    (void)ctx;
+    // The navigator this one is in: the scope this one provides is below.
+    parent_ = Navigator::of(ctx);
     // From the top down: once a route that is opaque has fully come in, the
     // routes below it are covered -- kept built offstage if they maintain
     // their state, dropped if not (as Flutter's overlay does).
@@ -384,11 +431,13 @@ WidgetRef NavigatorState::build(BuildContext& ctx)
     }
     std::reverse(layers.begin(), layers.end());
 
-    auto stack_widget = Stack::create(StackFit::expand, std::move(layers));
+    auto bounds   = std::make_shared<NavigatorBounds>();
+    bounds->out   = painted_rect_;
+    bounds->child = Stack::create(StackFit::expand, std::move(layers));
 
     auto scope   = std::make_shared<NavigatorScope>();
     scope->state = this;
-    scope->child = std::move(stack_widget);
+    scope->child = std::move(bounds);
     return scope;
 }
 

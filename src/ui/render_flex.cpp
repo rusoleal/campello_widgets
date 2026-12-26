@@ -35,6 +35,12 @@ namespace systems::leal::campello_widgets
         float max_cross_child = 0.0f;
         int   total_flex      = 0;
 
+        // Stretching to an unbounded cross axis (Flutter asserts there): lay
+        // the children out loosely and take the widest, as a stretched
+        // column's intrinsic width is in Flutter -- what IntrinsicWidth
+        // measures it with here.
+        const bool stretch = cross_axis_alignment == CrossAxisAlignment::stretch && std::isfinite(max_cross);
+
         for (auto& fc : flex_children_)
         {
             if (!fc.box) continue;
@@ -47,7 +53,7 @@ namespace systems::leal::campello_widgets
                 ? BoxConstraints{0.0f, remaining_main, 0.0f, max_cross}
                 : BoxConstraints{0.0f, max_cross, 0.0f, remaining_main};
 
-            if (cross_axis_alignment == CrossAxisAlignment::stretch)
+            if (stretch)
             {
                 if (is_h) { cc.min_height = cc.max_height = max_cross; }
                 else      { cc.min_width  = cc.max_width  = max_cross; }
@@ -74,7 +80,7 @@ namespace systems::leal::campello_widgets
                 const float main_size = (fc.flex / static_cast<float>(total_flex)) * free;
 
                 BoxConstraints cc;
-                if (cross_axis_alignment == CrossAxisAlignment::stretch)
+                if (stretch)
                 {
                     cc = is_h ? BoxConstraints::tight(main_size, max_cross)
                               : BoxConstraints::tight(max_cross, main_size);
@@ -95,8 +101,7 @@ namespace systems::leal::campello_widgets
         // Compute own size.
         const float main_size  = (main_axis_size == MainAxisSize::max && std::isfinite(max_main))
             ? max_main : allocated_main;
-        const float cross_size = (cross_axis_alignment == CrossAxisAlignment::stretch)
-            ? max_cross : max_cross_child;
+        const float cross_size = stretch ? max_cross : max_cross_child;
 
         size_ = is_h
             ? constraints_.constrain({main_size, cross_size})

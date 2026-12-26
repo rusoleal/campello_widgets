@@ -3970,7 +3970,14 @@ namespace systems::leal::campello_widgets
 
         auto shell = std::make_shared<GalleryShell>();
         shell->controller = nav_controller;
-        auto entry = std::make_shared<OverlayEntry>(shell);
+        // A root Navigator, as Flutter's MaterialApp has: menus (showMenu(),
+        // PopupMenuButton) are routes pushed on it.
+        auto root_navigator = std::make_shared<Navigator>();
+        root_navigator->initial_route = std::make_shared<PageRouteBuilder<>>(
+            [shell](BuildContext&, std::shared_ptr<AnimationController>, std::shared_ptr<AnimationController>) -> WidgetRef {
+                return shell;
+            });
+        auto entry = std::make_shared<OverlayEntry>(root_navigator);
         auto overlay = std::make_shared<Overlay>(
             std::vector<std::shared_ptr<OverlayEntry>>{ entry });
 

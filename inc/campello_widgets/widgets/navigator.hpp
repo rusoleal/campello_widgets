@@ -4,6 +4,7 @@
 #include <campello_widgets/widgets/inherited_widget.hpp>
 #include <campello_widgets/ui/animation_controller.hpp>
 #include <campello_widgets/ui/future.hpp>
+#include <campello_widgets/ui/rect.hpp>
 
 #include <any>
 #include <functional>
@@ -259,8 +260,12 @@ public:
 
     std::unique_ptr<StateBase> createState() const override;
 
-    /** @brief The nearest NavigatorState above `ctx`, or nullptr. */
-    static NavigatorState* of(BuildContext& ctx);
+    /**
+     * @brief Flutter's `Navigator.of(context, rootNavigator:)`: the nearest
+     * NavigatorState above `ctx`, or the outermost one with
+     * `root_navigator`; nullptr if there is none.
+     */
+    static NavigatorState* of(BuildContext& ctx, bool root_navigator = false);
 
     /** @brief Flutter's `Navigator.push(context, route)`. */
     template<typename R>
@@ -381,6 +386,16 @@ public:
     /** @brief Rebuilds the navigator's layers (RouteBase::changedInternalState). */
     void routesChanged() { setState([]{}); }
 
+    /** @brief The Navigator this one is inside, or nullptr for a root one. */
+    NavigatorState* parentNavigator() const noexcept { return parent_; }
+
+    /**
+     * @brief Where the navigator is on screen, as of its last paint (none
+     * before it): what positions relative to it, as showMenu()'s, are
+     * relative to (Flutter takes them from its overlay's RenderBox).
+     */
+    std::optional<Rect> paintedRect() const { return *painted_rect_; }
+
 private:
     enum class Lifecycle { present, popping, replaced };
 
@@ -396,6 +411,8 @@ private:
     /// Cleared on dispose, so a pending cleanup knows the navigator is gone.
     std::shared_ptr<bool>   alive_ = std::make_shared<bool>(true);
     bool                    cleanup_scheduled_ = false;
+    NavigatorState*         parent_ = nullptr;
+    std::shared_ptr<std::optional<Rect>> painted_rect_ = std::make_shared<std::optional<Rect>>();
 
     /// After a route's animation changes status: drop the routes that have
     /// left and rebuild, as a microtask -- never inside the controller's own

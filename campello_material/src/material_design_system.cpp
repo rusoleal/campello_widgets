@@ -1027,20 +1027,6 @@ namespace systems::leal::campello_widgets
     WidgetRef MaterialDesignSystem::buildPopupMenuButton(const PopupMenuConfig& cfg) const
     {
         const auto& c = tokens_.colors;
-        std::vector<PopupMenuItem> items;
-        for (const auto& item : cfg.items) {
-            PopupMenuItem pmi;
-            pmi.label   = item.label;
-            pmi.enabled = true;
-            pmi.on_tap  = item.on_selected;
-            if (!item.label.empty()) {
-                TextStyle ts;
-                ts.font_size = 14.0f;
-                ts.color = c.on_surface;
-                pmi.child = std::make_shared<Text>(item.label, ts);
-            }
-            items.push_back(std::move(pmi));
-        }
 
         // Real M3 DropdownMenu uses the surfaceContainer tonal role, not
         // plain surface — confirmed by sampling a real Compose capture
@@ -1053,19 +1039,25 @@ namespace systems::leal::campello_widgets
             ? Color::fromARGB(0xFF211F26)
             : Color::fromARGB(0xFFF3EDF7);
 
-        auto pmb = std::make_shared<PopupMenuButton>();
-        pmb->items         = std::move(items);
-        pmb->on_selected   = cfg.on_selected;
-        pmb->child         = cfg.child;
-        pmb->popup_color     = surface_container;
+        TextStyle label_style;
+        label_style.font_size = 14.0f;
+        label_style.color     = c.on_surface;
+        auto pmb = std::make_shared<PopupMenuButton<size_t>>();
+        pmb->item_builder = [items = cfg.items, label_style](BuildContext&) {
+            std::vector<PopupMenuEntryRef<size_t>> entries;
+            for (size_t i = 0; i < items.size(); ++i)
+                entries.push_back(std::make_shared<PopupMenuItem<size_t>>(i, std::make_shared<Text>(items[i].label, label_style)));
+            return entries;
+        };
+        pmb->on_selected = [items = cfg.items, on_selected = cfg.on_selected](const size_t& i) {
+            if (i < items.size() && items[i].on_selected) items[i].on_selected();
+            if (on_selected) on_selected(i);
+        };
+        pmb->child = cfg.child;
+        pmb->color = surface_container;
         pmb->border_radius   = tokens_.shape.radius_xs;
         pmb->elevation       = tokens_.elevation.level2;
-        // Real M3 DropdownMenu enforces a 112dp minimum width — confirmed
-        // against a real capture (two one-word items rendered at ~318px
-        // physical / 2.625 DPR ≈ 118dp, matching spec within antialiasing
-        // noise) rather than shrinking to the "One"/"Two" labels' own
-        // much narrower natural width.
-        pmb->menu_min_width  = 112.0f;
+        // The menu is 112 to 280 dp wide, as M3's (showMenu()'s default).
         return pmb;
     }
 

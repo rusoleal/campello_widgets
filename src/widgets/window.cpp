@@ -1,6 +1,10 @@
 #include <campello_widgets/widgets/window.hpp>
 #include <campello_widgets/widgets/media_query.hpp>
 #include <campello_widgets/widgets/overlay.hpp>
+#include <campello_widgets/widgets/inherited_widget.hpp>
+#include <campello_widgets/widgets/navigator.hpp>
+#include <campello_widgets/widgets/pages.hpp>
+#include <campello_widgets/widgets/stateless_widget.hpp>
 #include <campello_widgets/ui/render_box.hpp>
 #include <campello_widgets/ui/render_sized_box.hpp>
 #include <campello_widgets/ui/view.hpp>
@@ -10,6 +14,48 @@
 
 namespace systems::leal::campello_widgets
 {
+
+    namespace
+    {
+        /// The window's child, for its root route's page (WindowContentSlot).
+        class WindowContent : public InheritedWidget
+        {
+        public:
+            WidgetRef content;
+
+            WindowContent(WidgetRef c, WidgetRef navigator) : content(std::move(c)) { child = std::move(navigator); }
+
+            bool updateShouldNotify(const InheritedWidget& old) const override
+            {
+                return content != static_cast<const WindowContent&>(old).content;
+            }
+        };
+
+        /// The root route's page: the window's child, rebuilt when it changes.
+        class WindowContentSlot : public StatelessWidget
+        {
+        public:
+            WidgetRef build(BuildContext& ctx) const override
+            {
+                const auto* window = ctx.dependOnInheritedWidgetOfExactType<WindowContent>();
+                return window ? window->content : nullptr;
+            }
+        };
+
+        /// The root Navigator (Flutter's WidgetsApp has one), its first route the window's child.
+        WidgetRef makeRootNavigator()
+        {
+            auto page = std::make_shared<WindowContentSlot>();
+            auto route = std::make_shared<PageRouteBuilder<>>(
+                [page](BuildContext&, std::shared_ptr<AnimationController>, std::shared_ptr<AnimationController>) -> WidgetRef {
+                    return page;
+                },
+                RouteSettings{"/", {}});
+            auto navigator           = std::make_shared<Navigator>();
+            navigator->initial_route = std::move(route);
+            return navigator;
+        }
+    }
     // ======================================================================
     // WindowController
     // ======================================================================
@@ -396,13 +442,17 @@ namespace systems::leal::campello_widgets
         // and dialogs opened from inside it appear in it (Overlay::insert()
         // targets the window being handled). One stable entry whose child
         // is refreshed on each build: an Overlay keeps its first entries.
+        // In it, a root Navigator, as Flutter's WidgetsApp has, for the
+        // routes opened from the window (showMenu()'s); its first route
+        // shows the window's child.
         if (!overlay_entry_)
         {
             overlay_entry_ = std::make_shared<OverlayEntry>();
             overlay_       = std::make_shared<Overlay>(
                 std::vector<std::shared_ptr<OverlayEntry>>{ overlay_entry_ });
+            navigator_     = makeRootNavigator();
         }
-        overlay_entry_->child = windowWidget().child;
+        overlay_entry_->child = std::make_shared<WindowContent>(windowWidget().child, navigator_);
         if (auto* entry_state = overlay_entry_->entryState()) entry_state->markNeedsBuild();
 
         auto content = std::make_shared<MediaQuery>(data, overlay_);
@@ -438,6 +488,7 @@ namespace systems::leal::campello_widgets
         }
         overlay_entry_.reset();  // a fresh overlay for the next window
         overlay_.reset();
+        navigator_.reset();
         // Cleared before calling out: the platform may run other work
         // (re-entering here) while it releases the window's renderer.
         RenderBox* had_root = std::exchange(root_, nullptr);

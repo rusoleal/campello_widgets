@@ -59,7 +59,7 @@ namespace systems::leal::campello_widgets
 
         /**
          * @brief When set, the dialog surface renders as a frosted/liquid-
-         * glass panel — see `PopupMenuButton::backdrop_filter`'s doc for the
+         * glass panel — see `PopupMenuThemeData::backdrop_filter`'s doc for the
          * same mechanism. `background_color` (if set) becomes the glass
          * tint instead of a flat fill.
          */
