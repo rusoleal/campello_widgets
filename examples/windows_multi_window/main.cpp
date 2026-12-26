@@ -11,7 +11,7 @@
 //
 // CW_MULTIWINDOW_DEMO=1  opens the inspector and the About dialog at launch.
 // CW_MULTIWINDOW_DEMO=2  self-test: shared counter, per-window text input,
-//                        closing a dialog.
+//                        keys that write nothing, closing a dialog.
 // CW_MULTIWINDOW_DEMO=3  self-test: modal window, popup menu, main-window
 //                        close policy (quit).
 // CW_MULTIWINDOW_DEMO=4  self-test: MainWindowClose::keep_running.
@@ -173,6 +173,16 @@ namespace
         PostMessageW(h, WM_KEYDOWN, VK_ESCAPE, 1);
         PostMessageW(h, WM_KEYUP, VK_ESCAPE, 0xC0000001);
         std::printf("[demo] pressed Escape in '%s'\n", *title ? title : "(popup)");
+    }
+
+    // A key press as Windows sends it: the message loop adds the key's WM_CHAR.
+    void pressKey(const char* title, WPARAM vk, const char* name)
+    {
+        HWND h = windowTitled(title);
+        if (!h) { std::printf("[demo] no window titled '%s'\n", title); return; }
+        PostMessageW(h, WM_KEYDOWN, vk, 1);
+        PostMessageW(h, WM_KEYUP, vk, 0xC0000001);
+        std::printf("[demo] pressed %s in '%s'\n", name, title);
     }
 
     // What the window shows on screen, as a 32-bit BMP.
@@ -360,10 +370,10 @@ private:
         HWND main  = windowTitled("Multi-window");
         HWND popup = windowTitled("");
         HWND front = GetForegroundWindow();
-        std::printf("[demo] %s: count=%d inspector=%s about=%s prefs=%s menu=%s field='%s' "
+        std::printf("[demo] %s: count=%d inspector=%s about=%s prefs=%s menu=%s field='%s' (%zu bytes) "
                     "windows=%zu active='%s' main_enabled=%d main_blocked=%d\n",
                     step, count_, inspector_ ? "open" : "closed", about_ ? "open" : "closed",
-                    prefs_ ? "open" : "closed", menu_open_ ? "open" : "closed", field_->text().c_str(),
+                    prefs_ ? "open" : "closed", menu_open_ ? "open" : "closed", field_->text().c_str(), field_->text().size(),
                     ourWindows().size(),
                     front ? (isPopup(front) ? "(popup)" : titleOf(front).c_str()) : "(none)",
                     main ? (IsWindowEnabled(main) ? 1 : 0) : -1,
@@ -378,6 +388,12 @@ private:
         }
     }
 
+    void checkField(const char* expected)
+    {
+        std::printf("[demo] %s: the field holds '%s'\n",
+                    field_->text() == expected ? "ok" : "FAILED", expected);
+    }
+
     // CW_MULTIWINDOW_DEMO=2. Coordinates are logical pixels from the top-left
     // of each window's client area.
     void runSelfTest()
@@ -389,6 +405,14 @@ private:
             [this] { clickInWindow("Inspector", 180.0f, kInspectorFieldY); },
             [this] { typeInWindow("Inspector", "hi"); },
             [this] { report("typed into the inspector's field"); captureAllWindows("2_after_typing"); },
+            // Keys that write nothing also send a WM_CHAR: only the 'i' goes.
+            [] { pressKey("Inspector", VK_BACK, "Backspace"); },
+            [this] { report("after Backspace"); checkField("h"); },
+            [] { pressKey("Inspector", VK_RETURN, "Enter"); },
+            [this] { report("after Enter"); checkField("h"); },
+            // Ctrl+A: the selection stays (0x01 is the WM_CHAR it sends).
+            [this] { field_->selectAll(); typeInWindow("Inspector", "\x01"); },
+            [this] { report("after Ctrl+A"); checkField("h"); },
             [this] { typeInWindow("Multi-window", "x"); },  // the main window has no text field
             [this] { report("typed into the main window"); },
             [this] { clickInWindow("About", 150.0f, kAboutCloseY); },

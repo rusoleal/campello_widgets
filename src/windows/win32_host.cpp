@@ -21,6 +21,7 @@
 #include <campello_gpu/surface.hpp>
 #include <campello_gpu/constants/pixel_format.hpp>
 
+#include "char_message.hpp"
 #include "d3d_draw_backend.hpp"
 #include "../ui/pen_lean.hpp"
 
@@ -1118,6 +1119,8 @@ namespace systems::leal::campello_widgets::win32
             // UTF-16: combine surrogate pairs into one code point.
             static wchar_t high_surrogate = 0;
             const wchar_t ch = static_cast<wchar_t>(wparam);
+            // Backspace, Enter, Ctrl+A...: WM_KEYDOWN already handled the key.
+            if (!win32::isTextCharacter(ch)) return 0;
             uint32_t code_point = ch;
             if (ch >= 0xD800 && ch <= 0xDBFF) { high_surrogate = ch; return 0; }
             if (ch >= 0xDC00 && ch <= 0xDFFF)
