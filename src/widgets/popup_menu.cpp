@@ -20,6 +20,7 @@
 #include <campello_widgets/widgets/padding.hpp>
 #include <campello_widgets/widgets/row.hpp>
 #include <campello_widgets/widgets/single_child_render_object_widget.hpp>
+#include <campello_widgets/widgets/single_child_scroll_view.hpp>
 #include <campello_widgets/widgets/sized_box.hpp>
 #include <campello_widgets/widgets/stateful_element.hpp>
 #include <campello_widgets/widgets/text.hpp>
@@ -322,9 +323,13 @@ namespace systems::leal::campello_widgets
 
                     const BoxConstraints limits = b.constraints.value_or(
                         BoxConstraints{kMenuMinWidth, kMenuMaxWidth, 0.0f, std::numeric_limits<float>::infinity()});
+                    // Flutter's: the items scroll when the menu is taller
+                    // than the space the route gives it (the window, less
+                    // its padding), its padding scrolling with them.
+                    auto scroll = std::make_shared<SingleChildScrollView>(
+                        std::make_shared<Padding>(s.menu_padding, std::make_shared<DefaultTextStyle>(s.text_style, list)));
                     WidgetRef content = std::make_shared<ConstrainedBox>(
-                        limits, std::make_shared<IntrinsicWidth>(kMenuWidthStep,
-                            std::make_shared<Padding>(s.menu_padding, std::make_shared<DefaultTextStyle>(s.text_style, list))));
+                        limits, std::make_shared<IntrinsicWidth>(kMenuWidthStep, scroll));
 
                     // The panel grows from its top end corner.
                     auto grow           = std::make_shared<Align>(Alignment::topEnd(), content);
