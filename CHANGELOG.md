@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-26
+
 ### Changed (breaking)
 - **`showDialog` is Flutter's**: `showDialog<T>(ctx, builder, options)` shows `builder`'s dialog on a `DialogRoute<T>` and returns a `Future` of its result: what it is popped with (`Navigator::pop(dialog_ctx, value)`), empty when it is dismissed or popped without one; `showDialog(ctx, builder)` gives a `Future<void>`. Options (`ShowDialogOptions`): `barrier_dismissible` (true), `barrier_color` (black at 54%), `barrier_label` ("Dismiss"), `use_safe_area` (true), `use_root_navigator` (true, as Flutter's), `route_settings`. The dialog fades in along `Curves::easeOut` in 150 ms, under the themes of `ctx`. To migrate: `auto entry = showDialog(widget)` and `hideDialog(entry)` are `showDialog(ctx, [](BuildContext& c) { return widget; })` and `Navigator::pop(c[, result])` from the dialog's context; it needs a Navigator, as menus do.
 - **Escape dismisses a dialog only when `barrier_dismissible`** (Flutter's `DismissIntent`); it used to dismiss any dialog.
