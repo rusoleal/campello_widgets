@@ -6,6 +6,14 @@ namespace systems::leal::campello_widgets
     using Matrix4 = systems::leal::vector_math::Matrix4<float>;
     using Vector3 = systems::leal::vector_math::Vector3<float>;
 
+    // Whether a slot other than `skip` among the first `n` holds `box`.
+    bool RenderFlow::holds(const RenderBox* box, size_t skip, size_t n) const
+    {
+        for (size_t i = 0; i < n && i < children_.size(); ++i)
+            if (i != skip && children_[i].get() == box) return true;
+        return false;
+    }
+
     void RenderFlow::insertChild(std::shared_ptr<RenderBox> box, int index)
     {
         if (index < 0) index = 0;
@@ -14,7 +22,10 @@ namespace systems::leal::campello_widgets
 
         if (children_[index] == box) return;
 
-        if (children_[index]) children_[index]->setParent(nullptr);
+        // A box that moved to another slot (a child dropped before it, or two
+        // swapped) stays attached: only one no slot holds any more is let go.
+        if (children_[index] && !holds(children_[index].get(), static_cast<size_t>(index), children_.size()))
+            children_[index]->setParent(nullptr);
         children_[index] = std::move(box);
         if (children_[index]) children_[index]->setParent(this);
         markNeedsLayout();
@@ -33,7 +44,7 @@ namespace systems::leal::campello_widgets
     {
         if (count >= children_.size()) return;
         for (size_t i = count; i < children_.size(); ++i)
-            if (children_[i]) children_[i]->setParent(nullptr);
+            if (children_[i] && !holds(children_[i].get(), count, count)) children_[i]->setParent(nullptr);
         children_.resize(count);
         markNeedsLayout();
     }

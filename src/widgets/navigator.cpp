@@ -1,5 +1,6 @@
 #include <campello_widgets/widgets/navigator.hpp>
 #include <campello_widgets/widgets/offstage.hpp>
+#include <campello_widgets/widgets/stateless_widget.hpp>
 #include <campello_widgets/widgets/stack.hpp>
 #include <campello_widgets/widgets/stateful_element.hpp>
 #include <campello_widgets/widgets/inherited_element.hpp>
@@ -404,6 +405,22 @@ Element* NavigatorState::elementForRoute(RouteBase* route) const
 // NavigatorState — build
 // --------------------------------------------------------------------------
 
+namespace
+{
+    /// A route's layer, holding the route: it lives as long as its layer is in
+    /// the tree. A route that finished leaving is dropped from the stack at
+    /// once, but its scope stays until the navigator builds again, and a
+    /// rebuild marked before (its exit animation's, or an inherited value
+    /// changing) may come first: that one read the route freed.
+    class RouteLayer : public StatelessWidget
+    {
+    public:
+        std::shared_ptr<RouteBase> route;
+        WidgetRef                  child;
+        WidgetRef build(BuildContext&) const override { return child; }
+    };
+} // namespace
+
 WidgetRef NavigatorState::build(BuildContext& ctx)
 {
     // The navigator this one is in: the scope this one provides is below.
@@ -421,7 +438,10 @@ WidgetRef NavigatorState::build(BuildContext& ctx)
 
         // Always an Offstage, shown or not, so covering a route keeps its
         // element (and its state).
-        auto layer   = std::make_shared<Offstage>(covered, route.buildLayer());
+        auto held    = std::make_shared<RouteLayer>();
+        held->route  = stack_[i].route;
+        held->child  = route.buildLayer();
+        auto layer   = std::make_shared<Offstage>(covered, held);
         layer->key   = std::make_shared<ObjectKey>(&route);
         layers.push_back(std::move(layer));
 
