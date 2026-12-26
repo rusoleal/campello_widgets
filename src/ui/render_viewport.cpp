@@ -54,6 +54,14 @@ namespace systems::leal::campello_widgets
     // Child management
     // -------------------------------------------------------------------------
 
+    // Whether a slot other than `skip` among the first `n` holds `sliver`.
+    bool RenderViewport::holds(const RenderSliver* sliver, size_t skip, size_t n) const
+    {
+        for (size_t i = 0; i < n && i < children_.size(); ++i)
+            if (i != skip && children_[i].sliver.get() == sliver) return true;
+        return false;
+    }
+
     void RenderViewport::insertChild(std::shared_ptr<RenderSliver> sliver, int index)
     {
         if (index < 0) index = 0;
@@ -67,7 +75,10 @@ namespace systems::leal::campello_widgets
         // (render_stack.cpp:23-32).
         if (c.sliver == sliver) return;
 
-        if (c.sliver) c.sliver->setParent(nullptr);
+        // A box that moved to another slot (a child dropped before it, or two
+        // swapped) stays attached: only one no slot holds any more is let go.
+        if (c.sliver && !holds(c.sliver.get(), static_cast<size_t>(index), children_.size()))
+            c.sliver->setParent(nullptr);
         c = ViewportChild{std::move(sliver), 0.0f};
         if (c.sliver) c.sliver->setParent(this);
         markNeedsLayout();
@@ -85,7 +96,8 @@ namespace systems::leal::campello_widgets
     {
         if (count >= children_.size()) return;
         for (size_t i = count; i < children_.size(); ++i)
-            if (children_[i].sliver) children_[i].sliver->setParent(nullptr);
+            if (children_[i].sliver && !holds(children_[i].sliver.get(), count, count))
+                children_[i].sliver->setParent(nullptr);
         children_.resize(count);
         markNeedsLayout();
     }

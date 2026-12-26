@@ -45,6 +45,9 @@ namespace systems::leal::campello_widgets
             float opacity = 1.0f) override;
 
     private:
+        /// Whether a slot other than `skip` among the first `n` holds it.
+        bool holds(const RenderBox* child, size_t skip, size_t n) const;
+
         std::vector<std::shared_ptr<RenderBox>> children_;
 
         // Set only while performPaint() is on the stack; used by paintChild().

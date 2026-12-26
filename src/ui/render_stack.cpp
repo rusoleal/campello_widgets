@@ -4,6 +4,14 @@
 namespace systems::leal::campello_widgets
 {
 
+    // Whether a slot other than `skip` among the first `n` holds `box`.
+    bool RenderStack::holds(const RenderBox* box, size_t skip, size_t n) const
+    {
+        for (size_t i = 0; i < n && i < stack_children_.size(); ++i)
+            if (i != skip && stack_children_[i].box.get() == box) return true;
+        return false;
+    }
+
     void RenderStack::insertChild(
         std::shared_ptr<RenderBox> box,
         int                        index,
@@ -46,7 +54,10 @@ namespace systems::leal::campello_widgets
             return;
         }
 
-        if (sc.box) sc.box->setParent(nullptr);
+        // A box that moved to another slot (a child dropped before it, or two
+        // swapped) stays attached: only one no slot holds any more is let go.
+        if (sc.box && !holds(sc.box.get(), static_cast<size_t>(index), stack_children_.size()))
+            sc.box->setParent(nullptr);
         sc = {std::move(box), left, top, right, bottom, width, height, start, end, {}};
         if (sc.box) sc.box->setParent(this);
         markNeedsLayout();
@@ -64,7 +75,8 @@ namespace systems::leal::campello_widgets
     {
         if (count >= stack_children_.size()) return;
         for (size_t i = count; i < stack_children_.size(); ++i)
-            if (stack_children_[i].box) stack_children_[i].box->setParent(nullptr);
+            if (stack_children_[i].box && !holds(stack_children_[i].box.get(), count, count))
+                stack_children_[i].box->setParent(nullptr);
         stack_children_.resize(count);
         markNeedsLayout();
     }

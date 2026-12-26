@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A child that moves to another slot stays attached** (`RenderStack`, `RenderFlow`, `RenderViewport`). Re-syncing children slot by slot let go of whatever a slot held before, even a child that had just moved to an earlier slot: when the first child went (`[a, b]` to `[b]`) truncating let go of `b`, and when two swapped one of them was let go. The child kept painting but lost its parent, so what it made afterwards was never laid out (0x0) and took no pointers. Found in Pure Draw: a `Navigator` whose first route doesn't `maintainState()` drops it once the next is in, and the page on top then ignored taps on anything it built later. Now only a child no slot holds any more is let go. Tests: `MovedChildren.*`.
+- **A popped route lives as long as its layer** (`Navigator`). A route that finished leaving was freed as it left the stack, but its scope stays in the tree until the navigator builds again; a rebuild of that scope marked before then ran on the freed route and crashed (found in Pure Draw, back from a page to a route that doesn't `maintainState()`). Each layer the navigator builds now holds its route.
+
 ## [0.60.0] - 2026-12-26
 
 ### Changed (breaking)

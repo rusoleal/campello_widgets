@@ -90,6 +90,10 @@ namespace systems::leal::campello_widgets
             return index < stack_children_.size() ? stack_children_[index].offset : Offset{};
         }
 
+    private:
+        /// Whether a slot other than `skip` among the first `n` holds it.
+        bool holds(const RenderBox* child, size_t skip, size_t n) const;
+
     protected:
         struct StackChild
         {
