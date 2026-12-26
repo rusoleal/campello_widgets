@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Control characters are not typed into text fields** (Windows). Windows also sends `WM_CHAR` for keys that write nothing, and the host passed it on as text after `WM_KEYDOWN` had done its work: Backspace deleted a character and then wrote U+0008 (drawn as a box), Enter and Ctrl+V left an invisible character, and Ctrl+A or Ctrl+C replaced the selection with one. Characters below U+0020 and U+007F are now dropped, the same rule as Flutter's (`IsPrintable()` in its `keyboard_manager.cc`). Tests: `WindowsCharMessage.*`, and `CW_MULTIWINDOW_DEMO=2` of the Windows multi-window example.
+
 ## [0.60.1] - 2026-12-26
 
 ### Fixed
