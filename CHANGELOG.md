@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`SingleChildScrollView` is as big as its child, within its constraints** (Flutter's `RenderSingleChildViewport`). It took the most it was allowed along its scroll axis whatever its child's size; under a loose constraint (in a `Center`, an `Align`, a dialog, a menu) a short child now gives a short scroll view. Under a tight one (`Expanded`, `SizedBox`, a stretched `Row`) nothing changes. Wrap it in `SizedBox::expand()` or `Expanded` to fill as before.
+
+### Fixed
+- **A menu taller than the screen scrolls** (`showMenu`, `PopupMenuButton`), as Flutter's: its items, and the menu's padding, are in a `SingleChildScrollView` inside the menu's `IntrinsicWidth`, and the route keeps the menu 8 px inside the screen. They used to run past the menu's bottom, drawn over each other there. Tests: `MenuTest.AMenuTallerThanTheScreenScrolls`, `MenuTest.AShortMenuIsAsTallAsItsItems`, `RenderSingleChildScrollView.IsAsBigAsItsChildWithinTheConstraints`.
+
 ## [0.60.2] - 2026-12-26
 
 ### Fixed

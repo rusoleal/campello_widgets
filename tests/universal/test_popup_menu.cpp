@@ -287,6 +287,46 @@ TEST_F(MenuTest, TheMenuStaysEightPixelsInsideTheScreen)
     EXPECT_NEAR(one->y + one->height / 2.0f, 300.0f - 8.0f - 160.0f + 8.0f + 24.0f, 0.01f);
 }
 
+TEST_F(MenuTest, AMenuTallerThanTheScreenScrolls)
+{
+    mount();
+    // Twelve items: 8 + 12 * 48 + 8 = 592 px, in a 300 px screen. As
+    // Flutter's, the menu is the screen less 8 px each side, and scrolls.
+    static const char* names[] = {"I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12"};
+    std::vector<cw::PopupMenuEntryRef<int>> items;
+    for (int i = 0; i < 12; ++i) items.push_back(menuItem(i + 1, names[i]));
+    std::optional<int> result;
+    openAt(10.0f, 10.0f, items).then([&](std::optional<int> v) { result = v; });
+    auto* scroll = above<cw::RenderSingleChildScrollView>("I1");
+    ASSERT_NE(scroll, nullptr) << "the items are in a scroll view";
+    EXPECT_FLOAT_EQ(scroll->size().height, 300.0f - 16.0f);
+    const auto first = rect("I1");
+    ASSERT_TRUE(first);
+    EXPECT_NEAR(first->y + first->height / 2.0f, 8.0f + 8.0f + 24.0f, 0.01f) << "from the top, at the first item";
+    const auto last = rect("I12");
+    ASSERT_TRUE(last);
+    EXPECT_GT(last->y, 300.0f) << "the last item is below the screen";
+
+    // Dragged up, the last item comes into view and can be chosen.
+    tester.drag(cw::Offset{60.0f, 250.0f}, cw::Offset{0.0f, -400.0f}, 10);
+    tester.pumpAndSettle();
+    const auto shown = rect("I12");
+    ASSERT_TRUE(shown);
+    EXPECT_LT(shown->y + shown->height, 300.0f - 8.0f + 0.5f);
+    ASSERT_TRUE(tester.tap(tester.findText("I12")));
+    tester.pumpAndSettle();
+    EXPECT_EQ(result, 12);
+}
+
+TEST_F(MenuTest, AShortMenuIsAsTallAsItsItems)
+{
+    mount();
+    openAt(10.0f, 10.0f, threeItems());
+    auto* scroll = above<cw::RenderSingleChildScrollView>("One");
+    ASSERT_NE(scroll, nullptr);
+    EXPECT_FLOAT_EQ(scroll->size().height, 8.0f + 3.0f * 48.0f + 8.0f) << "not the screen's height";
+}
+
 TEST_F(MenuTest, TheWidthIsAMultipleOfFiftySixBetweenTheLimits)
 {
     mount();

@@ -310,3 +310,23 @@ TEST_F(ScrollViewFixture, MomentumIsNotRedirectedEvenWithHookSet)
     EXPECT_EQ(redirect_call_count, calls_during_drag)
         << "onTick()'s spring/momentum calls must not go through external_delta_redirect";
 }
+
+// Flutter's RenderSingleChildViewport: as big as its child, within the
+// constraints, so a short child in a loose height doesn't fill it.
+TEST(RenderSingleChildScrollView, IsAsBigAsItsChildWithinTheConstraints)
+{
+    const auto sized = [](float height, const cw::BoxConstraints& constraints) {
+        cw::RenderSingleChildScrollView sv;
+        auto child    = std::make_shared<cw::RenderSizedBox>();
+        child->width  = 100.0f;
+        child->height = height;
+        sv.setChild(child);
+        sv.layout(constraints);
+        return sv.size();
+    };
+    const cw::BoxConstraints loose = cw::BoxConstraints::loose({400.0f, 200.0f});
+    EXPECT_EQ(sized(80.0f, loose).height, 80.0f);
+    EXPECT_EQ(sized(80.0f, loose).width, 100.0f);
+    EXPECT_EQ(sized(2000.0f, loose).height, 200.0f) << "taller: the viewport is the most it may be";
+    EXPECT_EQ(sized(80.0f, cw::BoxConstraints::tight(400.0f, 200.0f)).height, 200.0f) << "tight: fills, as before";
+}

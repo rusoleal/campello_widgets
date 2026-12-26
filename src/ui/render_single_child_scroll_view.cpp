@@ -84,10 +84,9 @@ namespace systems::leal::campello_widgets
 
         const Size child_size = layoutChild(*child_, child_cc);
 
-        size_ = constraints_.constrain({
-            is_v ? child_size.width  : constraints_.max_width,
-            is_v ? constraints_.max_height : child_size.height,
-        });
+        // Flutter's RenderSingleChildViewport: as big as the child, within
+        // the constraints (a tight constraint fills them, as before).
+        size_ = constraints_.constrain(child_size);
 
         const float viewport = is_v ? size_.height : size_.width;
         const float content  = is_v ? child_size.height : child_size.width;
