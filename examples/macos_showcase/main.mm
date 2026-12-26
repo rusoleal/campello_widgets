@@ -1570,19 +1570,20 @@ public:
             cw::WidgetList{date_field, cw::SizedBox::from_width(20.0f), time_field});
 
         // --- Overlays: Dialog, SnackBar (via the framework's showDialog/showSnackBar) ---
-        auto show_dialog_btn = cw::mw<cw::Button>(cw::mw<cw::Text>("Show Dialog"), [ds] {
-            auto entry_holder = std::make_shared<std::shared_ptr<cw::OverlayEntry>>();
-            cw::DialogConfig dcfg;
-            dcfg.title = cw::mw<cw::Text>("Delete item?");
-            dcfg.content = cw::mw<cw::Text>("This action cannot be undone.");
-            auto cancel_btn = cw::mw<cw::Button>(cw::mw<cw::Text>("Cancel"),
-                [entry_holder] { cw::hideDialog(*entry_holder); });
-            cancel_btn->priority = cw::ButtonPriority::tertiary;
-            auto confirm_btn = cw::mw<cw::Button>(cw::mw<cw::Text>("Delete"),
-                [entry_holder] { cw::hideDialog(*entry_holder); });
-            confirm_btn->priority = cw::ButtonPriority::danger;
-            dcfg.actions = {cancel_btn, confirm_btn};
-            *entry_holder = cw::showDialog(ds->buildDialog(dcfg));
+        auto show_dialog_btn = cw::mw<cw::Button>(cw::mw<cw::Text>("Show Dialog"), [ds, open_ctx = &ctx] {
+            cw::showDialog<bool>(*open_ctx, [ds](cw::BuildContext& dialog_ctx) {
+                cw::DialogConfig dcfg;
+                dcfg.title = cw::mw<cw::Text>("Delete item?");
+                dcfg.content = cw::mw<cw::Text>("This action cannot be undone.");
+                auto cancel_btn = cw::mw<cw::Button>(cw::mw<cw::Text>("Cancel"),
+                    [c = &dialog_ctx] { cw::Navigator::pop(*c, false); });
+                cancel_btn->priority = cw::ButtonPriority::tertiary;
+                auto confirm_btn = cw::mw<cw::Button>(cw::mw<cw::Text>("Delete"),
+                    [c = &dialog_ctx] { cw::Navigator::pop(*c, true); });
+                confirm_btn->priority = cw::ButtonPriority::danger;
+                dcfg.actions = {cancel_btn, confirm_btn};
+                return ds->buildDialog(dcfg);
+            });
         });
         show_dialog_btn->priority = cw::ButtonPriority::secondary;
 
@@ -1879,7 +1880,12 @@ int main()
 
     auto menus = buildMenuBar();
     auto app   = std::make_shared<ShowcaseApp>();
-    auto menu_bar = cw::PlatformMenuBar::create(menus, app);
+    // A root Navigator, as Flutter's MaterialApp has: dialogs and menus are
+    // routes pushed on it.
+    auto navigator = std::make_shared<cw::Navigator>();
+    navigator->initial_route = std::make_shared<cw::PageRouteBuilder<>>(
+        [app](cw::BuildContext&, auto, auto) -> cw::WidgetRef { return app; });
+    auto menu_bar = cw::PlatformMenuBar::create(menus, navigator);
 
     auto overlay = std::make_shared<cw::DebugOverlayPanel>();
     overlay->child = menu_bar;

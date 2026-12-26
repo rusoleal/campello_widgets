@@ -362,34 +362,34 @@ public:
                                   ts(13.0f, colors.on_surface_variant)),
             });
 
-        // Dialog (uses Overlay) — the button that opens it.
+        // Dialog (a DialogRoute on the root Navigator) — the button that opens it.
         cw::ButtonConfig dialog_open_cfg;
         dialog_open_cfg.label      = cw::mw<cw::Text>("Show Dialog", ts(14.0f, colors.on_primary));
         dialog_open_cfg.priority   = cw::ButtonPriority::primary;
-        dialog_open_cfg.on_pressed = [ds, colors] {
-            cw::DialogConfig cfg;
-            cfg.title   = cw::mw<cw::Text>("Delete item?", ts(17.0f, colors.on_surface).bold());
-            cfg.content = cw::mw<cw::Text>(
-                "This action cannot be undone.", ts(13.0f, colors.on_surface_variant));
-            // Boxed so the on_pressed closures below (which outlive this
-            // lambda, living inside the overlay's own button widgets) can
-            // capture it by value without dangling.
-            auto entry_box = std::make_shared<std::shared_ptr<cw::OverlayEntry>>();
-            cw::ButtonConfig cancel_cfg;
-            cancel_cfg.label     = cw::mw<cw::Text>("Cancel", ts(15.0f, colors.primary));
-            cancel_cfg.priority  = cw::ButtonPriority::tertiary;
-            cancel_cfg.on_pressed = [entry_box] { if (*entry_box) cw::hideDialog(*entry_box); };
-            cw::ButtonConfig delete_cfg;
-            delete_cfg.label     = cw::mw<cw::Text>("Delete", ts(15.0f, colors.error).bold());
-            delete_cfg.priority  = cw::ButtonPriority::tertiary;
-            delete_cfg.on_pressed = [entry_box] { if (*entry_box) cw::hideDialog(*entry_box); };
-            cfg.actions = { ds->buildButton(cancel_cfg), ds->buildButton(delete_cfg) };
-            *entry_box = cw::showDialog(ds->buildDialog(cfg));
+        dialog_open_cfg.on_pressed = [ds, colors, open_ctx = &ctx] {
+            // On the root Navigator, as Flutter's showDialog: the actions
+            // pop it from the dialog's own context, with the choice.
+            cw::showDialog<bool>(*open_ctx, [ds, colors](cw::BuildContext& dialog_ctx) {
+                cw::DialogConfig cfg;
+                cfg.title   = cw::mw<cw::Text>("Delete item?", ts(17.0f, colors.on_surface).bold());
+                cfg.content = cw::mw<cw::Text>(
+                    "This action cannot be undone.", ts(13.0f, colors.on_surface_variant));
+                cw::ButtonConfig cancel_cfg;
+                cancel_cfg.label      = cw::mw<cw::Text>("Cancel", ts(15.0f, colors.primary));
+                cancel_cfg.priority   = cw::ButtonPriority::tertiary;
+                cancel_cfg.on_pressed = [c = &dialog_ctx] { cw::Navigator::pop(*c, false); };
+                cw::ButtonConfig delete_cfg;
+                delete_cfg.label      = cw::mw<cw::Text>("Delete", ts(15.0f, colors.error).bold());
+                delete_cfg.priority   = cw::ButtonPriority::tertiary;
+                delete_cfg.on_pressed = [c = &dialog_ctx] { cw::Navigator::pop(*c, true); };
+                cfg.actions = { ds->buildButton(cancel_cfg), ds->buildButton(delete_cfg) };
+                return ds->buildDialog(cfg);
+            });
         };
         auto dialog_btn = ds->buildButton(dialog_open_cfg);
 
         // ActionSheet (uses Overlay) — no showActionSheet() core helper
-        // (unlike Dialog's showDialog()), so this presents it by hand:
+        // (unlike showDialog()), so this presents it by hand:
         // a dismiss barrier plus a bottom-aligned sheet, matching real
         // iOS action sheet placement.
         cw::ButtonConfig sheet_open_cfg;

@@ -1,10 +1,17 @@
 #pragma once
 
 #include <campello_widgets/widgets/stateless_widget.hpp>
+#include <campello_widgets/widgets/routes.hpp>
+#include <campello_widgets/widgets/pages.hpp>
+#include <campello_widgets/widgets/popup_menu.hpp>
+#include <campello_widgets/ui/curves.hpp>
+#include <campello_widgets/ui/future.hpp>
 #include <campello_widgets/ui/color.hpp>
 #include <campello_widgets/ui/edge_insets.hpp>
 #include <campello_widgets/ui/image_filter.hpp>
+#include <chrono>
 #include <functional>
+#include <type_traits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -13,8 +20,16 @@
 namespace systems::leal::campello_widgets
 {
 
-    // Forward declarations
-    class OverlayEntry;
+    namespace detail
+    {
+        struct CapturedThemes;
+        /// A dialog route's fade: `child`'s opacity `curve(animation)`.
+        WidgetRef fadeDialogIn(std::shared_ptr<AnimationController> animation,
+                               std::function<double(double)> curve, WidgetRef child);
+        /// DialogRoute's page: `builder`'s, under `themes`, in a SafeArea if `safe_area`.
+        WidgetRef dialogPage(const CapturedThemes& themes, const std::function<WidgetRef(BuildContext&)>& builder,
+                             bool safe_area);
+    }
 
     /**
      * @brief A container for a material design dialog.
@@ -64,6 +79,13 @@ namespace systems::leal::campello_widgets
          * tint instead of a flat fill.
          */
         std::optional<ImageFilter> backdrop_filter;
+
+        /**
+         * @brief Between the dialog and the screen's edges (Flutter's
+         * insetPadding: 40 px at the sides, 24 above and below). The dialog
+         * is centred inside it.
+         */
+        EdgeInsets inset_padding = EdgeInsets::symmetric(24.0f, 40.0f);
 
         Dialog() = default;
         explicit Dialog(WidgetRef c) : child(std::move(c)) {}
@@ -212,33 +234,130 @@ namespace systems::leal::campello_widgets
     };
 
     // -------------------------------------------------------------------------
-    // showDialog helper
+    // RawDialogRoute, DialogRoute, showDialog
     // -------------------------------------------------------------------------
 
-    /**
-     * @brief Displays a dialog above the current contents.
-     *
-     * showDialog is the main entry point for displaying dialogs. It:
-     * 1. Creates a ModalBarrier behind the dialog
-     * 2. Centers the dialog on screen
-     * 3. Handles dismiss on barrier tap
-     * 4. Returns an OverlayEntry that can be used to close the dialog
-     *
-     * @param child The dialog widget to display (typically Dialog or AlertDialog)
-     * @param barrier_dismissible Whether tapping outside dismisses the dialog
-     * @param barrier_color Color of the barrier behind the dialog
-     * @return The OverlayEntry containing the dialog, which can be removed to close it
-     */
-    std::shared_ptr<OverlayEntry> showDialog(
-        WidgetRef child,
-        bool barrier_dismissible = true,
-        Color barrier_color = Color::fromRGBA(0.0f, 0.0f, 0.0f, 0.5f));
+    /** @brief Flutter's `WidgetBuilder`. */
+    using WidgetBuilder = std::function<WidgetRef(BuildContext&)>;
 
     /**
-     * @brief Closes the dialog containing the given context.
-     *
-     * This is a convenience function that removes the dialog's overlay entry.
+     * @brief Flutter's `RawDialogRoute<T>`: a popup route showing
+     * `page_builder`'s page over a barrier, faded in (or by
+     * `transition_builder`). Its result is what it is popped with.
      */
-    void hideDialog(std::shared_ptr<OverlayEntry> entry);
+    template<typename T = void>
+    class RawDialogRoute : public PopupRoute<T>
+    {
+    public:
+        RoutePageBuilder          page_builder;
+        RouteTransitionsBuilder   transition_builder;   ///< A linear fade when unset.
+        bool                      barrier_dismissible = true;
+        std::optional<Color>      barrier_color       = Color::fromRGBA(0.0f, 0.0f, 0.0f, 0.5f);
+        std::string               barrier_label;
+        std::chrono::milliseconds transition_duration{200};
+
+        explicit RawDialogRoute(RoutePageBuilder page, RouteSettings settings = {})
+            : PopupRoute<T>(std::move(settings)), page_builder(std::move(page)) {}
+
+        std::chrono::milliseconds transitionDuration() const override { return transition_duration; }
+        bool                 barrierDismissible() const override { return barrier_dismissible; }
+        std::optional<Color> barrierColor() const override       { return barrier_color; }
+        std::string          barrierLabel() const override       { return barrier_label; }
+
+        WidgetRef buildPage(BuildContext& ctx, std::shared_ptr<AnimationController> animation,
+                            std::shared_ptr<AnimationController> secondary_animation) override
+        {
+            CW_ASSERT_MSG(page_builder, "RawDialogRoute.page_builder must be set");
+            return page_builder ? page_builder(ctx, std::move(animation), std::move(secondary_animation)) : nullptr;
+        }
+
+        WidgetRef buildTransitions(BuildContext& ctx, std::shared_ptr<AnimationController> animation,
+                                   std::shared_ptr<AnimationController> secondary_animation,
+                                   WidgetRef child) override
+        {
+            if (transition_builder)
+                return transition_builder(ctx, std::move(animation), std::move(secondary_animation), std::move(child));
+            return detail::fadeDialogIn(std::move(animation), Curves::linear, std::move(child));
+        }
+    };
+
+    /** @brief showDialog()'s options (Flutter's named parameters). */
+    struct ShowDialogOptions
+    {
+        /** @brief Whether a tap on the barrier (or Escape) dismisses the dialog. */
+        bool                 barrier_dismissible = true;
+        /** @brief Black at 54% by default (Flutter's Colors.black54). */
+        std::optional<Color> barrier_color;
+        std::string          barrier_label = "Dismiss";
+        /** @brief Keep the dialog out of the media padding (a SafeArea). */
+        bool                 use_safe_area = true;
+        /** @brief Push on the outermost Navigator (Flutter's default), not the nearest. */
+        bool                 use_root_navigator = true;
+        RouteSettings        route_settings;
+    };
+
+    /**
+     * @brief Flutter's `DialogRoute<T>`: a Material dialog's route. The page
+     * is `builder`'s, under the themes of `ctx` (it is built under the
+     * Navigator), in a SafeArea; it fades in along Curves::easeOut in 150 ms.
+     */
+    template<typename T = void>
+    class DialogRoute : public RawDialogRoute<T>
+    {
+    public:
+        DialogRoute(BuildContext& ctx, WidgetBuilder builder, const ShowDialogOptions& options = {})
+            : RawDialogRoute<T>(makePage(detail::CapturedThemes::capture(ctx), std::move(builder), options.use_safe_area),
+                                options.route_settings)
+        {
+            this->barrier_dismissible = options.barrier_dismissible;
+            this->barrier_color       = options.barrier_color.value_or(Color::fromRGBA(0.0f, 0.0f, 0.0f, 0.54f));
+            this->barrier_label       = options.barrier_label;
+            this->transition_duration = std::chrono::milliseconds{150};
+            this->transition_builder  = [](BuildContext&, std::shared_ptr<AnimationController> animation,
+                                           std::shared_ptr<AnimationController>, WidgetRef child) {
+                return detail::fadeDialogIn(std::move(animation), Curves::easeOut, std::move(child));
+            };
+        }
+
+    private:
+        static RoutePageBuilder makePage(detail::CapturedThemes themes, WidgetBuilder builder, bool safe_area)
+        {
+            return [themes = std::move(themes), builder = std::move(builder), safe_area](
+                       BuildContext&, std::shared_ptr<AnimationController>, std::shared_ptr<AnimationController>) {
+                return detail::dialogPage(themes, builder, safe_area);
+            };
+        }
+    };
+
+    /**
+     * @brief Flutter's `showDialog<T>`: shows `builder`'s dialog on a
+     * DialogRoute and returns a Future of its result: what it is popped
+     * with (`Navigator::pop(ctx, value)` from inside it), empty when it is
+     * dismissed (a tap on the barrier, Escape) or popped without one.
+     *
+     * @code
+     * showDialog<bool>(ctx, [](BuildContext& c) {
+     *     return AlertDialog::create("Delete?", "It can't be undone.", {
+     *         DialogAction::create("Cancel", [&c] { Navigator::pop(c, false); }),
+     *         DialogAction::create("Delete", [&c] { Navigator::pop(c, true); }),
+     *     });
+     * }).then([](std::optional<bool> yes) { if (yes.value_or(false)) remove(); });
+     * @endcode
+     *
+     * Needs a Navigator above `ctx` (asserts otherwise, as Flutter does).
+     */
+    template<typename T = void>
+    auto showDialog(BuildContext& ctx, WidgetBuilder builder, ShowDialogOptions options = {})
+    {
+        using Result = typename Route<T>::Result;
+        NavigatorState* navigator = Navigator::of(ctx, options.use_root_navigator);
+        CW_ASSERT_MSG(navigator, "showDialog needs a Navigator above the context");
+        if (!navigator)
+        {
+            if constexpr (std::is_void_v<Result>) return Future<void>::value();
+            else return Future<Result>::value(Result{});
+        }
+        return navigator->push(std::make_shared<DialogRoute<T>>(ctx, std::move(builder), options));
+    }
 
 } // namespace systems::leal::campello_widgets
