@@ -124,3 +124,59 @@ TEST(ShapeGeometry, ARoundedRectangleStrokeIsCentredOnTheOutline)
     EXPECT_LT(sg::at(alpha, 100, 13), sg::kEmpty) << "above the stroke";
     EXPECT_LT(sg::at(alpha, 100, 27), sg::kEmpty) << "below the stroke";
 }
+
+namespace shape_geometry_test
+{
+    // A square from (20, 10) to (100, 90) with a second square, drawn the same
+    // way round, from (40, 30) to (80, 70) inside it: one path of two
+    // contours, which every backend fills through renderPathFillWinding().
+    cw::Path squareInSquare(cw::Path::FillType type)
+    {
+        cw::Path path;
+        path.moveTo(20, 10);  path.lineTo(100, 10); path.lineTo(100, 90); path.lineTo(20, 90); path.close();
+        path.moveTo(40, 30);  path.lineTo(80, 30);  path.lineTo(80, 70);  path.lineTo(40, 70); path.close();
+        path.setFillType(type);
+        return path;
+    }
+} // namespace shape_geometry_test
+
+TEST(ShapeGeometry, APathOfTwoContoursFillsBothWithTheNonzeroRule)
+{
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
+        canvas.drawPath(sg::squareInSquare(cw::Path::FillType::winding), cw::Paint::filled(cw::Color::white()));
+    });
+    if (alpha.empty()) GTEST_SKIP() << "no GPU device";
+    EXPECT_GT(sg::at(alpha, 30, 50), sg::kPainted) << "between the squares";
+    EXPECT_GT(sg::at(alpha, 60, 50), sg::kPainted) << "inside both (winding 2)";
+    EXPECT_LT(sg::at(alpha, 150, 50), sg::kEmpty) << "outside the path";
+}
+
+TEST(ShapeGeometry, APathOfTwoContoursHasAHoleWithTheEvenOddRule)
+{
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
+        canvas.drawPath(sg::squareInSquare(cw::Path::FillType::evenOdd), cw::Paint::filled(cw::Color::white()));
+    });
+    if (alpha.empty()) GTEST_SKIP() << "no GPU device";
+    EXPECT_GT(sg::at(alpha, 30, 50), sg::kPainted) << "between the squares";
+    EXPECT_LT(sg::at(alpha, 60, 50), sg::kEmpty) << "the hole";
+    EXPECT_LT(sg::at(alpha, 150, 50), sg::kEmpty) << "outside the path";
+}
+
+TEST(ShapeGeometry, APathOfTwoContoursAfterOtherDrawingIsntClippedToItsOwnSize)
+{
+    // The path's stencil pass, on DirectX 12, left its scissor (the size of
+    // its own texture, at the origin) to the frame's pass after it: drawn
+    // after anything else, a path well away from the top left vanished.
+    const auto alpha = sg::renderAlpha([](cw::Canvas& canvas) {
+        canvas.drawRect(cw::Rect::fromLTWH(0, 0, 10, 10), cw::Paint::filled(cw::Color::white()));
+        cw::Path path;
+        path.moveTo(140, 40); path.lineTo(180, 40); path.lineTo(180, 80); path.lineTo(140, 80); path.close();
+        path.moveTo(150, 50); path.lineTo(170, 50); path.lineTo(170, 70); path.lineTo(150, 70); path.close();
+        path.setFillType(cw::Path::FillType::evenOdd);
+        canvas.drawPath(path, cw::Paint::filled(cw::Color::white()));
+    });
+    if (alpha.empty()) GTEST_SKIP() << "no GPU device";
+    EXPECT_GT(sg::at(alpha, 5, 5), sg::kPainted) << "the rectangle drawn first";
+    EXPECT_GT(sg::at(alpha, 145, 60), sg::kPainted) << "the path's ring";
+    EXPECT_LT(sg::at(alpha, 160, 60), sg::kEmpty) << "its hole";
+}

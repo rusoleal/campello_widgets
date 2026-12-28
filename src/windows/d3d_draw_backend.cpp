@@ -1308,7 +1308,7 @@ std::shared_ptr<GPU::Texture> D3DDrawBackend::renderPathFillWinding(
         rpe->draw(6);
     }
     rpe->end();
-    viewport_dirty_ = true;
+    forgetPassState();
     return resolve_tex;
 }
 
@@ -2212,6 +2212,7 @@ bool D3DDrawBackend::runBlurRegions(
         rpe->draw(6);
     }
     rpe->end();
+    forgetPassState();
     return true;
 }
 
@@ -3091,8 +3092,8 @@ bool D3DDrawBackend::runFragmentProgram(
     rpe->setBindGroup(0, bg);
     rpe->draw(3);
     rpe->end();
-    // The next draw in the caller's own pass must set its viewport again.
-    viewport_dirty_ = true;
+    // The next draw in the caller's own pass sets its viewport and scissor again.
+    forgetPassState();
     return true;
 }
 

@@ -876,6 +876,20 @@ private:
 
     // See onBeginFlush()'s doc comment above.
     bool viewport_dirty_ = true;
+
+    // After one of this backend's own passes (a path fill's stencil, a blur,
+    // a fragment program): DirectX 12 keeps the viewport and the scissor a
+    // pass set on the command list, so the caller's pass, restarted after
+    // it, inherits that pass's (the size of its texture, at the origin).
+    // The next draw must set both again: without it, a draw the cache took
+    // as already scissored was clipped to that texture's size (a path of
+    // more than one contour, after anything else was drawn, vanished
+    // unless it sat near the top left).
+    void forgetPassState() noexcept
+    {
+        last_scissor_x_ = last_scissor_y_ = last_scissor_w_ = last_scissor_h_ = -1.0f;
+        viewport_dirty_ = true;
+    }
 };
 
 } // namespace systems::leal::campello_widgets
