@@ -671,11 +671,10 @@ namespace systems::leal::campello_widgets
         // throttle measured via Perfetto on Android/Adreno is explained by
         // actual GPU hardware time exceeding one frame budget. Retains a
         // second shared_ptr so this doesn't disturb submit()'s own
-        // genCommandBuffer[gen] lifetime tracking. getGPUExecutionTime()
-        // blocks (VK_QUERY_RESULT_WAIT_BIT) until the timestamp is
-        // available, so this deliberately introduces a real GPU-vs-CPU
-        // sync point — acceptable for occasional diagnostic frames, never
-        // for every frame. Remove before committing.
+        // genCommandBuffer[gen] lifetime tracking. waitForIdle() below
+        // deliberately introduces a real GPU-vs-CPU sync point (the time
+        // is only known once the GPU is done) — acceptable for occasional
+        // diagnostic frames, never for every frame. Remove before committing.
         static int s_gpu_time_frame = 0;
         const bool measure_gpu_time = print_sub_phases && (++s_gpu_time_frame % 10 == 0);
         std::shared_ptr<GPU::CommandBuffer> cmd_buffer_for_timing =
@@ -685,6 +684,7 @@ namespace systems::leal::campello_widgets
         markSubPhase("submit");
 
         if (cmd_buffer_for_timing) {
+            device_->waitForIdle();
             const uint64_t gpu_ns = cmd_buffer_for_timing->getGPUExecutionTime();
             std::fprintf(stderr, "  [raster] %-16s %6.3f ms (real GPU time)\n",
                 "GPU_EXEC", gpu_ns / 1e6);
