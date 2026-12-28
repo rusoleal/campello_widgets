@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **campello_gpu 0.48.2** (was 0.48.1). On Vulkan, a submit with the caller's own fence holds its frame ring slot until its work is done. Off-screen work submitted that way (Pure Draw's paint engine) let the ring reset the slot's descriptor pool while the GPU still used it, and UI draws sampled the wrong textures for a frame: on a Galaxy Tab S7 FE, a gradient-stroked circle went partly white.
+
 ## [0.61.0] - 2026-12-26
 
 ### Changed
