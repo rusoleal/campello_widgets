@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A path of more than one contour is drawn wherever it is** (DirectX 12). Such a path fills through a stencil pass of its own, which sets a viewport and a scissor the size of its texture, at the origin. DirectX 12 keeps both on the command list, so the frame's pass, restarted after it, inherited that scissor while the backend's cache took the frame's own as still set. The path's texture, drawn where the path is, was clipped away unless it sat near the top left; once anything else had been drawn, a ring, a letter's outline or a shape with a hole could vanish whole. The fragment-program and blur passes had the same gap. After each of its own passes the backend now sets the viewport and the scissor again. Found in campello_fui, whose path layers vanished on Windows. Tests: `ShapeGeometry.APathOfTwoContoursFillsBothWithTheNonzeroRule`, `ShapeGeometry.APathOfTwoContoursHasAHoleWithTheEvenOddRule`, `ShapeGeometry.APathOfTwoContoursAfterOtherDrawingIsntClippedToItsOwnSize` (pixels, on every backend; the last fails on DirectX 12 without the fix).
+
 ### Changed
 - **campello_gpu 0.48.2** (was 0.48.1). On Vulkan, a submit with the caller's own fence holds its frame ring slot until its work is done. Off-screen work submitted that way (Pure Draw's paint engine) let the ring reset the slot's descriptor pool while the GPU still used it, and UI draws sampled the wrong textures for a frame: on a Galaxy Tab S7 FE, a gradient-stroked circle went partly white.
 
