@@ -57,14 +57,18 @@ namespace GPU = systems::leal::campello_gpu;
 
 namespace
 {
-    // Whether a layer in `list` blends with what's under it (the main pass
-    // then draws into a texture it can copy from, Renderer::rasterFrame()).
-    bool blendsWithDestinationIn(const systems::leal::campello_widgets::DrawList& list)
+    // Whether a layer in `list` blends with what's under it in a way
+    // `backend` does by copying it (the main pass then draws into a texture
+    // it can copy from, Renderer::rasterFrame()).
+    bool copiesUnderALayerIn(const systems::leal::campello_widgets::DrawList& list,
+                             const systems::leal::campello_widgets::IDrawBackend& backend)
     {
         using namespace systems::leal::campello_widgets;
         for (const auto& command : list)
             if (const auto* layer = std::get_if<SaveLayerCmd>(&command))
-                if (blendsWithDestination(layer->paint.blend_mode)) return true;
+                if (blendsWithDestination(layer->paint.blend_mode) &&
+                    !backend.compositesInPlace(layer->paint.blend_mode))
+                    return true;
         return false;
     }
 }
@@ -614,8 +618,7 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<campello_gpu::TextureView> pass_target = target;
         const bool through_scene = package.clear_target && draw_backend_ &&
                                    draw_backend_->supportsDestinationBlends() &&
-                                   !draw_backend_->readsTargetInShader() &&
-                                   blendsWithDestinationIn(package.draw_list);
+                                   copiesUnderALayerIn(package.draw_list, *draw_backend_);
         if (through_scene)
         {
             const auto tw = static_cast<uint32_t>(package.viewport_width);
@@ -3396,8 +3399,9 @@ namespace systems::leal::campello_widgets
             draw_backend_->saveLayerComposite(std::move(layer), cmd, placed, clip, *rpe);
             return;
         }
-        // Read in the shader (Apple GPUs): nothing to copy, the pass goes on.
-        if (draw_backend_->supportsDestinationBlends() && draw_backend_->readsTargetInShader())
+        // In the shader (Apple GPUs) or the blending hardware (Vulkan's
+        // advanced operations): nothing to copy, the pass goes on.
+        if (draw_backend_->supportsDestinationBlends() && draw_backend_->compositesInPlace(cmd.paint.blend_mode))
         {
             draw_backend_->saveLayerBlendedComposite(std::move(layer), nullptr, 0.0f, 0.0f, cmd, placed, clip, *rpe);
             return;

@@ -419,11 +419,11 @@ TEST(LayerBlending, OnlyAFrameWithSuchAModeRestartsThePass)
     auto blended = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::multiply); });
     ASSERT_TRUE(blended);
     ASSERT_NE(tester.renderer()->drawBackend(), nullptr);
-    const bool fetch = tester.renderer()->drawBackend()->readsTargetInShader();
-    RecordProperty("path", fetch ? "read in the shader" : "copy");
-    std::printf("blended layers here: %s\n", fetch ? "read in the shader (framebuffer fetch)" : "copy the target");
-    if (fetch)
-        EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0) << "read in the shader: no split";
+    const bool in_place = tester.renderer()->drawBackend()->compositesInPlace(cw::BlendMode::multiply);
+    RecordProperty("path", in_place ? "in place" : "copy");
+    std::printf("blended layers here: %s\n", in_place ? "in place (framebuffer fetch or blending hardware)" : "copy the target");
+    if (in_place)
+        EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0) << "in place: no split";
     else
         EXPECT_EQ(tester.renderer()->renderPassRestarts(), 1) << "one split, for the one layer";
 }

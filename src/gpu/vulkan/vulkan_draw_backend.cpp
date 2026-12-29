@@ -923,6 +923,25 @@ VulkanDrawBackend::VulkanDrawBackend(
         }
     }
 
+    // The same modes in the blending hardware, where the GPU has the
+    // advanced operations: the ordinary layer composite with such a blend
+    // state, no copy of what's under the layer and no pass break
+    // (compositesInPlace()). CAMPELLO_GPU_VULKAN_NO_ADVANCED_BLEND=1 (read
+    // by campello_gpu) turns it off.
+    if (blend_layer_pipeline_ && quad_pipeline_ &&
+        device_->getFeatures().count(GPU::Feature::advancedBlendOperations))
+    {
+        for (int m = static_cast<int>(BlendMode::overlay); m <= static_cast<int>(BlendMode::luminosity); ++m)
+        {
+            const auto mode = static_cast<BlendMode>(m);
+            const auto state = gpu::advancedBlendStateForBlendMode(mode);
+            if (!state) continue;
+            GPU::RenderPipelineDescriptor desc = quad_pipeline_desc_;
+            desc.fragment->targets[0].blend = *state;
+            if (auto made = device_->createRenderPipeline(desc)) hardware_blend_pipelines_[mode] = made;
+        }
+    }
+
     // Icon pipeline — tinted template images (see icon.vert/icon.frag).
     // Same vertex layout as the quad pipeline (QuadVertex: x,y,w,u,v), its
     // own pipeline layout (icon_layout_ — IconUniforms need fragment-stage
@@ -3193,7 +3212,27 @@ void VulkanDrawBackend::saveLayerBlendedComposite(
     const Rect&                     clip,
     GPU::RenderPassEncoder&         encoder)
 {
-    if (!child_tex || !backdrop || !blend_layer_pipeline_ || !blend_layer_bgl_ || !linear_sampler_) return;
+    // In the blending hardware: the ordinary composite, with its pipeline.
+    if (!backdrop)
+    {
+        const auto it = hardware_blend_pipelines_.find(cmd.paint.blend_mode);
+        if (!child_tex || it == hardware_blend_pipelines_.end()) return;
+        namespace vm = systems::leal::vector_math;
+        const auto corner = [&](float x, float y, float u, float v) {
+            const auto p = transform * vm::Vector4<float>(x, y, 0.0f, 1.0f);
+            return QuadCorner{p.x(), p.y(), p.w(), u, v};
+        };
+        composite_pipeline_ = it->second;
+        drawTexturedQuad(child_tex,
+                         corner(cmd.bounds.left(),  cmd.bounds.top(),    0.0f, 0.0f),
+                         corner(cmd.bounds.right(), cmd.bounds.top(),    1.0f, 0.0f),
+                         corner(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f),
+                         corner(cmd.bounds.right(), cmd.bounds.bottom(), 1.0f, 1.0f),
+                         cmd.paint.color.a, clip, encoder);
+        composite_pipeline_ = nullptr;
+        return;
+    }
+    if (!child_tex || !blend_layer_pipeline_ || !blend_layer_bgl_ || !linear_sampler_) return;
 
     GPU::BindGroupDescriptor bg_desc{};
     bg_desc.layout  = blend_layer_bgl_;

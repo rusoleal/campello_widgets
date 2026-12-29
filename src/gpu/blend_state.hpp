@@ -71,6 +71,37 @@ namespace systems::leal::campello_widgets::gpu
     /// `base` (a srcOver pipeline) drawing with `mode` instead: `pipeline`
     /// itself for srcOver, else made from `desc` on first use and kept in
     /// `cache` (most apps never use a mode, and pay nothing for it).
+    /**
+     * The blend state that does `mode` in the blending hardware with an
+     * advanced operation (GPU::Feature::advancedBlendOperations), for a
+     * premultiplied source: the separable modes that read what's under a
+     * layer (multiply, overlay … exclusion). Nothing for the others, the
+     * non-separable four (hue … luminosity) included.
+     */
+    inline std::optional<GPU::BlendState> advancedBlendStateForBlendMode(BlendMode mode)
+    {
+        std::optional<GPU::BlendOperation> op;
+        switch (mode)
+        {
+            case BlendMode::multiply:   op = GPU::BlendOperation::multiply;   break;
+            case BlendMode::overlay:    op = GPU::BlendOperation::overlay;    break;
+            case BlendMode::darken:     op = GPU::BlendOperation::darken;     break;
+            case BlendMode::lighten:    op = GPU::BlendOperation::lighten;    break;
+            case BlendMode::colorDodge: op = GPU::BlendOperation::colorDodge; break;
+            case BlendMode::colorBurn:  op = GPU::BlendOperation::colorBurn;  break;
+            case BlendMode::hardLight:  op = GPU::BlendOperation::hardLight;  break;
+            case BlendMode::softLight:  op = GPU::BlendOperation::softLight;  break;
+            case BlendMode::difference: op = GPU::BlendOperation::difference; break;
+            case BlendMode::exclusion:  op = GPU::BlendOperation::exclusion;  break;
+            default: break;
+        }
+        if (!op) return std::nullopt;
+        GPU::BlendState b;
+        b.color = { GPU::BlendFactor::one, GPU::BlendFactor::oneMinusSrcAlpha, *op };
+        b.alpha = { GPU::BlendFactor::one, GPU::BlendFactor::oneMinusSrcAlpha, *op };
+        return b;
+    }
+
     inline std::shared_ptr<GPU::RenderPipeline> pipelineForBlend(
         GPU::Device& device, const std::shared_ptr<GPU::RenderPipeline>& pipeline,
         GPU::RenderPipelineDescriptor desc, BlendMode mode,

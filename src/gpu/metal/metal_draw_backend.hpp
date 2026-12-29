@@ -260,7 +260,7 @@ public:
         campello_gpu::RenderPassEncoder&       encoder) override;
 
     bool supportsDestinationBlends() const override { return blend_layer_pipeline_ != nullptr; }
-    bool readsTargetInShader() const override { return blend_layer_fetch_pipeline_ != nullptr; }
+    bool compositesInPlace(BlendMode) const override { return blend_layer_fetch_pipeline_ != nullptr; }
 
     std::shared_ptr<campello_gpu::Texture> createBackdropTexture(
         uint32_t width, uint32_t height) override;

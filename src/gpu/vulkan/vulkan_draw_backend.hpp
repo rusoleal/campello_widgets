@@ -293,6 +293,7 @@ public:
         campello_gpu::RenderPassEncoder&              encoder) override;
 
     bool supportsDestinationBlends() const override { return blend_layer_pipeline_ != nullptr; }
+    bool compositesInPlace(BlendMode mode) const override { return hardware_blend_pipelines_.count(mode) > 0; }
 
     std::shared_ptr<campello_gpu::Texture> createBackdropTexture(uint32_t width, uint32_t height) override;
 
@@ -620,6 +621,9 @@ private:
     std::shared_ptr<campello_gpu::BindGroupLayout> blend_layer_bgl_;
     std::shared_ptr<campello_gpu::PipelineLayout>  blend_layer_layout_;
     std::shared_ptr<campello_gpu::RenderPipeline>  blend_layer_pipeline_;
+    // The modes the blending hardware does (advanced blend operations):
+    // compositesInPlace(), saveLayerBlendedComposite() with no backdrop.
+    std::map<BlendMode, std::shared_ptr<campello_gpu::RenderPipeline>> hardware_blend_pipelines_;
     std::shared_ptr<campello_gpu::BindGroupLayout> shader_mask_bgl_;
     std::shared_ptr<campello_gpu::PipelineLayout>  rect_layout_;
     std::shared_ptr<campello_gpu::PipelineLayout>  rrect_layout_;
