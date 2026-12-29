@@ -218,8 +218,10 @@ TEST_F(ScrollViewFixture, FlickHandledAllAtOnceKeepsTheFingersSpeed)
 {
     auto flick = [&](uint64_t rest_ms) {
         controller->jumpTo(0.0f);
+        // A second ahead: on the web the clock starts at 0 with the program, and
+        // the times below, before "now", would wrap around.
         const uint64_t now_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count());
+            std::chrono::steady_clock::now().time_since_epoch()).count()) + 1'000'000'000;
         uint64_t t = now_ns - 600'000'000;
         auto send = [&](cw::PointerEventKind kind, float y) {
             cw::PointerEvent e;
