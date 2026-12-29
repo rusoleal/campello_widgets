@@ -87,6 +87,16 @@ struct alignas(16) QuadUniforms
 struct QuadVertex { float x, y, w, u, v; };
 
 // Mirrors icon.hlsl's IconUniforms field-for-field.
+// Mirrors blend_layer.hlsl's BlendLayerUniforms.
+struct alignas(16) BlendLayerUniforms
+{
+    float viewport[2];
+    float opacity;
+    float mode;       // BlendMode's value
+    float origin[2];  // the backdrop's texel (0, 0) in the target
+    float pad[2];
+};
+
 struct alignas(16) IconUniforms
 {
     float viewport[2];
@@ -816,6 +826,49 @@ D3DDrawBackend::D3DDrawBackend(
 
         quad_pipeline_ = device_->createRenderPipeline(desc);
         quad_pipeline_desc_ = desc;  // layers composited with a blend mode (layerPipeline())
+    }
+
+    // --- Blended layer pipeline (blend_layer.hlsl): loaded here, not with
+    //     the mandatory shaders, so without it layers fall back to srcOver.
+    {
+        auto blend_vs = loadShader(device_, shaders::kblend_layer_vs_cso, shaders::kblend_layer_vs_csoSize);
+        auto blend_ps = loadShader(device_, shaders::kblend_layer_ps_cso, shaders::kblend_layer_ps_csoSize);
+        GPU::BindGroupLayoutDescriptor bgl{};
+        for (uint32_t binding : {0u, 2u})
+        {
+            GPU::EntryObject tex{};
+            tex.binding    = binding;
+            tex.visibility = GPU::ShaderStage::fragment;
+            tex.type       = GPU::EntryObjectType::texture;
+            tex.data.texture.multisampled  = false;
+            tex.data.texture.sampleType    = GPU::EntryObjectTextureType::ttFloat;
+            tex.data.texture.viewDimension = GPU::TextureType::tt2d;
+            bgl.entries.push_back(tex);
+        }
+        GPU::EntryObject smp{};
+        smp.binding    = 1;
+        smp.visibility = GPU::ShaderStage::fragment;
+        smp.type       = GPU::EntryObjectType::sampler;
+        smp.data.sampler.type = GPU::EntryObjectSamplerType::filtering;
+        bgl.entries.push_back(smp);
+        blend_layer_tex_bgl_ = device_->createBindGroupLayout(bgl);
+        auto blend_layout = blend_layer_tex_bgl_ ? makeLayout({ quad_uniform_bgl_, blend_layer_tex_bgl_ }) : nullptr;
+        if (blend_vs && blend_ps && blend_layout)
+        {
+            GPU::RenderPipelineDescriptor desc = quad_pipeline_desc_;
+            desc.layout            = blend_layout;
+            desc.vertex.module     = blend_vs;
+            desc.vertex.entryPoint = "BlendLayerVS";
+            if (desc.fragment && !desc.fragment->targets.empty())
+            {
+                desc.fragment->module     = blend_ps;
+                desc.fragment->entryPoint = "BlendLayerPS";
+                desc.fragment->targets[0].blend = std::nullopt;  // the result replaces the target's pixel
+                blend_layer_pipeline_ = device_->createRenderPipeline(desc);
+            }
+        }
+        if (!blend_layer_pipeline_)
+            std::fprintf(stderr, "[D3DDrawBackend] blended layer pipeline unavailable: such layers draw srcOver\n");
     }
 
     // --- Icon pipeline — tinted template images (see icon.hlsl) ---
@@ -2065,6 +2118,68 @@ void D3DDrawBackend::drawTintedTexturedQuad(
 // ---------------------------------------------------------------------------
 // Offscreen / compositing support (BackdropFilter)
 // ---------------------------------------------------------------------------
+
+std::shared_ptr<GPU::Texture> D3DDrawBackend::createBackdropTexture(uint32_t width, uint32_t height)
+{
+    return backdrop_texture_pool_.acquire(*device_, width, height, pixel_format_,
+        static_cast<GPU::TextureUsage>(
+            static_cast<int>(GPU::TextureUsage::textureBinding) |
+            static_cast<int>(GPU::TextureUsage::copyDst)),
+        frame_counter_);
+}
+
+void D3DDrawBackend::saveLayerBlendedComposite(
+    std::shared_ptr<GPU::Texture> child_tex,
+    std::shared_ptr<GPU::Texture> backdrop,
+    float                         origin_x,
+    float                         origin_y,
+    const SaveLayerCmd&           cmd,
+    const Matrix4&                transform,
+    const Rect&                   clip,
+    GPU::RenderPassEncoder&       encoder)
+{
+    if (!child_tex || !backdrop || !blend_layer_pipeline_ || !blend_layer_tex_bgl_ ||
+        !quad_uniform_bgl_ || !quad_sampler_) return;
+    if (!applyScissor(clip, encoder)) return;
+
+    GPU::BindGroupDescriptor bgDesc{};
+    bgDesc.layout  = blend_layer_tex_bgl_;
+    bgDesc.entries = {
+        GPU::BindGroupEntryDescriptor{ 0, child_tex },
+        GPU::BindGroupEntryDescriptor{ 1, quad_sampler_ },
+        GPU::BindGroupEntryDescriptor{ 2, backdrop },
+    };
+    auto texBindGroup = device_->createBindGroup(bgDesc);
+    if (!texBindGroup) return;
+
+    const auto corner = [&](float x, float y, float u, float v) {
+        const auto p = transform * vm::Vector4<float>(x, y, 0.0f, 1.0f);
+        return QuadVertex{p.x(), p.y(), p.w(), u, v};
+    };
+    const QuadVertex c00 = corner(cmd.bounds.left(),  cmd.bounds.top(),    0.0f, 0.0f);
+    const QuadVertex c10 = corner(cmd.bounds.right(), cmd.bounds.top(),    1.0f, 0.0f);
+    const QuadVertex c01 = corner(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
+    const QuadVertex c11 = corner(cmd.bounds.right(), cmd.bounds.bottom(), 1.0f, 1.0f);
+    const QuadVertex verts[6] = {c00, c10, c01, c01, c10, c11};
+    auto vbuf = quad_vertex_pool_.acquire(*device_, sizeof(verts), verts);
+    if (!vbuf) return;
+
+    BlendLayerUniforms u{};
+    u.viewport[0] = vp_w_;
+    u.viewport[1] = vp_h_;
+    u.opacity     = cmd.paint.color.a;
+    u.mode        = static_cast<float>(static_cast<int>(cmd.paint.blend_mode));
+    u.origin[0]   = origin_x;
+    u.origin[1]   = origin_y;
+    auto uniformSlot = blend_layer_uniform_pool_.acquire(*device_, quad_uniform_bgl_, sizeof(BlendLayerUniforms), &u);
+    if (!uniformSlot.bind_group) return;
+
+    encoder.setPipeline(blend_layer_pipeline_);
+    encoder.setBindGroup(0, uniformSlot.bind_group);
+    encoder.setBindGroup(1, texBindGroup);
+    encoder.setVertexBuffer(0, vbuf);
+    encoder.draw(6);
+}
 
 std::shared_ptr<GPU::Texture> D3DDrawBackend::createOffscreenTexture(
     uint32_t width, uint32_t height)

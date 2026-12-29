@@ -17,7 +17,8 @@ $csoFiles = @(
     "blur_vs.cso", "blur_ps.cso",
     "clip_shape_vs.cso", "clip_shape_ps.cso",
     "shader_mask_vs.cso", "shader_mask_ps.cso",
-    "icon_vs.cso", "icon_ps.cso"
+    "icon_vs.cso", "icon_ps.cso",
+    "blend_layer_vs.cso", "blend_layer_ps.cso"
 )
 
 $arrays = New-Object System.Text.StringBuilder

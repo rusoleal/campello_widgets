@@ -110,6 +110,16 @@ struct alignas(16) QuadUniforms
     float brightness;   // RGB gain for text above white; below 1 (0) means 1
 };
 
+// blend_layer.vert's push constants (saveLayerBlendedComposite()).
+struct alignas(16) BlendLayerUniforms
+{
+    float viewport[2];  // w, h (physical pixels)
+    float opacity;
+    float mode;         // BlendMode's value
+    float origin[2];    // the backdrop's texel (0, 0) in the target
+    float pad[2];
+};
+
 // drawVertices() -- no shared color (each vertex carries its own), so just
 // the viewport NDC-conversion constant. Rides the first 16 bytes of
 // rect_layout_'s push-constant range (reused, not a dedicated layout --
@@ -866,6 +876,51 @@ VulkanDrawBackend::VulkanDrawBackend(
         quad_pipeline_ = device_->createRenderPipeline(desc);
         if (!quad_pipeline_) std::fprintf(stderr, "[VulkanDrawBackend] quad_pipeline_ creation FAILED\n");
         quad_pipeline_desc_ = desc;  // layers composited with a blend mode (layerPipeline())
+    }
+
+    // Blended layer pipeline (saveLayerBlendedComposite(),
+    // ADVANCED_BLEND_MODES_PROPOSAL.md): the layer at texture 1 (sampler 2),
+    // the copy of what's under it at texture 3; blending off.
+    {
+        auto blend_layer_vert = WIDGET_SHADER(blend_layer_vert);
+        auto blend_layer_frag = WIDGET_SHADER(blend_layer_frag);
+        GPU::BindGroupLayoutDescriptor bgl{};
+        for (uint32_t binding : {1u, 3u})
+        {
+            GPU::EntryObject tex_entry{};
+            tex_entry.binding    = binding;
+            tex_entry.visibility = GPU::ShaderStage::fragment;
+            tex_entry.type       = GPU::EntryObjectType::texture;
+            tex_entry.data.texture.multisampled  = false;
+            tex_entry.data.texture.sampleType    = GPU::EntryObjectTextureType::ttFloat;
+            tex_entry.data.texture.viewDimension = GPU::TextureType::tt2d;
+            bgl.entries.push_back(tex_entry);
+        }
+        GPU::EntryObject smp_entry{};
+        smp_entry.binding    = 2;
+        smp_entry.visibility = GPU::ShaderStage::fragment;
+        smp_entry.type       = GPU::EntryObjectType::sampler;
+        smp_entry.data.sampler.type = GPU::EntryObjectSamplerType::filtering;
+        bgl.entries.push_back(smp_entry);
+        blend_layer_bgl_ = device_->createBindGroupLayout(bgl);
+
+        if (blend_layer_bgl_ && blend_layer_vert && blend_layer_frag)
+        {
+            GPU::PipelineLayoutDescriptor ld{};
+            ld.bindGroupLayouts   = { blend_layer_bgl_ };
+            ld.pushConstantRanges = { { GPU::ShaderStage::vertex, 0, sizeof(BlendLayerUniforms) } };
+            blend_layer_layout_ = device_->createPipelineLayout(ld);
+
+            GPU::RenderPipelineDescriptor desc = quad_pipeline_desc_;
+            desc.layout        = blend_layer_layout_;
+            desc.vertex.module = blend_layer_vert;
+            if (blend_layer_layout_ && desc.fragment && !desc.fragment->targets.empty())
+            {
+                desc.fragment->module = blend_layer_frag;
+                desc.fragment->targets[0].blend = std::nullopt;  // the result replaces the target's pixel
+                blend_layer_pipeline_ = device_->createRenderPipeline(desc);
+            }
+        }
     }
 
     // Icon pipeline — tinted template images (see icon.vert/icon.frag).
@@ -3118,6 +3173,65 @@ void VulkanDrawBackend::saveLayerComposite(
         clip,
         encoder);
     composite_pipeline_ = nullptr;
+}
+
+std::shared_ptr<GPU::Texture> VulkanDrawBackend::createBackdropTexture(uint32_t width, uint32_t height)
+{
+    return backdrop_texture_pool_.acquire(*device_, width, height, pixel_format_,
+        static_cast<GPU::TextureUsage>(
+            static_cast<int>(GPU::TextureUsage::textureBinding) |
+            static_cast<int>(GPU::TextureUsage::copyDst)));
+}
+
+void VulkanDrawBackend::saveLayerBlendedComposite(
+    std::shared_ptr<GPU::Texture>   child_tex,
+    std::shared_ptr<GPU::Texture>   backdrop,
+    float                           origin_x,
+    float                           origin_y,
+    const SaveLayerCmd&             cmd,
+    const Matrix4&                  transform,
+    const Rect&                     clip,
+    GPU::RenderPassEncoder&         encoder)
+{
+    if (!child_tex || !backdrop || !blend_layer_pipeline_ || !blend_layer_bgl_ || !linear_sampler_) return;
+
+    GPU::BindGroupDescriptor bg_desc{};
+    bg_desc.layout  = blend_layer_bgl_;
+    bg_desc.entries = {
+        { 1, child_tex },
+        { 2, linear_sampler_ },
+        { 3, backdrop },
+    };
+    auto bind_group = device_->createBindGroup(bg_desc, false);
+    if (!bind_group) return;
+
+    applyScissor(clip, encoder);
+
+    namespace vm = systems::leal::vector_math;
+    const auto corner = [&](float x, float y, float u, float v) {
+        const auto p = transform * vm::Vector4<float>(x, y, 0.0f, 1.0f);
+        return QuadVertex{p.x(), p.y(), p.w(), u, v};
+    };
+    const QuadVertex c00 = corner(cmd.bounds.left(),  cmd.bounds.top(),    0.0f, 0.0f);
+    const QuadVertex c10 = corner(cmd.bounds.right(), cmd.bounds.top(),    1.0f, 0.0f);
+    const QuadVertex c01 = corner(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
+    const QuadVertex c11 = corner(cmd.bounds.right(), cmd.bounds.bottom(), 1.0f, 1.0f);
+    const QuadVertex verts[6] = {c00, c10, c01, c01, c10, c11};
+    auto vbuf = quad_vertex_pool_.acquire(*device_, sizeof(verts), verts);
+    if (!vbuf) return;
+
+    BlendLayerUniforms u{};
+    u.viewport[0] = vp_w_;
+    u.viewport[1] = vp_h_;
+    u.opacity     = cmd.paint.color.a;
+    u.mode        = static_cast<float>(static_cast<int>(cmd.paint.blend_mode));
+    u.origin[0]   = origin_x;
+    u.origin[1]   = origin_y;
+    encoder.setPipeline(blend_layer_pipeline_);
+    encoder.setBindGroup(0, bind_group);
+    encoder.setPushConstants(GPU::ShaderStage::vertex, 0, sizeof(BlendLayerUniforms), &u);
+    encoder.setVertexBuffer(0, vbuf);
+    encoder.draw(6);
 }
 
 } // namespace systems::leal::campello_widgets
