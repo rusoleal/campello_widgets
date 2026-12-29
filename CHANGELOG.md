@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Compiled pipelines are kept between runs** (Android, Linux, Windows, GDK), in the app's own data or cache folder, for the UI's pipelines and those the app makes on the same device. The next start loads them instead of compiling them again: a city game on a Galaxy Tab S7 FE is ready in 2.5 s instead of 4.2. On Windows the driver's compute pipelines are kept. An app may choose another folder, or none, with `Device::setPipelineCacheDirectory()`.
 - **`TickerScheduler::frameTimeNs()`** (Android): when the display began the refresh a frame is built for. Moving by the difference between two of these, not by the time the callback runs, is what makes movement even. 0 on the other platforms.
 
+### Fixed
+- **Android: frames and touches don't wait for the frame being presented.** They asked the window for its size, and that call waits for a lock the raster thread holds while it presents. In a city game on a Galaxy Tab S7 FE it was 6 ms of the main thread's slowest frames.
+
 ## [0.61.1] - 2026-12-28
 
 ### Fixed
