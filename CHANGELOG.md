@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-29
+
 ### Changed
 - **campello_gpu 1.0.0** (was 0.48.2). Every one of its functions is blocking or non-blocking, the same on every backend. On Vulkan, `Texture::upload()` no longer waits for the GPU: a UI that changes a label every frame doesn't hold up its other threads. See campello_gpu's changelog.
 - **The app's own asynchronous GPU results arrive with the frame.** `Renderer::buildFrame()` calls the device's `processEvents()` on the UI thread, before the widgets build: callbacks of `downloadAsync()` and `getGPUExecutionTimeAsync()` may change state for that frame. Only a frame delivers them, so while nothing moves ask for one (`FrameScheduler::scheduleFrame()`). `Renderer::setDeliversGpuResults(false)` turns it off.
