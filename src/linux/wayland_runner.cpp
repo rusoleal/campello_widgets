@@ -27,6 +27,7 @@
 
 #include <campello_gpu/device.hpp>
 
+#include "../ui/pipeline_cache.hpp"
 #include "ibus_ime.hpp"
 #include "linux_host.hpp"
 #include "wayland_window.hpp"
@@ -89,6 +90,7 @@ int runAppWayland(const std::string& title, int width, int height,
 
     // One GPU device for every window, created without a window.
     auto device = GPU::Device::createDefaultDevice(nullptr);
+    detail::keepPipelines(device);
     if (!device || !linux_host::init(device)) {
         std::cerr << "[Linux/Wayland] Failed to create a campello_gpu device; will fall back to X11.\n";
         device.reset();

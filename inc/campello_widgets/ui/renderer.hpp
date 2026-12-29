@@ -276,6 +276,18 @@ namespace systems::leal::campello_widgets
          */
         void setDevicePixelRatio(float dpr) noexcept;
 
+        /**
+         * @brief Whether buildFrame() calls the device's processEvents()
+         * (default: true), so that the app's own asynchronous GPU results
+         * (`downloadAsync()`, `getGPUExecutionTimeAsync()`) arrive on the UI
+         * thread, once a frame, before the widgets build.
+         *
+         * Only a frame delivers them: an app waiting for one while nothing
+         * else moves asks for it (`FrameScheduler::scheduleFrame()`), or
+         * calls `processEvents()` itself.
+         */
+        void setDeliversGpuResults(bool delivers) noexcept { delivers_gpu_results_ = delivers; }
+
         /** @brief Returns the current device pixel ratio. */
         float devicePixelRatio() const noexcept { return device_pixel_ratio_; }
 
@@ -907,6 +919,7 @@ namespace systems::leal::campello_widgets
             int                                   max_frames);
 
         std::shared_ptr<campello_gpu::Device> device_;
+        bool delivers_gpu_results_ = true;
         std::shared_ptr<RenderBox>            root_;
         Color                                 clear_color_;
         bool                                  clear_target_;

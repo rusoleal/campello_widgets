@@ -297,6 +297,11 @@ namespace systems::leal::campello_widgets
         if (auto* ts = TickerScheduler::active())
             ts->tick(now_ms);
 
+        // The app's own downloadAsync() and getGPUExecutionTimeAsync() on
+        // this device: before the build, so what they change is in this frame.
+        if (delivers_gpu_results_ && device_)
+            device_->processEvents();
+
         // Microtasks scheduled since the last event (scheduleMicrotask()
         // asks for this frame) run before the build.
         Microtasks::drain();

@@ -115,6 +115,7 @@ namespace systems::leal::campello_widgets
             return;
         }
         renderer_->setDrawBackend(std::move(backend));
+        renderer_->setDeliversGpuResults(false);  // pollPixels() does, never while rendering
         renderer_->setDevicePixelRatio(options_.device_pixel_ratio);
         view_->setRenderer(renderer_.get());
         view_->requestFrame();

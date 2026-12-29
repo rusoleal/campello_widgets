@@ -16,6 +16,7 @@
 
 #include <campello_widgets/android/run_app.hpp>
 #include "android_locale.hpp"
+#include "../ui/pipeline_cache.hpp"
 #include <campello_widgets/campello_widgets.hpp>
 #include <campello_widgets/widgets/element.hpp>
 #include <campello_widgets/widgets/render_object_element.hpp>
@@ -1226,10 +1227,12 @@ PostFrameCallback64Fn resolvePostFrameCallback64()
     return fn;
 }
 
-void onVsync(int64_t /*frameTimeNanos*/, void* /*data*/)
+void onVsync(int64_t frameTimeNanos, void* /*data*/)
 {
     if (!gApp) return;
     gApp->frame_pending = false;
+    if (auto* ticker = Widgets::TickerScheduler::active())
+        ticker->setFrameTimeNs(static_cast<uint64_t>(frameTimeNanos));
     // A frame may open or close windows: iterate over a snapshot.
     const std::vector<ActivityHost*> hosts = gApp->hosts;
     for (ActivityHost* host : hosts)
@@ -1641,6 +1644,8 @@ void initApp(ANativeActivity* activity, const std::function<Widgets::WidgetRef()
     // No window of its own: every activity's window gets a Surface on it.
     gApp->device = GPU::Device::createDefaultDevice(nullptr);
     if (!gApp->device) LOGE("failed to create campello_gpu device");
+    if (activity->internalDataPath)
+        Widgets::detail::keepPipelines(gApp->device, std::string(activity->internalDataPath) + "/pipelines");
 
     // The main window's View; makePrimary() also installs its managers as
     // the process-wide fallbacks, for code without a window context.
