@@ -2,6 +2,7 @@
 // BlendMode::screen (item 2), and masks made of a layer inside a layer, all
 // made before the pass they're drawn into (item 4).
 #include <gtest/gtest.h>
+#include <cstdio>
 #include <campello_widgets/campello_widgets.hpp>
 #include <campello_widgets/testing/widget_tester.hpp>
 #include <campello_widgets/ui/custom_painter.hpp>
@@ -418,7 +419,10 @@ TEST(LayerBlending, OnlyAFrameWithSuchAModeRestartsThePass)
     auto blended = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::multiply); });
     ASSERT_TRUE(blended);
     ASSERT_NE(tester.renderer()->drawBackend(), nullptr);
-    if (tester.renderer()->drawBackend()->readsTargetInShader())
+    const bool fetch = tester.renderer()->drawBackend()->readsTargetInShader();
+    RecordProperty("path", fetch ? "read in the shader" : "copy");
+    std::printf("blended layers here: %s\n", fetch ? "read in the shader (framebuffer fetch)" : "copy the target");
+    if (fetch)
         EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0) << "read in the shader: no split";
     else
         EXPECT_EQ(tester.renderer()->renderPassRestarts(), 1) << "one split, for the one layer";
