@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The GPU tests on a connected iPad or iPhone** (`tests/ios_device/run.sh`): chosen `tests/universal` files built into an app that runs them on the device's Apple GPU and prints gtest's results; the blend tests by default.
 - **A blend-mode benchmark against Flutter** (`benchmarks/blend_modes/`): the same scene in Flutter (Impeller) and in campello_widgets, every mode at a chosen number of layers, frames per second on each side.
 
+### Changed
+- **campello_gpu 1.1.0** (was 1.0.0). It adds advanced blend operations on Vulkan (`Feature::advancedBlendOperations`), which the blend modes above use where the GPU has them. See campello_gpu's changelog.
+
 ## [0.62.0] - 2026-12-29
 
 ### Changed
