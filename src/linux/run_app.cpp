@@ -15,6 +15,7 @@
 
 #include <campello_gpu/device.hpp>
 
+#include "../ui/pipeline_cache.hpp"
 #include "ibus_ime.hpp"
 #include "linux_display_backend.hpp"
 #include "linux_host.hpp"
@@ -359,6 +360,7 @@ int runApp(const std::string& title, int width, int height, WidgetRef root_widge
     // presents through its own campello_gpu Surface (Phase 17).
     // -----------------------------------------------------------------------
     auto device = GPU::Device::createDefaultDevice(nullptr);
+    detail::keepPipelines(device);
     if (!device || !linux_host::init(device)) {
         std::cerr << "[Linux] Failed to create campello_gpu device\n";
         x11::shutdown();

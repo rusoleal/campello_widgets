@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.5.0 FATAL_ERROR)
 cmake_policy(SET CMP0077 NEW)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
-set(CAMPELLO_WIDGETS_GPU_VERSION 0.48.2)
+set(CAMPELLO_WIDGETS_GPU_VERSION 1.0.0)
 
 # Skip if campello_gpu target is already defined (e.g., by parent project)
 if(TARGET campello_gpu OR TARGET campello_gpu::campello_gpu)
@@ -21,7 +21,9 @@ include(FetchContent)
 FetchContent_Declare(
     campello_gpu
     GIT_REPOSITORY https://github.com/rusoleal/campello_gpu.git
-    GIT_TAG        v${CAMPELLO_WIDGETS_GPU_VERSION}
+    # v1.0.0 by its commit: the tag was moved on its first day, and a build
+    # folder that has the first one would keep it. The next version: its tag.
+    GIT_TAG        8cd301b61affde441520effcb0cc1ae785837a4a
 )
 
 if(NOT campello_gpu_POPULATED)

@@ -12,6 +12,7 @@
 
 #include <campello_gpu/device.hpp>
 
+#include "../ui/pipeline_cache.hpp"
 #include "win32_host.hpp"
 
 #include <windows.h>
@@ -131,6 +132,7 @@ int runApp(const std::string& title, int width, int height, WidgetRef root_widge
     // presents through its own campello_gpu Surface (Phase 17), so the main
     // window and secondary windows take the same path.
     auto device = GPU::Device::createDefaultDevice(nullptr);
+    detail::keepPipelines(device);
     if (!device)
     {
         MessageBoxW(nullptr, L"Failed to create GPU device", L"Error", MB_OK | MB_ICONERROR);

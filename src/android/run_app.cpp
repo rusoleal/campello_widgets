@@ -16,6 +16,7 @@
 
 #include <campello_widgets/android/run_app.hpp>
 #include "android_locale.hpp"
+#include "../ui/pipeline_cache.hpp"
 #include <campello_widgets/campello_widgets.hpp>
 #include <campello_widgets/widgets/element.hpp>
 #include <campello_widgets/widgets/render_object_element.hpp>
@@ -691,13 +692,21 @@ bool isLiveHost(ActivityHost* host)
 
 void postFrame();
 
+// Any thread: runs onTaskPipe() on the main one.
+void wakeMainThread()
+{
+    const char byte = 1;
+    (void)!write(gApp->task_pipe[1], &byte, 1);
+}
+
 void postMainTask(std::function<void()> task)
 {
     if (!gApp || !task) return;
     gApp->tasks.push_back(std::move(task));
-    const char byte = 1;
-    (void)!write(gApp->task_pipe[1], &byte, 1);
+    wakeMainThread();
 }
+
+void checkWindowSizes();
 
 int onTaskPipe(int fd, int /*events*/, void* /*data*/)
 {
@@ -706,6 +715,7 @@ int onTaskPipe(int fd, int /*events*/, void* /*data*/)
     auto tasks = std::move(gApp->tasks);
     gApp->tasks.clear();
     for (auto& task : tasks) task();
+    checkWindowSizes();
     return 1;  // keep watching
 }
 
@@ -741,6 +751,11 @@ struct ActivityHost
     AInputQueue*   queue  = nullptr;
     ARect          content{};
     float          dpr = 1.0f;
+    // The window's size in pixels. ANativeWindow_getWidth() takes the window's
+    // lock, which the raster thread holds while it presents (several ms), so
+    // frames and touches use this copy.
+    int32_t        window_w = 0, window_h = 0;
+    std::atomic<bool> size_changed{false};  // seen by the raster thread
 
     std::shared_ptr<Widgets::RenderBox>     root;
     std::shared_ptr<GPU::Surface>           surface;
@@ -825,7 +840,8 @@ struct ActivityHost
         // thread, so a GPU or compositor stall never blocks the main thread,
         // which handles input and vsync for every window.
         raster = std::make_unique<Widgets::RasterThread>(
-            [renderer = renderer](const Widgets::FramePackage& pkg) {
+            [this, renderer = renderer, target = window, w = window_w, h = window_h]
+            (const Widgets::FramePackage& pkg) mutable {
                 // Exact display times (VK_GOOGLE_display_timing), for
                 // latency measurement: tag the present with the frame id,
                 // then report the frames that have reached the display.
@@ -837,6 +853,15 @@ struct ActivityHost
                     for (const auto& t : pkg.surface->getPastPresentTimings())
                         Widgets::FrameTimings::reportPresented(t.presentId, t.actualPresentTimeNs,
                                                                Widgets::FramePresentKind::displayed);
+                // A size the activity wasn't told about: the main thread reads
+                // it again. `this` outlives the thread (stopRendering()).
+                const int32_t now_w = ANativeWindow_getWidth(target);
+                const int32_t now_h = ANativeWindow_getHeight(target);
+                if (now_w == w && now_h == h) return;
+                w = now_w;
+                h = now_h;
+                size_changed = true;
+                wakeMainThread();
             });
         raster->start();
 
@@ -870,13 +895,20 @@ struct ActivityHost
         dpr = static_cast<float>(density) / 160.0f;  // mdpi baseline
     }
 
+    void readWindowSize()
+    {
+        size_changed = false;
+        window_w = window ? ANativeWindow_getWidth(window)  : 0;
+        window_h = window ? ANativeWindow_getHeight(window) : 0;
+    }
+
     // Safe area from the content rect, logical pixels.
     Widgets::EdgeInsets insets() const
     {
         Widgets::EdgeInsets in;
         if (!window) return in;
-        const int32_t w = ANativeWindow_getWidth(window);
-        const int32_t h = ANativeWindow_getHeight(window);
+        const int32_t w = window_w;
+        const int32_t h = window_h;
         in.left   = std::max(0.0f, static_cast<float>(content.left)) / dpr;
         in.top    = std::max(0.0f, static_cast<float>(content.top)) / dpr;
         in.right  = std::max(0.0f, static_cast<float>(w - content.right)) / dpr;
@@ -891,14 +923,14 @@ struct ActivityHost
         Widgets::WindowMetrics m;
         m.device_pixel_ratio = dpr;
         if (window)
-            m.logical_size = Widgets::Size{ ANativeWindow_getWidth(window) / dpr,
-                                            ANativeWindow_getHeight(window) / dpr };
+            m.logical_size = Widgets::Size{ window_w / dpr, window_h / dpr };
         m.padding = insets();
         return m;
     }
 
     void metricsChanged()
     {
+        readWindowSize();
         // The hardware ink layer belongs to the main window, in the same
         // coordinates as pointer events (logical, inside the safe area).
         if (is_main && window)
@@ -926,8 +958,8 @@ struct ActivityHost
     {
         if (!needs_frame || !renderer || !raster || !window) return;
         needs_frame = false;
-        const float w = static_cast<float>(ANativeWindow_getWidth(window));
-        const float h = static_cast<float>(ANativeWindow_getHeight(window));
+        const float w = static_cast<float>(window_w);
+        const float h = static_cast<float>(window_h);
         // Held for the whole frame: building it runs every window's pending
         // rebuilds, which may replace or drop this window's renderer (e.g. a
         // window closing itself), so the members may change under us.
@@ -1226,10 +1258,24 @@ PostFrameCallback64Fn resolvePostFrameCallback64()
     return fn;
 }
 
-void onVsync(int64_t /*frameTimeNanos*/, void* /*data*/)
+void checkWindowSizes()
+{
+    const std::vector<ActivityHost*> hosts = gApp->hosts;
+    for (ActivityHost* host : hosts)
+    {
+        if (!isLiveHost(host) || !host->window || !host->size_changed) continue;
+        const int32_t w = host->window_w, h = host->window_h;
+        host->readWindowSize();  // already known when the activity was told too
+        if (host->window_w != w || host->window_h != h) host->metricsChanged();
+    }
+}
+
+void onVsync(int64_t frameTimeNanos, void* /*data*/)
 {
     if (!gApp) return;
     gApp->frame_pending = false;
+    if (auto* ticker = Widgets::TickerScheduler::active())
+        ticker->setFrameTimeNs(static_cast<uint64_t>(frameTimeNanos));
     // A frame may open or close windows: iterate over a snapshot.
     const std::vector<ActivityHost*> hosts = gApp->hosts;
     for (ActivityHost* host : hosts)
@@ -1526,6 +1572,7 @@ void onNativeWindowCreated(ANativeActivity* activity, ANativeWindow* window)
     ActivityHost* host = hostOf(activity);
     if (!host) return;
     host->window = window;
+    host->readWindowSize();
     host->updateConfig();
     if (host->is_main)
     {
@@ -1641,6 +1688,8 @@ void initApp(ANativeActivity* activity, const std::function<Widgets::WidgetRef()
     // No window of its own: every activity's window gets a Surface on it.
     gApp->device = GPU::Device::createDefaultDevice(nullptr);
     if (!gApp->device) LOGE("failed to create campello_gpu device");
+    if (activity->internalDataPath)
+        Widgets::detail::keepPipelines(gApp->device, std::string(activity->internalDataPath) + "/pipelines");
 
     // The main window's View; makePrimary() also installs its managers as
     // the process-wide fallbacks, for code without a window context.

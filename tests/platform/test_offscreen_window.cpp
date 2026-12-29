@@ -14,6 +14,8 @@
 
 #include <campello_gpu/device.hpp>
 #include <campello_gpu/texture.hpp>
+#include <campello_gpu/buffer.hpp>
+#include <campello_widgets/ui/renderer.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -647,4 +649,28 @@ TEST(WideColor, OffByDefault)
 {
     EXPECT_FALSE(cw::DisplayOptions::wide_color);
     EXPECT_FALSE(cw::DisplayOptions::wide_color_active);
+}
+
+// The app's own asynchronous results on the device arrive with a window's
+// frame, and not with one of a renderer told not to deliver them.
+TEST(GpuResults, ArriveWithTheFrame)
+{
+    auto device = gpu::Device::createDefaultDevice(nullptr);
+    if (!device) GTEST_SKIP() << "no GPU device";
+    uint8_t in[16] = {1, 2, 3}, out[16] = {};
+    auto buffer = device->createBuffer(sizeof(in), static_cast<gpu::BufferUsage>(
+        static_cast<int>(gpu::BufferUsage::copyDst) | static_cast<int>(gpu::BufferUsage::mapRead)), in);
+    ASSERT_NE(buffer, nullptr);
+    int results = 0;
+    buffer->downloadAsync(0, sizeof(out), out, [&](bool ok) { results += ok; });
+    device->waitForIdle();
+
+    cw::Renderer renderer(device, std::make_shared<TopHalfBox>(), cw::Color::black());
+    renderer.setDeliversGpuResults(false);
+    renderer.buildFrame(64, 64);
+    EXPECT_EQ(results, 0);
+    renderer.setDeliversGpuResults(true);
+    renderer.buildFrame(64, 64);
+    EXPECT_EQ(results, 1);
+    EXPECT_EQ(out[2], 3);
 }

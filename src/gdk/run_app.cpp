@@ -17,6 +17,7 @@
 #include <campello_gpu/texture_view.hpp>
 #include <campello_gpu/constants/pixel_format.hpp>
 
+#include "../ui/pipeline_cache.hpp"
 #include "d3d_draw_backend.hpp"
 
 #include <windows.h>
@@ -558,6 +559,7 @@ int runApp(const std::string& title, int width, int height, WidgetRef root_widge
     }
 
     state.device = GPU::Device::createDefaultDevice(state.hwnd);
+    detail::keepPipelines(state.device);
     if (!state.device) {
         MessageBox(nullptr, "Failed to create GPU device", "Error", MB_OK | MB_ICONERROR);
         DestroyWindow(state.hwnd);

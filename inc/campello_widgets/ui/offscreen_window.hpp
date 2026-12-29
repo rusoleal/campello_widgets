@@ -5,7 +5,6 @@
 #include <campello_gpu/constants/pixel_format.hpp>
 
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -136,7 +135,7 @@ namespace systems::leal::campello_widgets
          * Called on the UI thread, in frame order, once the GPU has finished
          * the frame, usually a frame or two after on_frame. Reading back
          * never waits: the copy is recorded in the frame's own command
-         * buffer and picked up when its fence signals. If `ring_size`
+         * buffer and picked up once the GPU is done. If `ring_size`
          * frames are still waiting for the GPU or for this callback, the
          * next frame's pixels are skipped and counted in droppedFrames():
          * a video output prefers a missing frame to a late one.
@@ -153,6 +152,9 @@ namespace systems::leal::campello_widgets
          * frames while readbacks are pending). A headless process calls it,
          * or passes `wait` to block until every frame drawn so far has been
          * delivered (e.g. after the last frame of a render).
+         *
+         * It runs the device's `processEvents()`, which also delivers the
+         * app's own asynchronous results on that device.
          */
         void pollPixels(bool wait = false);
 
@@ -191,6 +193,7 @@ namespace systems::leal::campello_widgets
         void ensureTargets(uint32_t width, uint32_t height);
         struct Readback;
         std::shared_ptr<Readback> freeReadback(uint32_t width, uint32_t height);
+        void startReadback(const std::shared_ptr<Readback>& r);
         void schedulePoll();
         uint32_t physicalWidth() const noexcept;
         uint32_t physicalHeight() const noexcept;
@@ -215,9 +218,9 @@ namespace systems::leal::campello_widgets
         bool                                   frame_pending_ = false;
         bool                                   rendering_     = false;
         uint64_t                               ticker_id_     = 0;
-        /// on_pixels: staging buffers, and those waiting for the GPU in frame order.
+        /// on_pixels: staging buffers, and how many wait for the GPU.
         std::vector<std::shared_ptr<Readback>> readbacks_;
-        std::deque<std::shared_ptr<Readback>>  in_flight_;
+        int                                    in_flight_ = 0;
         uint64_t                               dropped_frames_ = 0;
         bool                                   poll_scheduled_ = false;
         /// Shared with posted tasks, which may outlive this window.

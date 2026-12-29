@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-29
+
+### Changed
+- **campello_gpu 1.0.0** (was 0.48.2). Every one of its functions is blocking or non-blocking, the same on every backend. On Vulkan, `Texture::upload()` no longer waits for the GPU: a UI that changes a label every frame doesn't hold up its other threads. See campello_gpu's changelog.
+- **The app's own asynchronous GPU results arrive with the frame.** `Renderer::buildFrame()` calls the device's `processEvents()` on the UI thread, before the widgets build: callbacks of `downloadAsync()` and `getGPUExecutionTimeAsync()` may change state for that frame. Only a frame delivers them, so while nothing moves ask for one (`FrameScheduler::scheduleFrame()`). `Renderer::setDeliversGpuResults(false)` turns it off.
+- **`OffscreenWindow::pollPixels()` runs the device's `processEvents()`**, on the UI thread, so it also delivers the app's own asynchronous results on that device. `on_pixels` works as before, without a fence per frame.
+
+### Added
+- **Compiled pipelines are kept between runs** (Android, Linux, Windows, GDK), in the app's own data or cache folder, for the UI's pipelines and those the app makes on the same device. The next start loads them instead of compiling them again: a city game on a Galaxy Tab S7 FE is ready in 2.5 s instead of 4.2. On Windows the driver's compute pipelines are kept. An app may choose another folder, or none, with `Device::setPipelineCacheDirectory()`.
+- **`TickerScheduler::frameTimeNs()`** (Android): when the display began the refresh a frame is built for. Moving by the difference between two of these, not by the time the callback runs, is what makes movement even. 0 on the other platforms.
+
+### Fixed
+- **Android: frames and touches don't wait for the frame being presented.** They asked the window for its size, and that call waits for a lock the raster thread holds while it presents. In a city game on a Galaxy Tab S7 FE it was 6 ms of the main thread's slowest frames.
+
 ## [0.61.1] - 2026-12-28
 
 ### Fixed
