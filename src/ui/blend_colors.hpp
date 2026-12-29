@@ -23,6 +23,11 @@ namespace systems::leal::campello_widgets
      * `gpu/stroke_geometry.hpp` / `gpu/path_fill_aa.hpp` /
      * `ui/nine_patch_geometry.hpp` split, so both call sites share one
      * implementation instead of duplicating the 13-case switch.
+     *
+     * The modes that blend colours (blendsWithDestination(): `overlay` to
+     * `luminosity`) follow the W3C's formulas, as Flutter (Skia, Impeller):
+     * `co = cs (1 - ad) + cd (1 - as) + as ad B(Cs, Cd)`; the GPU shaders
+     * that composite layers with them are checked against this.
      */
     Color blendColors(const Color& src, const Color& dst, BlendMode mode);
 }

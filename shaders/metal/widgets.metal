@@ -243,6 +243,136 @@ fragment float4 quadFragment(
 }
 
 // ---------------------------------------------------------------------------
+// Blended layer pipeline (blendLayerVertex / blendLayerFragment)
+//
+// Composites a layer with a BlendMode that blends colours (overlay to
+// luminosity, ADVANCED_BLEND_MODES_PROPOSAL.md): what's under the layer was
+// copied into `backdrop` (its texel (0,0) at `origin` in the target), and
+// the result replaces the target's pixel (blending off). The W3C's
+// formulas (https://www.w3.org/TR/compositing-1/#blending), as Flutter's;
+// src/ui/blend_colors.cpp is the reference the tests check this against.
+// ---------------------------------------------------------------------------
+
+struct BlendLayerUniforms {
+    float2 viewport;  // width, height (pixels)
+    float  opacity;   // [0, 1]
+    float  mode;      // BlendMode's value (15 overlay .. 28 luminosity)
+    float2 origin;    // where the backdrop's texel (0, 0) is in the target
+    float2 _pad;
+};
+
+struct BlendLayerVertOut {
+    float4 pos [[position]];
+    float2 uv;
+    float  opacity [[flat]];
+    float  mode    [[flat]];
+    float2 origin  [[flat]];
+};
+
+vertex BlendLayerVertOut blendLayerVertex(
+    QuadVertexIn                 in [[stage_in]],
+    constant BlendLayerUniforms &u  [[buffer(1)]])
+{
+    // As quadVertex.
+    float clip_x =  2.0 * in.posw.x / u.viewport.x - in.posw.z;
+    float clip_y = -(2.0 * in.posw.y / u.viewport.y - in.posw.z);
+    BlendLayerVertOut out;
+    out.pos     = float4(clip_x, clip_y, 0.0, in.posw.z);
+    out.uv      = in.uv;
+    out.opacity = u.opacity;
+    out.mode    = u.mode;
+    out.origin  = u.origin;
+    return out;
+}
+
+static float3 blendMultiply(float3 s, float3 d) { return s * d; }
+static float3 blendScreen(float3 s, float3 d) { return s + d - s * d; }
+static float3 blendHardLight(float3 s, float3 d)
+{
+    return select(blendScreen(d, 2.0 * s - 1.0), blendMultiply(d, 2.0 * s), s <= 0.5);
+}
+static float3 blendColorDodge(float3 s, float3 d)
+{
+    const float3 r = min(float3(1.0), d / max(1.0 - s, float3(1e-6)));
+    return select(select(r, float3(1.0), s >= 1.0), float3(0.0), d <= 0.0);
+}
+static float3 blendColorBurn(float3 s, float3 d)
+{
+    const float3 r = 1.0 - min(float3(1.0), (1.0 - d) / max(s, float3(1e-6)));
+    return select(select(r, float3(0.0), s <= 0.0), float3(1.0), d >= 1.0);
+}
+static float3 blendSoftLight(float3 s, float3 d)
+{
+    const float3 dd = select(sqrt(d), ((16.0 * d - 12.0) * d + 4.0) * d, d <= 0.25);
+    return select(d + (2.0 * s - 1.0) * (dd - d), d - (1.0 - 2.0 * s) * d * (1.0 - d), s <= 0.5);
+}
+static float blendLum(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+static float3 blendClipColor(float3 c)
+{
+    const float l = blendLum(c);
+    const float n = min(min(c.r, c.g), c.b);
+    const float x = max(max(c.r, c.g), c.b);
+    if (n < 0.0) c = l + (c - l) * l / (l - n);
+    if (x > 1.0) c = l + (c - l) * (1.0 - l) / (x - l);
+    return c;
+}
+static float3 blendSetLum(float3 c, float l) { return blendClipColor(c + (l - blendLum(c))); }
+static float blendSat(float3 c) { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+static float3 blendSetSat(float3 c, float s)
+{
+    const float n = min(min(c.r, c.g), c.b);
+    const float x = max(max(c.r, c.g), c.b);
+    return x > n ? (c - n) * s / (x - n) : float3(0.0);
+}
+
+/// B(Cs, Cd): unpremultiplied, in [0, 1].
+static float3 blendColours(int mode, float3 s, float3 d)
+{
+    switch (mode)
+    {
+    case 15: return blendHardLight(d, s);                     // overlay
+    case 16: return min(s, d);                                // darken
+    case 17: return max(s, d);                                // lighten
+    case 18: return blendColorDodge(s, d);
+    case 19: return blendColorBurn(s, d);
+    case 20: return blendHardLight(s, d);
+    case 21: return blendSoftLight(s, d);
+    case 22: return abs(s - d);                               // difference
+    case 23: return s + d - 2.0 * s * d;                      // exclusion
+    case 24: return s * d;                                    // multiply
+    case 25: return blendSetLum(blendSetSat(s, blendSat(d)), blendLum(d));  // hue
+    case 26: return blendSetLum(blendSetSat(d, blendSat(s)), blendLum(d));  // saturation
+    case 27: return blendSetLum(s, blendLum(d));              // color
+    case 28: return blendSetLum(d, blendLum(s));              // luminosity
+    default: return s;
+    }
+}
+
+/// `src` onto `dst` (premultiplied) with `mode`:
+/// co = cs (1 - ad) + cd (1 - as) + as ad B(Cs, Cd).
+static float4 blendPremultiplied(int mode, float4 src, float4 dst)
+{
+    const float3 cs = src.a > 0.0 ? clamp(src.rgb / src.a, 0.0, 1.0) : float3(0.0);
+    const float3 cd = dst.a > 0.0 ? clamp(dst.rgb / dst.a, 0.0, 1.0) : float3(0.0);
+    const float3 b  = blendColours(mode, cs, cd);
+    const float3 rgb = src.rgb * (1.0 - dst.a) + dst.rgb * (1.0 - src.a) + src.a * dst.a * b;
+    return float4(rgb, src.a + dst.a - src.a * dst.a);
+}
+
+fragment float4 blendLayerFragment(
+    BlendLayerVertOut in       [[stage_in]],
+    texture2d<float>  tex      [[texture(0)]],
+    sampler           smp      [[sampler(1)]],
+    texture2d<float>  backdrop [[texture(2)]])
+{
+    const float4 src = tex.sample(smp, in.uv) * in.opacity;
+    const int2 at = int2(floor(in.pos.xy - in.origin));
+    const int2 last = int2(backdrop.get_width(), backdrop.get_height()) - 1;
+    const float4 dst = backdrop.read(uint2(clamp(at, int2(0), last)));
+    return blendPremultiplied(int(in.mode), src, dst);
+}
+
+// ---------------------------------------------------------------------------
 // Icon pipeline — tinted template image
 //
 // Draws a "template" texture (an icon's shape, encoded in its alpha

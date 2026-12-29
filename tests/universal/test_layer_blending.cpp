@@ -311,3 +311,111 @@ TEST(ColorFilteredWidget, GreysItsChild)
     if (!image) GTEST_SKIP() << "no GPU device or draw backend";
     EXPECT_TRUE(bt::near(bt::px(*image, 100, 50), {182, 182, 182}, 4));
 }
+
+// Modes that blend with what's under the layer (ADVANCED_BLEND_MODES_PROPOSAL.md
+// item 2): the pass is split, what's under the layer copied, and the
+// composite reads it. Checked against blendColors(), the CPU reference.
+#include "ui/blend_colors.hpp"
+
+namespace blending_test
+{
+    const cw::Color kUnder{0.6f, 0.4f, 0.5f, 1};
+    const cw::Color kOver{0.2f, 0.8f, 0.5f, 1};
+
+    // kUnder on the left half; a layer with `mode` (and `opacity`) and kOver
+    // from x 50 to 150, so over kUnder, then over the black clear colour.
+    void underThenBlended(cw::Canvas& canvas, cw::BlendMode mode, float opacity = 1.0f)
+    {
+        canvas.drawRect(cw::Rect::fromLTWH(0, 0, 100, kH), cw::Paint::filled(kUnder));
+        cw::Paint layer = withMode(mode);
+        layer.color.a = opacity;
+        canvas.saveLayer(kAll, layer);
+        canvas.drawRect(cw::Rect::fromLTWH(50, 0, 100, kH), cw::Paint::filled(kOver));
+        canvas.restore();
+    }
+
+    cw::Color colourAt(const cwt::TestImage& image, int x, int y)
+    {
+        const auto p = px(image, x, y);
+        return cw::Color{p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, p[3] / 255.0f};
+    }
+
+    std::array<int, 3> bytes(const cw::Color& c)
+    {
+        return {static_cast<int>(std::lround(c.r * 255.0f)), static_cast<int>(std::lround(c.g * 255.0f)),
+                static_cast<int>(std::lround(c.b * 255.0f))};
+    }
+
+    const char* name(cw::BlendMode mode)
+    {
+        static const char* names[] = {"overlay", "darken", "lighten", "colorDodge", "colorBurn", "hardLight",
+                                      "softLight", "difference", "exclusion", "multiply", "hue", "saturation",
+                                      "color", "luminosity"};
+        return names[static_cast<int>(mode) - static_cast<int>(cw::BlendMode::overlay)];
+    }
+}
+
+TEST(LayerBlending, EveryModeThatReadsTheDestinationMatchesTheFormula)
+{
+    cwt::WidgetTester tester({bt::kW, bt::kH});
+    for (int m = static_cast<int>(cw::BlendMode::overlay); m <= static_cast<int>(cw::BlendMode::luminosity); ++m)
+    {
+        const auto mode = static_cast<cw::BlendMode>(m);
+        SCOPED_TRACE(bt::name(mode));
+        auto image = bt::render(tester, [mode](cw::Canvas& c) { bt::underThenBlended(c, mode); });
+        if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+        // What was drawn, as stored, is what the layer blends with.
+        const cw::Color under = bt::colourAt(*image, 25, 50);
+        const cw::Color black = bt::colourAt(*image, 175, 50);
+        EXPECT_TRUE(bt::near(bt::px(*image, 25, 50), bt::bytes(bt::kUnder)));
+        const auto over = bt::bytes(cw::blendColors(bt::kOver, under, mode));
+        EXPECT_TRUE(bt::near(bt::px(*image, 75, 50), over, 4))
+            << "got " << int(bt::px(*image, 75, 50)[0]) << "," << int(bt::px(*image, 75, 50)[1]) << ","
+            << int(bt::px(*image, 75, 50)[2]) << " want " << over[0] << "," << over[1] << "," << over[2];
+        const auto onBlack = bt::bytes(cw::blendColors(bt::kOver, black, mode));
+        EXPECT_TRUE(bt::near(bt::px(*image, 125, 50), onBlack, 4)) << "over the clear colour";
+        // Where the layer is clear, what's under it shows as it was.
+        EXPECT_TRUE(bt::near(bt::px(*image, 175, 50), {0, 0, 0}));
+    }
+}
+
+TEST(LayerBlending, AHalfOpaqueMultiplyIsHalfWay)
+{
+    cwt::WidgetTester tester({bt::kW, bt::kH});
+    auto image = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::multiply, 0.5f); });
+    if (!image) GTEST_SKIP() << "no GPU device or draw backend";
+    const cw::Color under = bt::colourAt(*image, 25, 50);
+    cw::Color half = bt::kOver;
+    half.a = 0.5f;
+    EXPECT_TRUE(bt::near(bt::px(*image, 75, 50), bt::bytes(cw::blendColors(half, under, cw::BlendMode::multiply)), 4));
+}
+
+TEST(LayerBlending, AModeThatReadsTheDestinationWorksInsideALayer)
+{
+    cwt::WidgetTester tester({bt::kW, bt::kH});
+    auto flat = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::difference); });
+    if (!flat) GTEST_SKIP() << "no GPU device or draw backend";
+    auto nested = bt::render(tester, [](cw::Canvas& c) {
+        c.saveLayer(bt::kAll, cw::Paint{});
+        bt::underThenBlended(c, cw::BlendMode::difference);
+        c.restore();
+    });
+    ASSERT_TRUE(nested);
+    for (int x : {25, 75, 125, 175})
+    {
+        const auto a = bt::px(*flat, x, 50);
+        EXPECT_TRUE(bt::near(bt::px(*nested, x, 50), {a[0], a[1], a[2]}, 2)) << "x " << x;
+    }
+}
+
+TEST(LayerBlending, OnlyAFrameWithSuchAModeRestartsThePass)
+{
+    cwt::WidgetTester tester({bt::kW, bt::kH});
+    auto plain = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::screen); });
+    if (!plain) GTEST_SKIP() << "no GPU device or draw backend";
+    ASSERT_NE(tester.renderer(), nullptr);
+    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0);
+    auto blended = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::multiply); });
+    ASSERT_TRUE(blended);
+    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 1) << "one split, for the one layer";
+}

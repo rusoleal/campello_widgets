@@ -28,7 +28,7 @@ namespace systems::leal::campello_widgets::gpu
     }
 
     /// The blend state drawing with `mode` needs; none for a mode no fixed
-    /// blend state can express (there is none today).
+    /// blend state can express (blendsWithDestination()).
     inline std::optional<GPU::BlendState> blendStateForBlendMode(BlendMode mode)
     {
         using BF = GPU::BlendFactor;
@@ -63,6 +63,7 @@ namespace systems::leal::campello_widgets::gpu
         case BlendMode::srcATop: return porterDuffBlend(BF::dstAlpha, BF::oneMinusSrcAlpha);
         case BlendMode::dstATop: return porterDuffBlend(BF::oneMinusDstAlpha, BF::srcAlpha);
         case BlendMode::xorMode: return porterDuffBlend(BF::oneMinusDstAlpha, BF::oneMinusSrcAlpha);
+        default: break;  // read what's under them: not a blend state
         }
         return std::nullopt;
     }

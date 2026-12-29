@@ -879,6 +879,31 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<campello_gpu::RenderPassEncoder> restartRenderPass(
             std::shared_ptr<campello_gpu::TextureView> target_view);
 
+        // A layer onto the pass it's drawn into (saveLayerComposite()). With
+        // a mode that blends with what's under it (blendsWithDestination(),
+        // ADVANCED_BLEND_MODES_PROPOSAL.md): ends the pass, copies the
+        // pixels it can touch from target_texture_, restarts the pass and
+        // composites reading the copy. Without a texture to copy from or
+        // the backend's support, `srcOver`.
+        void compositeLayer(std::shared_ptr<campello_gpu::Texture>            layer,
+                            const SaveLayerCmd&                               cmd,
+                            const Matrix4&                                    placed,
+                            const Rect&                                       clip,
+                            std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
+                            std::shared_ptr<campello_gpu::TextureView>        target_view,
+                            float viewport_width, float viewport_height);
+
+        // The texture the pass being recorded draws into, for compositeLayer()
+        // to copy from: a layer's, the backdrop capture's, or scene_tex_; null
+        // for a swapchain image (it can't be read).
+        std::shared_ptr<campello_gpu::Texture> target_texture_;
+        // A frame with a layer blending with what's under it draws its main
+        // pass here, then onto the target (resized lazily).
+        std::shared_ptr<campello_gpu::Texture> scene_tex_;
+        std::shared_ptr<campello_gpu::TextureView> scene_view_;
+        uint32_t scene_tex_w_ = 0;
+        uint32_t scene_tex_h_ = 0;
+
         /**
          * @brief Draws the performance overlay: a single unified frame
          * chart, matching Flutter DevTools' "Flutter frames chart" — one
