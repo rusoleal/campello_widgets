@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.62.1] - 2026-12-29
+
+### Changed
+- **campello_image 0.14.0** (was 0.13.0) and **vector_math 0.8.0** (was 0.7.0): the latest releases. No API changes. Installed packages of campello_image 0.13 and vector_math 0.7 are no longer accepted.
+
 ## [0.62.0] - 2026-12-29
 
 ### Changed
