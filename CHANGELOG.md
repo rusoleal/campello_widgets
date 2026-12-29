@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Flutter's other 14 blend modes, for layers** (ADVANCED_BLEND_MODES_PROPOSAL.md): `BlendMode` gains `overlay`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `hardLight`, `softLight`, `difference`, `exclusion`, `multiply`, `hue`, `saturation`, `color` and `luminosity`, in Flutter's order, so every value is Flutter's; `blendsWithDestination()` says which ones they are. A layer (`Canvas::saveLayer`'s paint) composites with them on Metal, Vulkan, the web (WebGPU) and D3D12, with the W3C's formulas as Flutter's: where the layer is clear, what's under it shows as it was (unlike `modulate`). The renderer ends the pass at such a layer, copies the pixels it can touch, restarts the pass and composites reading the copy; a frame with one draws its main pass into a texture it can copy from, then onto the window. Frames without them draw as before, with no extra pass. Elsewhere (ordinary draws, a target kept from another renderer) they draw as `srcOver`. `blendColors()` has the formulas too, the reference the GPU tests check against. Tests: `BlendFormulas.*`, `LayerBlending.EveryModeThatReadsTheDestinationMatchesTheFormula` and three more.
+- **A blend-mode benchmark against Flutter** (`benchmarks/blend_modes/`): the same scene in Flutter (Impeller) and in campello_widgets, every mode at a chosen number of layers, frames per second on each side.
+
 ## [0.62.0] - 2026-12-29
 
 ### Changed
