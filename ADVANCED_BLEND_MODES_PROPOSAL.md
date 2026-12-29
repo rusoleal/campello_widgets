@@ -1,6 +1,6 @@
 # Proposal: Flutter's other blend modes (multiply, overlay, difference…), for layers
 
-Status: **items 1-3 in progress** (Unreleased): the modes and their formulas, layers on every backend (Metal checked; Vulkan, WebGPU and D3D12 written, waiting on CI and the Windows machine), the tests. Then the benchmark against Impeller (`benchmarks/blend_modes/`), and reading the target in the shader on Apple GPUs (framebuffer fetch), as Impeller does there. Item 4 later.
+Status: **items 1-3 implemented** (Unreleased): the modes and their formulas, layers on every backend (checked on Metal with an Intel GPU and on D3D12; Vulkan and WebGPU by CI), the tests, and reading the target in the shader on Apple GPUs (framebuffer fetch), as Impeller does there. Still to do: the benchmark against Impeller (`benchmarks/blend_modes/`), and checking the framebuffer-fetch path on an Apple GPU. Item 4 later.
 
 Requested by campello_fui, whose layers blend Normal, Add (`plus`) and Screen today (its D-098) and whose designers expect a compositor's full list: Multiply to darken a panel through a texture, Overlay and Soft Light for grading, Difference for "inverted" scan bars, Color and Luminosity to tint footage. It's also the last gap between `BlendMode` and Flutter's: we have 15 of its 29.
 
