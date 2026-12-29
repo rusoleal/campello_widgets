@@ -260,6 +260,7 @@ public:
         campello_gpu::RenderPassEncoder&       encoder) override;
 
     bool supportsDestinationBlends() const override { return blend_layer_pipeline_ != nullptr; }
+    bool readsTargetInShader() const override { return blend_layer_fetch_pipeline_ != nullptr; }
 
     std::shared_ptr<campello_gpu::Texture> createBackdropTexture(
         uint32_t width, uint32_t height) override;
@@ -666,6 +667,9 @@ private:
     // the layer at texture 0 (sampler 1), the copy of what's under it at
     // texture 2; blending off.
     std::shared_ptr<campello_gpu::RenderPipeline>   blend_layer_pipeline_;
+    // The same reading the target's pixel (framebuffer fetch), made only
+    // on an Apple GPU: then no backdrop copy at all.
+    std::shared_ptr<campello_gpu::RenderPipeline>   blend_layer_fetch_pipeline_;
     std::shared_ptr<campello_gpu::BindGroupLayout>  blend_layer_bgl_;
 
     // Nearest-neighbor counterpart to quad_sampler_ (linear), selected by

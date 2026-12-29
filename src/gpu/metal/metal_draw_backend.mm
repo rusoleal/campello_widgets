@@ -7,6 +7,8 @@
 #include "gpu/reduced_blur.hpp"
 
 #include <iostream>
+#include <cstdlib>
+#import <Metal/Metal.h>
 
 #import <campello_gpu/device.hpp>
 #import <campello_gpu/render_pass_encoder.hpp>
@@ -697,6 +699,17 @@ MetalDrawBackend::MetalDrawBackend(
             desc.fragment->entryPoint = "blendLayerFragment";
             desc.fragment->targets[0].blend = std::nullopt;  // the result replaces the target's pixel
             blend_layer_pipeline_ = device_->createRenderPipeline(desc);
+
+            // Apple GPUs read the target in the shader ([[color(0)]]), as
+            // Impeller does there. CAMPELLO_WIDGETS_NO_FRAMEBUFFER_FETCH=1
+            // turns it off (to compare, or to test the copy on such a GPU).
+            id<MTLDevice> mtl = (__bridge id<MTLDevice>)device_->getNativeHandle();
+            const char* off = std::getenv("CAMPELLO_WIDGETS_NO_FRAMEBUFFER_FETCH");
+            if (blend_layer_pipeline_ && mtl && [mtl supportsFamily:MTLGPUFamilyApple2] && !(off && *off == '1'))
+            {
+                desc.fragment->entryPoint = "blendLayerFetchFragment";
+                blend_layer_fetch_pipeline_ = device_->createRenderPipeline(desc);
+            }
         }
     }
 
@@ -1759,16 +1772,19 @@ void MetalDrawBackend::saveLayerBlendedComposite(
     const Rect&                   clip,
     GPU::RenderPassEncoder&       encoder)
 {
-    if (!child_tex || !backdrop || !blend_layer_pipeline_ || !blend_layer_bgl_ || !quad_sampler_) return;
+    // No backdrop: the target's pixel is read in the shader.
+    const bool fetch = !backdrop;
+    if (!child_tex || !blend_layer_bgl_ || !quad_bgl_ || !quad_sampler_) return;
+    if (fetch ? !blend_layer_fetch_pipeline_ : !blend_layer_pipeline_) return;
     if (!applyScissor(clip, encoder)) return;
 
     GPU::BindGroupDescriptor bgDesc{};
-    bgDesc.layout  = blend_layer_bgl_;
+    bgDesc.layout  = fetch ? quad_bgl_ : blend_layer_bgl_;
     bgDesc.entries = {
         GPU::BindGroupEntryDescriptor{ 0, child_tex },
         GPU::BindGroupEntryDescriptor{ 1, quad_sampler_ },
-        GPU::BindGroupEntryDescriptor{ 2, backdrop },
     };
+    if (!fetch) bgDesc.entries.push_back(GPU::BindGroupEntryDescriptor{ 2, backdrop });
     auto bindGroup = device_->createBindGroup(bgDesc);
     if (!bindGroup) return;
 
@@ -1795,7 +1811,7 @@ void MetalDrawBackend::saveLayerBlendedComposite(
     auto ubuf = blend_layer_uniform_pool_.acquire(*device_, sizeof(BlendLayerUniforms), &u);
     if (!ubuf) return;
 
-    encoder.setPipeline(blend_layer_pipeline_);
+    encoder.setPipeline(fetch ? blend_layer_fetch_pipeline_ : blend_layer_pipeline_);
     encoder.setBindGroup(0, bindGroup);
     encoder.setVertexBuffer(0, vbuf);
     encoder.setVertexBuffer(1, ubuf);

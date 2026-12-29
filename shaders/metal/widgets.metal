@@ -372,6 +372,20 @@ fragment float4 blendLayerFragment(
     return blendPremultiplied(int(in.mode), src, dst);
 }
 
+// The same, reading the target's pixel itself (framebuffer fetch): Apple
+// GPUs only (MetalDrawBackend::readsTargetInShader()), so no copy and no
+// pass break. Compiled into the library everywhere; its pipeline is made
+// only where the GPU can run it.
+fragment float4 blendLayerFetchFragment(
+    BlendLayerVertOut in  [[stage_in]],
+    float4            dst [[color(0)]],
+    texture2d<float>  tex [[texture(0)]],
+    sampler           smp [[sampler(1)]])
+{
+    const float4 src = tex.sample(smp, in.uv) * in.opacity;
+    return blendPremultiplied(int(in.mode), src, dst);
+}
+
 // ---------------------------------------------------------------------------
 // Icon pipeline — tinted template image
 //

@@ -417,5 +417,9 @@ TEST(LayerBlending, OnlyAFrameWithSuchAModeRestartsThePass)
     EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0);
     auto blended = bt::render(tester, [](cw::Canvas& c) { bt::underThenBlended(c, cw::BlendMode::multiply); });
     ASSERT_TRUE(blended);
-    EXPECT_EQ(tester.renderer()->renderPassRestarts(), 1) << "one split, for the one layer";
+    ASSERT_NE(tester.renderer()->drawBackend(), nullptr);
+    if (tester.renderer()->drawBackend()->readsTargetInShader())
+        EXPECT_EQ(tester.renderer()->renderPassRestarts(), 0) << "read in the shader: no split";
+    else
+        EXPECT_EQ(tester.renderer()->renderPassRestarts(), 1) << "one split, for the one layer";
 }

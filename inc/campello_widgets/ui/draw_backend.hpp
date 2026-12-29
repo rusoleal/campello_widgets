@@ -526,6 +526,13 @@ namespace systems::leal::campello_widgets
         virtual bool supportsDestinationBlends() const { return false; }
 
         /**
+         * @brief Whether saveLayerBlendedComposite() can read the target's
+         * pixels itself (framebuffer fetch: Apple GPUs), so it takes a null
+         * `backdrop` and the renderer copies nothing and keeps the pass.
+         */
+        virtual bool readsTargetInShader() const { return false; }
+
+        /**
          * @brief A texture to copy what's under a layer into, outside a
          * render pass (CommandEncoder::copyTextureToTexture()), in the
          * offscreen format; sampled by saveLayerBlendedComposite(). Pooled
@@ -539,7 +546,8 @@ namespace systems::leal::campello_widgets
          * a mode that blends with what's under it: `backdrop` holds the
          * target's pixels from (`origin_x`, `origin_y`) on (target pixels),
          * covering every pixel the composite touches, and the result
-         * replaces them.
+         * replaces them. With readsTargetInShader(), `backdrop` is null
+         * and the target's own pixels are read.
          */
         virtual void saveLayerBlendedComposite(
             std::shared_ptr<campello_gpu::Texture>        /*child_tex*/,

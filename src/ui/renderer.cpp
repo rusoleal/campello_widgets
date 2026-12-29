@@ -614,6 +614,7 @@ namespace systems::leal::campello_widgets
         std::shared_ptr<campello_gpu::TextureView> pass_target = target;
         const bool through_scene = package.clear_target && draw_backend_ &&
                                    draw_backend_->supportsDestinationBlends() &&
+                                   !draw_backend_->readsTargetInShader() &&
                                    blendsWithDestinationIn(package.draw_list);
         if (through_scene)
         {
@@ -3393,6 +3394,12 @@ namespace systems::leal::campello_widgets
         if (!blendsWithDestination(cmd.paint.blend_mode))
         {
             draw_backend_->saveLayerComposite(std::move(layer), cmd, placed, clip, *rpe);
+            return;
+        }
+        // Read in the shader (Apple GPUs): nothing to copy, the pass goes on.
+        if (draw_backend_->supportsDestinationBlends() && draw_backend_->readsTargetInShader())
+        {
+            draw_backend_->saveLayerBlendedComposite(std::move(layer), nullptr, 0.0f, 0.0f, cmd, placed, clip, *rpe);
             return;
         }
         SaveLayerCmd over = cmd;
