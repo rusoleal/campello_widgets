@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.5.0 FATAL_ERROR)
 cmake_policy(SET CMP0077 NEW)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CampelloWidgetsDeps.cmake)
-set(CAMPELLO_WIDGETS_VECTOR_MATH_VERSION 0.7.0)
+set(CAMPELLO_WIDGETS_VECTOR_MATH_VERSION 0.8.0)
 
 # Skip if vector_math target is already defined (e.g., by parent project)
 if(TARGET vector_math OR TARGET vector_math::vector_math)
