@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A blend-mode benchmark against Flutter** (`benchmarks/blend_modes/`): the same scene in Flutter (Impeller) and in campello_widgets, every mode at a chosen number of layers, frames per second on each side.
 
 ### Changed
-- **campello_gpu 1.1.0** (was 1.0.0). It adds advanced blend operations on Vulkan (`Feature::advancedBlendOperations`), which the blend modes above use where the GPU has them. See campello_gpu's changelog.
+- **campello_gpu 1.1.1** (was 1.0.0). It adds advanced blend operations on Vulkan (`Feature::advancedBlendOperations`), which the blend modes above use where the GPU has them; CPU rasterizers (lavapipe) don't report them and take the copy. See campello_gpu's changelog.
 
 ## [0.62.1] - 2026-12-29
 
