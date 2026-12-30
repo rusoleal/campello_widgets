@@ -517,6 +517,52 @@ namespace systems::leal::campello_widgets
             campello_gpu::RenderPassEncoder&              /*encoder*/) {}
 
         /**
+         * @brief Whether this backend composites layers with the blend
+         * modes that read what's under them (blendsWithDestination(),
+         * ADVANCED_BLEND_MODES_PROPOSAL.md): createBackdropTexture() and
+         * saveLayerBlendedComposite(). Without, the renderer composites
+         * such a layer `srcOver`.
+         */
+        virtual bool supportsDestinationBlends() const { return false; }
+
+        /**
+         * @brief Whether saveLayerBlendedComposite() can composite `mode`
+         * where it is, with no copy of what's under the layer: by reading
+         * the target's pixels in the shader (framebuffer fetch: Apple GPUs)
+         * or in the blending hardware (Vulkan's advanced blend operations).
+         * Then it takes a null `backdrop`, and the renderer copies nothing
+         * and keeps the pass.
+         */
+        virtual bool compositesInPlace(BlendMode /*mode*/) const { return false; }
+
+        /**
+         * @brief A texture to copy what's under a layer into, outside a
+         * render pass (CommandEncoder::copyTextureToTexture()), in the
+         * offscreen format; sampled by saveLayerBlendedComposite(). Pooled
+         * as createOffscreenTexture(): good for this frame only.
+         */
+        virtual std::shared_ptr<campello_gpu::Texture> createBackdropTexture(
+            uint32_t /*width*/, uint32_t /*height*/) { return nullptr; }
+
+        /**
+         * @brief Composites `child_tex` as saveLayerComposite() does, with
+         * a mode that blends with what's under it: `backdrop` holds the
+         * target's pixels from (`origin_x`, `origin_y`) on (target pixels),
+         * covering every pixel the composite touches, and the result
+         * replaces them. Where compositesInPlace(), `backdrop` is null
+         * and the target's own pixels are used.
+         */
+        virtual void saveLayerBlendedComposite(
+            std::shared_ptr<campello_gpu::Texture>        /*child_tex*/,
+            std::shared_ptr<campello_gpu::Texture>        /*backdrop*/,
+            float                                         /*origin_x*/,
+            float                                         /*origin_y*/,
+            const SaveLayerCmd&                           /*cmd*/,
+            const Matrix4&                                /*transform*/,
+            const Rect&                                   /*clip*/,
+            campello_gpu::RenderPassEncoder&              /*encoder*/) {}
+
+        /**
          * @brief Whether runFragmentProgram() works on this backend (and
          * the program was compiled for it). The renderer draws unfiltered,
          * and logs once, when it doesn't.

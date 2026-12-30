@@ -44,9 +44,14 @@ namespace systems::leal::campello_widgets
     };
 
     /**
-     * @brief Blend modes for compositing colors.
-     * 
-     * These are a subset of Flutter's BlendMode enum.
+     * @brief Blend modes for compositing colors: Flutter's BlendMode, in
+     * its order (the values are Flutter's).
+     *
+     * From `overlay` on, the modes blend each colour with the one under it
+     * (W3C Compositing and Blending Level 1): no fixed-function blend state
+     * can, so they read what's under them. For now they apply to layers
+     * (`Canvas::saveLayer`'s paint, ADVANCED_BLEND_MODES_PROPOSAL.md);
+     * elsewhere they draw as `srcOver`.
      */
     enum class BlendMode
     {
@@ -63,9 +68,30 @@ namespace systems::leal::campello_widgets
         dstATop,     /// Destination on top of source
         xorMode,     /// XOR of source and destination
         plus,        /// Sum of source and destination
-        modulate,    /// Product of source and destination
+        modulate,    /// Product of source and destination, alpha too: where the source is clear, so is the result (not `multiply`)
         screen,      /// Source plus destination minus their product: lightens, never past white
+        overlay,     /// Multiplies or screens, by the destination: `hardLight` with the two swapped
+        darken,      /// The darker of the two, per channel
+        lighten,     /// The lighter of the two, per channel
+        colorDodge,  /// Brightens the destination to reflect the source
+        colorBurn,   /// Darkens the destination to reflect the source
+        hardLight,   /// Multiplies or screens, by the source
+        softLight,   /// Darkens or lightens, by the source: a softer `hardLight`
+        difference,  /// The lighter minus the darker, per channel
+        exclusion,   /// As `difference`, lower in contrast
+        multiply,    /// Product of the colours; where either is clear, the other shows as it is
+        hue,         /// The source's hue, the destination's saturation and luminosity
+        saturation,  /// The source's saturation, the destination's hue and luminosity
+        color,       /// The source's hue and saturation, the destination's luminosity
+        luminosity,  /// The source's luminosity, the destination's hue and saturation
     };
+
+    /// Whether `mode` blends colours with what's under them (`overlay` to
+    /// `luminosity`), so it needs to read the destination.
+    constexpr bool blendsWithDestination(BlendMode mode) noexcept
+    {
+        return static_cast<int>(mode) >= static_cast<int>(BlendMode::overlay);
+    }
 
     /** @brief What a ColorFilter does. */
     enum class ColorFilterKind

@@ -185,6 +185,8 @@ public:
         fragment_uniform_pool_.beginFrame();
         offscreen_texture_pool_.beginFrame();
         offscreen_texture_pool_.evictStale(++frame_counter_);
+        backdrop_texture_pool_.beginFrame();
+        backdrop_texture_pool_.evictStale(frame_counter_);
         setViewportSize(w, h);
     }
 
@@ -285,6 +287,21 @@ public:
 
     void saveLayerComposite(
         std::shared_ptr<campello_gpu::Texture>        child_tex,
+        const SaveLayerCmd&                           cmd,
+        const Matrix4&                                transform,
+        const Rect&                                   clip,
+        campello_gpu::RenderPassEncoder&              encoder) override;
+
+    bool supportsDestinationBlends() const override { return blend_layer_pipeline_ != nullptr; }
+    bool compositesInPlace(BlendMode mode) const override { return hardware_blend_pipelines_.count(mode) > 0; }
+
+    std::shared_ptr<campello_gpu::Texture> createBackdropTexture(uint32_t width, uint32_t height) override;
+
+    void saveLayerBlendedComposite(
+        std::shared_ptr<campello_gpu::Texture>        child_tex,
+        std::shared_ptr<campello_gpu::Texture>        backdrop,
+        float                                         origin_x,
+        float                                         origin_y,
         const SaveLayerCmd&                           cmd,
         const Matrix4&                                transform,
         const Rect&                                   clip,
@@ -600,6 +617,13 @@ private:
     std::shared_ptr<campello_gpu::Texture>         fragment_blank_tex_;
     const FragmentPipeline* fragmentPipeline(const FragmentProgram& program);
     std::shared_ptr<campello_gpu::BindGroupLayout> quad_bgl_;
+    // Layers blended with what's under them (saveLayerBlendedComposite()).
+    std::shared_ptr<campello_gpu::BindGroupLayout> blend_layer_bgl_;
+    std::shared_ptr<campello_gpu::PipelineLayout>  blend_layer_layout_;
+    std::shared_ptr<campello_gpu::RenderPipeline>  blend_layer_pipeline_;
+    // The modes the blending hardware does (advanced blend operations):
+    // compositesInPlace(), saveLayerBlendedComposite() with no backdrop.
+    std::map<BlendMode, std::shared_ptr<campello_gpu::RenderPipeline>> hardware_blend_pipelines_;
     std::shared_ptr<campello_gpu::BindGroupLayout> shader_mask_bgl_;
     std::shared_ptr<campello_gpu::PipelineLayout>  rect_layout_;
     std::shared_ptr<campello_gpu::PipelineLayout>  rrect_layout_;
@@ -629,6 +653,9 @@ private:
     // created two buffers per pass.
     UniformBufferPool  fragment_uniform_pool_{campello_gpu::BufferUsage::uniform};
     OffscreenTexturePool offscreen_texture_pool_;
+    // Copies of what's under a blended layer (createBackdropTexture()):
+    // copy destinations, so apart from offscreen_texture_pool_.
+    OffscreenTexturePool backdrop_texture_pool_;
     uint64_t           frame_counter_ = 0;
     // Per-frame resources for the frame currently being recorded.
     std::vector<std::shared_ptr<campello_gpu::Buffer>>      frame_buffers_;

@@ -1,0 +1,11 @@
+name: blend_modes_benchmark
+description: The blend-mode benchmark's Flutter side (Impeller), for comparing with campello_widgets.
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter

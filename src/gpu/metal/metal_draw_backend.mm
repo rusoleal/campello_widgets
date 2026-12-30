@@ -7,6 +7,8 @@
 #include "gpu/reduced_blur.hpp"
 
 #include <iostream>
+#include <cstdlib>
+#import <Metal/Metal.h>
 
 #import <campello_gpu/device.hpp>
 #import <campello_gpu/render_pass_encoder.hpp>
@@ -88,6 +90,15 @@ struct alignas(16) QuadUniforms {
 struct QuadVertex {
     float x, y, w;   // ambient-transform-projected pixel position + w
     float u, v;       // texture UV for this corner
+};
+
+// Mirrors widgets.metal's BlendLayerUniforms field-for-field.
+struct alignas(16) BlendLayerUniforms {
+    float viewport[2];
+    float opacity;
+    float mode;       // BlendMode's value
+    float origin[2];  // the backdrop's texel (0, 0) in the target
+    float _pad[2];
 };
 
 // Mirrors widgets.metal's IconUniforms field-for-field.
@@ -656,6 +667,50 @@ MetalDrawBackend::MetalDrawBackend(
         bglDesc.entries.push_back(sampEntry);
 
         quad_bgl_ = device_->createBindGroupLayout(bglDesc);
+    }
+
+    // --- Blended layer pipeline: the layer (texture@0, sampler@1) and the
+    // copy of what's under it (texture@2), blending off ---
+    {
+        GPU::BindGroupLayoutDescriptor bglDesc{};
+        for (uint32_t binding : {0u, 2u})
+        {
+            GPU::EntryObject texEntry{};
+            texEntry.binding    = binding;
+            texEntry.visibility = GPU::ShaderStage::fragment;
+            texEntry.type       = GPU::EntryObjectType::texture;
+            texEntry.data.texture.multisampled  = false;
+            texEntry.data.texture.sampleType    = GPU::EntryObjectTextureType::ttFloat;
+            texEntry.data.texture.viewDimension = GPU::TextureType::tt2d;
+            bglDesc.entries.push_back(texEntry);
+        }
+        GPU::EntryObject sampEntry{};
+        sampEntry.binding    = 1;
+        sampEntry.visibility = GPU::ShaderStage::fragment;
+        sampEntry.type       = GPU::EntryObjectType::sampler;
+        sampEntry.data.sampler.type = GPU::EntryObjectSamplerType::filtering;
+        bglDesc.entries.push_back(sampEntry);
+        blend_layer_bgl_ = device_->createBindGroupLayout(bglDesc);
+
+        GPU::RenderPipelineDescriptor desc = quad_pipeline_desc_;
+        desc.vertex.entryPoint = "blendLayerVertex";
+        if (desc.fragment && !desc.fragment->targets.empty() && blend_layer_bgl_)
+        {
+            desc.fragment->entryPoint = "blendLayerFragment";
+            desc.fragment->targets[0].blend = std::nullopt;  // the result replaces the target's pixel
+            blend_layer_pipeline_ = device_->createRenderPipeline(desc);
+
+            // Apple GPUs read the target in the shader ([[color(0)]]), as
+            // Impeller does there. CAMPELLO_WIDGETS_NO_FRAMEBUFFER_FETCH=1
+            // turns it off (to compare, or to test the copy on such a GPU).
+            id<MTLDevice> mtl = (__bridge id<MTLDevice>)device_->getNativeHandle();
+            const char* off = std::getenv("CAMPELLO_WIDGETS_NO_FRAMEBUFFER_FETCH");
+            if (blend_layer_pipeline_ && mtl && [mtl supportsFamily:MTLGPUFamilyApple2] && !(off && *off == '1'))
+            {
+                desc.fragment->entryPoint = "blendLayerFetchFragment";
+                blend_layer_fetch_pipeline_ = device_->createRenderPipeline(desc);
+            }
+        }
     }
 
     // --- Default sampler (linear, clamp-to-edge) ---
@@ -1696,6 +1751,71 @@ void MetalDrawBackend::saveLayerComposite(
         cmd.paint.color.a,
         encoder);
     composite_pipeline_ = nullptr;
+}
+
+std::shared_ptr<GPU::Texture> MetalDrawBackend::createBackdropTexture(uint32_t width, uint32_t height)
+{
+    return backdrop_texture_pool_.acquire(*device_, width, height, pixel_format_,
+        static_cast<GPU::TextureUsage>(
+            static_cast<int>(GPU::TextureUsage::textureBinding) |
+            static_cast<int>(GPU::TextureUsage::copyDst)),
+        frame_counter_);
+}
+
+void MetalDrawBackend::saveLayerBlendedComposite(
+    std::shared_ptr<GPU::Texture> child_tex,
+    std::shared_ptr<GPU::Texture> backdrop,
+    float                         origin_x,
+    float                         origin_y,
+    const SaveLayerCmd&           cmd,
+    const Matrix4&                transform,
+    const Rect&                   clip,
+    GPU::RenderPassEncoder&       encoder)
+{
+    // No backdrop: the target's pixel is read in the shader.
+    const bool fetch = !backdrop;
+    if (!child_tex || !blend_layer_bgl_ || !quad_bgl_ || !quad_sampler_) return;
+    if (fetch ? !blend_layer_fetch_pipeline_ : !blend_layer_pipeline_) return;
+    if (!applyScissor(clip, encoder)) return;
+
+    GPU::BindGroupDescriptor bgDesc{};
+    bgDesc.layout  = fetch ? quad_bgl_ : blend_layer_bgl_;
+    bgDesc.entries = {
+        GPU::BindGroupEntryDescriptor{ 0, child_tex },
+        GPU::BindGroupEntryDescriptor{ 1, quad_sampler_ },
+    };
+    if (!fetch) bgDesc.entries.push_back(GPU::BindGroupEntryDescriptor{ 2, backdrop });
+    auto bindGroup = device_->createBindGroup(bgDesc);
+    if (!bindGroup) return;
+
+    // As saveLayerComposite(): the layer's four corners through the matrix, with w.
+    const auto corner = [&](float x, float y, float u, float v) {
+        const auto p = transform * vm::Vector4<float>(x, y, 0.0f, 1.0f);
+        return QuadVertex{p.x(), p.y(), p.w(), u, v};
+    };
+    const QuadVertex c00 = corner(cmd.bounds.left(),  cmd.bounds.top(),    0.0f, 0.0f);
+    const QuadVertex c10 = corner(cmd.bounds.right(), cmd.bounds.top(),    1.0f, 0.0f);
+    const QuadVertex c01 = corner(cmd.bounds.left(),  cmd.bounds.bottom(), 0.0f, 1.0f);
+    const QuadVertex c11 = corner(cmd.bounds.right(), cmd.bounds.bottom(), 1.0f, 1.0f);
+    const QuadVertex verts[6] = {c00, c10, c01, c01, c10, c11};
+    auto vbuf = quad_vertex_pool_.acquire(*device_, sizeof(verts), verts);
+    if (!vbuf) return;
+
+    BlendLayerUniforms u{};
+    u.viewport[0] = vp_w_;
+    u.viewport[1] = vp_h_;
+    u.opacity     = cmd.paint.color.a;
+    u.mode        = static_cast<float>(static_cast<int>(cmd.paint.blend_mode));
+    u.origin[0]   = origin_x;
+    u.origin[1]   = origin_y;
+    auto ubuf = blend_layer_uniform_pool_.acquire(*device_, sizeof(BlendLayerUniforms), &u);
+    if (!ubuf) return;
+
+    encoder.setPipeline(fetch ? blend_layer_fetch_pipeline_ : blend_layer_pipeline_);
+    encoder.setBindGroup(0, bindGroup);
+    encoder.setVertexBuffer(0, vbuf);
+    encoder.setVertexBuffer(1, ubuf);
+    encoder.draw(6);
 }
 
 // ---------------------------------------------------------------------------

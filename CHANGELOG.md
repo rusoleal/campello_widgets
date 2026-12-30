@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Flutter's other 14 blend modes, for layers** (ADVANCED_BLEND_MODES_PROPOSAL.md): `BlendMode` gains `overlay`, `darken`, `lighten`, `colorDodge`, `colorBurn`, `hardLight`, `softLight`, `difference`, `exclusion`, `multiply`, `hue`, `saturation`, `color` and `luminosity`, in Flutter's order, so every value is Flutter's; `blendsWithDestination()` says which ones they are. A layer (`Canvas::saveLayer`'s paint) composites with them on Metal, Vulkan, the web (WebGPU) and D3D12, with the W3C's formulas as Flutter's: where the layer is clear, what's under it shows as it was (unlike `modulate`). The renderer ends the pass at such a layer, copies the pixels it can touch, restarts the pass and composites reading the copy; a frame with one draws its main pass into a texture it can copy from, then onto the window. On Apple GPUs the shader reads the target's pixel itself (framebuffer fetch), as Impeller does there: no copy and no pass break (`CAMPELLO_WIDGETS_NO_FRAMEBUFFER_FETCH=1` turns it off). On Vulkan GPUs with advanced blend operations (campello_gpu `Feature::advancedBlendOperations`, e.g. Adreno), the blending hardware does multiply, overlay … exclusion: the ordinary composite, no copy and no pass break (`CAMPELLO_GPU_VULKAN_NO_ADVANCED_BLEND=1` turns it off); hue, saturation, color and luminosity keep the copy there. `IDrawBackend::compositesInPlace(mode)` says which modes a backend does where they are; a frame whose blended layers all are doesn't draw through a scene texture. Frames without them draw as before, with no extra pass. Elsewhere (ordinary draws, a target kept from another renderer) they draw as `srcOver`. `blendColors()` has the formulas too, the reference the GPU tests check against. Tests: `BlendFormulas.*`, `LayerBlending.EveryModeThatReadsTheDestinationMatchesTheFormula` and three more.
+- **The GPU tests on a connected iPad or iPhone** (`tests/ios_device/run.sh`): chosen `tests/universal` files built into an app that runs them on the device's Apple GPU and prints gtest's results; the blend tests by default.
+- **A blend-mode benchmark against Flutter** (`benchmarks/blend_modes/`): the same scene in Flutter (Impeller) and in campello_widgets, every mode at a chosen number of layers, frames per second on each side.
+
+### Changed
+- **campello_gpu 1.1.1** (was 1.0.0). It adds advanced blend operations on Vulkan (`Feature::advancedBlendOperations`), which the blend modes above use where the GPU has them; CPU rasterizers (lavapipe) don't report them and take the copy. See campello_gpu's changelog.
+
 ## [0.62.1] - 2026-12-29
 
 ### Changed

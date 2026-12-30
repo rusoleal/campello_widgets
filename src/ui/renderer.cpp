@@ -55,6 +55,24 @@
 
 namespace GPU = systems::leal::campello_gpu;
 
+namespace
+{
+    // Whether a layer in `list` blends with what's under it in a way
+    // `backend` does by copying it (the main pass then draws into a texture
+    // it can copy from, Renderer::rasterFrame()).
+    bool copiesUnderALayerIn(const systems::leal::campello_widgets::DrawList& list,
+                             const systems::leal::campello_widgets::IDrawBackend& backend)
+    {
+        using namespace systems::leal::campello_widgets;
+        for (const auto& command : list)
+            if (const auto* layer = std::get_if<SaveLayerCmd>(&command))
+                if (blendsWithDestination(layer->paint.blend_mode) &&
+                    !backend.compositesInPlace(layer->paint.blend_mode))
+                    return true;
+        return false;
+    }
+}
+
 namespace systems::leal::campello_widgets
 {
     // A shape's local bounds grown to cover its stroke: half the stroke
@@ -573,9 +591,11 @@ namespace systems::leal::campello_widgets
 
             auto bd_rpe = encoder->beginRenderPass(bd_desc);
             markSubPhase("backdrop begin");
+            target_texture_ = backdrop_tex_;
             flushDrawList(package.draw_list, bd_rpe, frame_bd_view_,
                           package.viewport_width, package.viewport_height, dpr,
                           /*backdrop_pass=*/true);
+            target_texture_.reset();
             markSubPhase("backdrop flush");
             bd_rpe->end();
 
@@ -590,8 +610,37 @@ namespace systems::leal::campello_widgets
         // BackdropFilter regions draw the pre-blurred backdrop_tex_.
         // ShaderMask regions spawn their own offscreen sub-passes.
         // ------------------------------------------------------------------
+        // A layer blending with what's under it (blendsWithDestination())
+        // reads the pass's target, which a swapchain image can't be: such a
+        // frame draws into scene_tex_, then onto the target as it is. Only
+        // a target this renderer clears: one that keeps what another
+        // renderer drew can't be copied into the scene first.
+        std::shared_ptr<campello_gpu::TextureView> pass_target = target;
+        const bool through_scene = package.clear_target && draw_backend_ &&
+                                   draw_backend_->supportsDestinationBlends() &&
+                                   copiesUnderALayerIn(package.draw_list, *draw_backend_);
+        if (through_scene)
+        {
+            const auto tw = static_cast<uint32_t>(package.viewport_width);
+            const auto th = static_cast<uint32_t>(package.viewport_height);
+            if (!scene_tex_ || scene_tex_w_ != tw || scene_tex_h_ != th)
+            {
+                scene_tex_ = device_->createTexture(
+                    GPU::TextureType::tt2d, draw_backend_->offscreenPixelFormat(), tw, th, 1, 1, 1,
+                    static_cast<GPU::TextureUsage>(
+                        static_cast<int>(GPU::TextureUsage::renderTarget) |
+                        static_cast<int>(GPU::TextureUsage::textureBinding) |
+                        static_cast<int>(GPU::TextureUsage::copySrc)));
+                scene_view_ = scene_tex_ ? scene_tex_->createView(draw_backend_->offscreenPixelFormat(), 1) : nullptr;
+                scene_tex_w_ = tw;
+                scene_tex_h_ = th;
+            }
+            if (scene_view_) pass_target = scene_view_;
+        }
+        const bool scene = pass_target != target;
+
         GPU::ColorAttachment main_ca{};
-        main_ca.view          = target;
+        main_ca.view          = pass_target;
         main_ca.loadOp        = package.clear_target ? GPU::LoadOp::clear : GPU::LoadOp::load;
         main_ca.storeOp       = GPU::StoreOp::store;
         main_ca.clearValue[0] = package.clear_color.r;
@@ -627,11 +676,33 @@ namespace systems::leal::campello_widgets
             return false;
         }
 
-        flushDrawList(package.draw_list, main_rpe, target,
+        target_texture_ = scene ? scene_tex_ : nullptr;
+        flushDrawList(package.draw_list, main_rpe, pass_target,
                       package.viewport_width, package.viewport_height, dpr,
                       /*backdrop_pass=*/false);
+        target_texture_.reset();
         markSubPhase("main flush");
-        main_rpe->end();
+        if (main_rpe) main_rpe->end();
+        if (scene)
+        {
+            // The scene onto the target, as it is: one quad, blending off.
+            GPU::ColorAttachment ca{};
+            ca.view    = target;
+            ca.loadOp  = GPU::LoadOp::clear;
+            ca.storeOp = GPU::StoreOp::store;
+            GPU::BeginRenderPassDescriptor desc{};
+            desc.colorAttachments = {ca};
+            if (auto rpe = encoder->beginRenderPass(desc))
+            {
+                const Rect all = Rect::fromLTWH(0.0f, 0.0f, package.viewport_width, package.viewport_height);
+                draw_backend_->setViewportSize(package.viewport_width, package.viewport_height);
+                Paint as_is;
+                as_is.color      = Color::white();
+                as_is.blend_mode = BlendMode::src;
+                draw_backend_->saveLayerComposite(scene_tex_, SaveLayerCmd{all, as_is}, Matrix4::identity(), all, *rpe);
+                rpe->end();
+            }
+        }
         markSubPhase("main end");
         prepared_offscreen_.clear();
         last_pass_restarts_ = pass_restarts_;
@@ -2427,7 +2498,7 @@ namespace systems::leal::campello_widgets
             auto it = prepared_offscreen_.find(command_key);
             if (it != prepared_offscreen_.end())
             {
-                draw_backend_->saveLayerComposite(it->second.texture, cmd, placed, clip, *rpe);
+                compositeLayer(it->second.texture, cmd, placed, clip, rpe, target_view, viewport_width, viewport_height);
                 return;
             }
         }
@@ -2480,7 +2551,7 @@ namespace systems::leal::campello_widgets
                     rpe = restartRenderPass(target_view);
                 }
                 if (preparing) return;  // the main pass draws it from the cache
-                draw_backend_->saveLayerComposite(layer, cmd, placed, clip, *rpe);
+                compositeLayer(layer, cmd, placed, clip, rpe, target_view, viewport_width, viewport_height);
                 return;
             }
         }
@@ -2515,7 +2586,7 @@ namespace systems::leal::campello_widgets
         if (child_rpe)
         {
             if (preparing) addPrepared(command_key, PreparedOffscreen{composite_tex, cmd.bounds});
-            else draw_backend_->saveLayerComposite(composite_tex, cmd, placed, clip, *rpe);
+            else compositeLayer(composite_tex, cmd, placed, clip, rpe, target_view, viewport_width, viewport_height);
 
             if (replay_region_id != nullptr)
             {
@@ -3074,10 +3145,12 @@ namespace systems::leal::campello_widgets
             // A view of child_tex itself, in case something nested needs to
             // restart against it (see flushDrawList()'s target_view contract).
             auto child_view = child_tex->createView(draw_backend_->offscreenPixelFormat(), 1);
+            auto was_target = std::exchange(target_texture_, child_tex);
             flushDrawList(translated, child_rpe, child_view,
                           static_cast<float>(tw), static_cast<float>(th), dpr,
                           /*backdrop_pass=*/false);
-            child_rpe->end();
+            target_texture_ = std::move(was_target);
+            if (child_rpe) child_rpe->end();
             preparing_offscreen_ = was_preparing;
             prepare_log_ = was_log;
             blur_jobs_   = was_jobs;
@@ -3310,6 +3383,82 @@ namespace systems::leal::campello_widgets
         desc.colorAttachments = {ca};
 
         return frame_encoder_->beginRenderPass(desc);
+    }
+
+    void Renderer::compositeLayer(std::shared_ptr<campello_gpu::Texture>            layer,
+                                  const SaveLayerCmd&                               cmd,
+                                  const Matrix4&                                    placed,
+                                  const Rect&                                       clip,
+                                  std::shared_ptr<campello_gpu::RenderPassEncoder>& rpe,
+                                  std::shared_ptr<campello_gpu::TextureView>        target_view,
+                                  float viewport_width, float viewport_height)
+    {
+        if (!rpe) return;
+        if (!blendsWithDestination(cmd.paint.blend_mode))
+        {
+            draw_backend_->saveLayerComposite(std::move(layer), cmd, placed, clip, *rpe);
+            return;
+        }
+        // In the shader (Apple GPUs) or the blending hardware (Vulkan's
+        // advanced operations): nothing to copy, the pass goes on.
+        if (draw_backend_->supportsDestinationBlends() && draw_backend_->compositesInPlace(cmd.paint.blend_mode))
+        {
+            draw_backend_->saveLayerBlendedComposite(std::move(layer), nullptr, 0.0f, 0.0f, cmd, placed, clip, *rpe);
+            return;
+        }
+        SaveLayerCmd over = cmd;
+        over.paint.blend_mode = BlendMode::srcOver;
+        const auto target = target_texture_;
+        if (!target || !frame_encoder_ || !draw_backend_->supportsDestinationBlends())
+        {
+            draw_backend_->saveLayerComposite(std::move(layer), over, placed, clip, *rpe);
+            return;
+        }
+
+        // The pixels the composite can touch: its corners' box (whole target
+        // if a corner is behind the eye), in the clip and the target.
+        const float tw = static_cast<float>(target->getWidth());
+        const float th = static_cast<float>(target->getHeight());
+        float x0 = 0.0f, y0 = 0.0f, x1 = tw, y1 = th;
+        {
+            float lx = INFINITY, ly = INFINITY, hx = -INFINITY, hy = -INFINITY;
+            bool behind = false;
+            for (const auto& [cx, cy] : {std::pair{cmd.bounds.left(), cmd.bounds.top()},
+                                          std::pair{cmd.bounds.right(), cmd.bounds.top()},
+                                          std::pair{cmd.bounds.left(), cmd.bounds.bottom()},
+                                          std::pair{cmd.bounds.right(), cmd.bounds.bottom()}})
+            {
+                const auto p = placed * systems::leal::vector_math::Vector4<float>(cx, cy, 0.0f, 1.0f);
+                if (!(p.w() > 1e-6f)) { behind = true; break; }
+                lx = std::min(lx, p.x() / p.w()); hx = std::max(hx, p.x() / p.w());
+                ly = std::min(ly, p.y() / p.w()); hy = std::max(hy, p.y() / p.w());
+            }
+            if (!behind) { x0 = lx; y0 = ly; x1 = hx; y1 = hy; }
+        }
+        x0 = std::floor(std::max({x0, clip.left(), 0.0f}));
+        y0 = std::floor(std::max({y0, clip.top(), 0.0f}));
+        x1 = std::ceil(std::min({x1, clip.right(), tw}));
+        y1 = std::ceil(std::min({y1, clip.bottom(), th}));
+        if (!(x1 > x0) || !(y1 > y0)) return;  // nothing of it shows
+        const auto w = static_cast<uint32_t>(x1 - x0);
+        const auto h = static_cast<uint32_t>(y1 - y0);
+
+        auto backdrop = draw_backend_->createBackdropTexture(w, h);
+        if (!backdrop)
+        {
+            draw_backend_->saveLayerComposite(std::move(layer), over, placed, clip, *rpe);
+            return;
+        }
+        rpe->end();
+        frame_encoder_->copyTextureToTexture(
+            target, 0, GPU::Offset3D{static_cast<int32_t>(x0), static_cast<int32_t>(y0), 0},
+            backdrop, 0, GPU::Offset3D{0, 0, 0}, GPU::Extent3D{w, h, 1});
+        rpe = restartRenderPass(std::move(target_view));
+        if (!rpe) return;
+        // A new encoder: the backend's scissor cache starts over.
+        draw_backend_->setViewportSize(viewport_width, viewport_height);
+        draw_backend_->saveLayerBlendedComposite(std::move(layer), std::move(backdrop), x0, y0,
+                                                 cmd, placed, clip, *rpe);
     }
 
     void Renderer::applyDrawSurfaceUpdate(

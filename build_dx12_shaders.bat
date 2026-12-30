@@ -33,10 +33,10 @@ call :compile rect_aa.hlsl RectAAVS vs_5_0 rect_aa_vs.cso
 call :compile rect_aa.hlsl RectAAPS ps_5_0 rect_aa_ps.cso
 call :compile vertices.hlsl VerticesVS vs_5_0 vertices_vs.cso
 call :compile vertices.hlsl VerticesPS ps_5_0 vertices_ps.cso
-:: quad/blur/clip_shape/shader_mask/icon declare their second bind group's
+:: quad/blur/clip_shape/shader_mask/icon/blend_layer declare their second bind group's
 :: t/s registers with an explicit spaceN (see quad.hlsl's doc comment for
 :: why) — X3721 "space is only supported for shader targets 5.1 and higher",
-:: so these five need vs_5_1/ps_5_1 specifically; everything else stays on
+:: so these six need vs_5_1/ps_5_1 specifically; everything else stays on
 :: 5_0 since a single-bind-group shader has nothing that needs it.
 call :compile quad.hlsl  QuadVS  vs_5_1 quad_vs.cso
 call :compile quad.hlsl  QuadPS  ps_5_1 quad_ps.cso
@@ -54,6 +54,8 @@ call :compile shader_mask.hlsl ShaderMaskVS vs_5_1 shader_mask_vs.cso
 call :compile shader_mask.hlsl ShaderMaskPS ps_5_1 shader_mask_ps.cso
 call :compile icon.hlsl  IconVS  vs_5_1 icon_vs.cso
 call :compile icon.hlsl  IconPS  ps_5_1 icon_ps.cso
+call :compile blend_layer.hlsl BlendLayerVS vs_5_1 blend_layer_vs.cso
+call :compile blend_layer.hlsl BlendLayerPS ps_5_1 blend_layer_ps.cso
 if errorlevel 1 exit /b 1
 
 :: ---------------------------------------------------------------------

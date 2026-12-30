@@ -259,6 +259,22 @@ public:
         const Rect&                            clip,
         campello_gpu::RenderPassEncoder&       encoder) override;
 
+    bool supportsDestinationBlends() const override { return blend_layer_pipeline_ != nullptr; }
+    bool compositesInPlace(BlendMode) const override { return blend_layer_fetch_pipeline_ != nullptr; }
+
+    std::shared_ptr<campello_gpu::Texture> createBackdropTexture(
+        uint32_t width, uint32_t height) override;
+
+    void saveLayerBlendedComposite(
+        std::shared_ptr<campello_gpu::Texture> child_tex,
+        std::shared_ptr<campello_gpu::Texture> backdrop,
+        float                                  origin_x,
+        float                                  origin_y,
+        const SaveLayerCmd&                    cmd,
+        const Matrix4&                         transform,
+        const Rect&                            clip,
+        campello_gpu::RenderPassEncoder&       encoder) override;
+
     // ------------------------------------------------------------------
 
     void setViewport(float w, float h) noexcept override
@@ -283,6 +299,8 @@ public:
         blur_uniform_pool_.beginFrame();
         offscreen_texture_pool_.beginFrame();
         offscreen_texture_pool_.evictStale(frame_counter_);
+        backdrop_texture_pool_.beginFrame();
+        backdrop_texture_pool_.evictStale(frame_counter_);
     }
 
     void setViewportSize(float w, float h) noexcept override
@@ -554,6 +572,7 @@ private:
     UniformBufferPool arc_uniform_pool_;
     UniformBufferPool line_uniform_pool_;
     UniformBufferPool quad_uniform_pool_;
+    UniformBufferPool blend_layer_uniform_pool_;  // BlendLayerUniforms
 
     // Icon pipeline's uniforms (viewport/opacity/tint — larger than
     // QuadUniforms, so it needs its own pool rather than sharing
@@ -604,6 +623,10 @@ private:
     UniformBufferPool liquid_glass_vertex_pool_;
 
     OffscreenTexturePool offscreen_texture_pool_;
+    // Copies of what's under a blended layer (createBackdropTexture()): also
+    // copy destinations, so kept apart from offscreen_texture_pool_ (keyed
+    // by size only).
+    OffscreenTexturePool backdrop_texture_pool_;
 
     std::shared_ptr<campello_gpu::Device>         device_;
     Color                                          bg_color_;
@@ -638,6 +661,16 @@ private:
     std::shared_ptr<campello_gpu::RenderPipeline>                       composite_pipeline_;
     std::shared_ptr<campello_gpu::BindGroupLayout>  quad_bgl_;
     std::shared_ptr<campello_gpu::Sampler>          quad_sampler_;
+
+    // Layers composited with a mode that blends with what's under them
+    // (saveLayerBlendedComposite(), ADVANCED_BLEND_MODES_PROPOSAL.md):
+    // the layer at texture 0 (sampler 1), the copy of what's under it at
+    // texture 2; blending off.
+    std::shared_ptr<campello_gpu::RenderPipeline>   blend_layer_pipeline_;
+    // The same reading the target's pixel (framebuffer fetch), made only
+    // on an Apple GPU: then no backdrop copy at all.
+    std::shared_ptr<campello_gpu::RenderPipeline>   blend_layer_fetch_pipeline_;
+    std::shared_ptr<campello_gpu::BindGroupLayout>  blend_layer_bgl_;
 
     // Nearest-neighbor counterpart to quad_sampler_ (linear), selected by
     // drawImage()/drawTintedImage() only, per-draw, when the caller passes
