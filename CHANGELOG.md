@@ -5,6 +5,11 @@ All notable changes to campello_widgets will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **campello_gpu 1.2.0** (was 1.1.1). Uploads go to the GPU together instead of one submission each (Vulkan, Metal, Direct3D 12), so many small ones in a frame cost it less. On Direct3D 12 with a discrete GPU, vertex and index buffers live in video memory (not run on such a GPU yet). On iPhone and iPad, `Device::getAdapters()` is no longer empty. This library's code doesn't change. See campello_gpu's changelog.
+
 ## [0.63.0] - 2026-12-30
 
 ### Added
