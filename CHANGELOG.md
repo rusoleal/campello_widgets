@@ -5,7 +5,7 @@ All notable changes to campello_widgets will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.63.2] - 2026-12-31
 
 ### Fixed
 - **A list's glide no longer passes to another one when the cursor moves.** A scroll gesture stays with what was under the cursor when it began, until the next gesture; each event used to go to whatever the cursor was over by then. It showed where the platform sends its own inertia (the web, a wheel stream without phases on Windows), with a Magic Mouse moved during a swipe, and in a `Listener` that acts on the wheel. Events without phases count as one gesture while less than 150 ms (`PointerDispatcher::kScrollGestureGapMs`) passes between them. Tests: `ScrollGestureLatching.*`.
