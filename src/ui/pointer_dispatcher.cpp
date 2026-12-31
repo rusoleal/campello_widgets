@@ -87,6 +87,7 @@ namespace systems::leal::campello_widgets
         active_pointers_.clear();
         captured_pointers_.clear();
         last_hover_path_.clear();
+        scroll_gesture_ = {};
         arena_.reset();
 
         // A root is attach()ed here, since no parent will (see the header).
@@ -158,6 +159,7 @@ namespace systems::leal::campello_widgets
         if (blocked == input_blocked_) return;
         if (blocked)
         {
+            scroll_gesture_ = {};
             // Finish what's in progress first: cancel each active pointer
             // (gestures resolve as cancelled) and end hovers with a move far
             // outside the window.
@@ -397,24 +399,66 @@ namespace systems::leal::campello_widgets
         }
 
         case PointerEventKind::scroll:
+            dispatchScroll(stamped);
+            break;
+
         case PointerEventKind::pinch:
         {
-            // Scroll and pinch signals are not captured — re-hit-test each time.
+            // Pinch signals are not captured — re-hit-test each time.
             HitTestResult result;
             if (root_) root_->hitTest(result, stamped.position);
 
-            // dispatch() calls every handler in the path, but a scroll
-            // signal should only be acted on once — see
-            // PointerSignalResolver's doc for why (nested scrollables with
-            // different axes would otherwise both react to the same
-            // event). Each scrollable's handler registers a candidate
-            // instead of applying its delta directly; resolve() here runs
-            // only the first (innermost) one.
             dispatch(result.path(), stamped);
             signal_resolver_.resolve();
             break;
         }
         }
+    }
+
+    void PointerDispatcher::dispatchScroll(const PointerEvent& event)
+    {
+        ScrollGesture& g = scroll_gesture_;
+        const ScrollPhase phase = event.scroll_phase;
+        const bool phased   = phase != ScrollPhase::none && phase != ScrollPhase::direct;
+        const bool lost     = std::any_of(g.scrollables.begin(), g.scrollables.end(),
+                                          [](RenderBox* b) { return !isBoxAlive(b); });
+        // What was scrolling is gone (its page closed, say): fingers still
+        // moving take what is there now, a leftover glide ends with it.
+        if (g.active && lost && phased && phase != ScrollPhase::began && phase != ScrollPhase::update)
+        {
+            g.last_ms = event.timestamp_ms;
+            return;
+        }
+        const bool paused = !phased && event.timestamp_ms > g.last_ms + kScrollGestureGapMs;
+        if (!g.active || phase == ScrollPhase::began || g.phased != phased || paused || lost)
+        {
+            HitTestResult result;
+            if (root_) root_->hitTest(result, event.position);
+            g.path     = result.path();
+            g.position = event.position;
+            g.phased   = phased;
+            g.active   = true;
+            g.scrollables.clear();
+        }
+        g.last_ms = event.timestamp_ms;
+
+        // The boxes of the path stay where they are relative to each other:
+        // the local positions move as the global one does (as for a move).
+        const Offset moved = event.position - g.position;
+        std::vector<HitTestEntry> path;
+        path.reserve(g.path.size());
+        for (const auto& entry : g.path)
+            if (isBoxAlive(entry.target))
+                path.push_back({entry.target, entry.local_position + moved});
+
+        // dispatch() calls every handler in the path, but a scroll signal
+        // should only be acted on once — see PointerSignalResolver's doc for
+        // why (nested scrollables with different axes would otherwise both
+        // react to the same event). Each scrollable's handler registers a
+        // candidate instead of applying its delta directly; resolve() here
+        // runs only the first (innermost) one.
+        dispatch(path, event);
+        signal_resolver_.resolve();
     }
 
     void PointerDispatcher::dispatch(
@@ -458,7 +502,14 @@ namespace systems::leal::campello_widgets
             {
                 PointerEvent local_event = event;
                 local_event.local_position = entry.local_position;
+                const int registered = signal_resolver_.registered();
+                RenderBox* const target = entry.target;
                 it->second(local_event);
+                if (event.kind == PointerEventKind::scroll && signal_resolver_.registered() > registered)
+                {
+                    auto& s = scroll_gesture_.scrollables;
+                    if (std::find(s.begin(), s.end(), target) == s.end()) s.push_back(target);
+                }
             }
         }
     }
