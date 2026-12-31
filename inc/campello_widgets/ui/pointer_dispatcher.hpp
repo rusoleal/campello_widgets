@@ -118,10 +118,18 @@ namespace systems::leal::campello_widgets
          * @brief Routes a pointer event to any registered handlers in the hit path.
          *
          * Must be called from the render thread (same thread as renderFrame).
-         * Scroll events (kind == scroll) are re-hit-tested each call; they do
-         * not use pointer capture.
+         * A scroll gesture (kind == scroll) stays with the boxes that were
+         * under the cursor when it began, until the next one: its glide
+         * (ScrollPhase::momentum, or the inertia a platform sends as plain
+         * wheel events) doesn't pass to whatever the cursor moves over
+         * meanwhile. Events without phases (ScrollPhase::none and direct)
+         * count as one gesture while less than kScrollGestureGapMs passes
+         * between them.
          */
         void handlePointerEvent(const PointerEvent& event);
+
+        /// The pause that ends a scroll gesture without phases.
+        static constexpr uint64_t kScrollGestureGapMs = 150;
 
         /**
          * Blocks (or unblocks) all pointer input, e.g. while a modal window
@@ -230,6 +238,18 @@ namespace systems::leal::campello_widgets
             Offset                    down_position; ///< Global position at the down event, for delta-adjusting local_position on move/up
         };
 
+        /// The scroll gesture in progress, or the last one: see handlePointerEvent().
+        struct ScrollGesture
+        {
+            std::vector<HitTestEntry> path;             ///< Hit path when it began; local_position is the value then
+            std::vector<RenderBox*>   scrollables;      ///< Those in the path that asked to scroll
+            Offset                    position;         ///< Global position when it began
+            uint64_t                  last_ms = 0;      ///< Its latest event
+            bool                      phased  = false;  ///< Its events carry began / ended / momentum
+            bool                      active  = false;
+        };
+        void dispatchScroll(const PointerEvent& event);
+
         /// Dispatches `event` to each target in `path`, setting `local_position`
         /// on the per-target copy from the corresponding HitTestEntry.
         void dispatch(const std::vector<HitTestEntry>& path, const PointerEvent& event);
@@ -248,6 +268,7 @@ namespace systems::leal::campello_widgets
         std::vector<PointerPosition>                     recent_positions_;
         GestureArenaManager                              arena_;
         PointerSignalResolver                            signal_resolver_;
+        ScrollGesture                                    scroll_gesture_;
 
         bool                                             input_blocked_ = false;
         std::vector<std::pair<DownObserverId, Handler>>  down_observers_;

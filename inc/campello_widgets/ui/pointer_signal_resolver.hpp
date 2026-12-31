@@ -40,6 +40,7 @@ namespace systems::leal::campello_widgets
         /** @brief Registers a candidate handler; `dominant` marks this as the event's likely intended axis. */
         void registerHandler(std::function<void()> handler, bool dominant) noexcept
         {
+            ++registered_;
             if (!fallback_handler_) fallback_handler_ = handler;
             if (dominant && !dominant_handler_) dominant_handler_ = std::move(handler);
         }
@@ -51,11 +52,16 @@ namespace systems::leal::campello_widgets
             else if (fallback_handler_) fallback_handler_();
             dominant_handler_ = nullptr;
             fallback_handler_ = nullptr;
+            registered_       = 0;
         }
+
+        /** @brief How many candidates registered for the current event. */
+        int registered() const noexcept { return registered_; }
 
     private:
         std::function<void()> dominant_handler_;
         std::function<void()> fallback_handler_;
+        int                   registered_ = 0;
     };
 
 } // namespace systems::leal::campello_widgets

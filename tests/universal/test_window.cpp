@@ -10,6 +10,7 @@
 //   - close requests, and removing the Window widget from the tree.
 
 #include <gtest/gtest.h>
+#include <campello_widgets/widgets/navigator.hpp>
 #include <campello_widgets/widgets/window.hpp>
 #include <campello_widgets/widgets/media_query.hpp>
 #include <campello_widgets/widgets/padding.hpp>
